@@ -1,0 +1,86 @@
+<?php
+declare( strict_types=1 );
+
+namespace App\Api;
+
+use App\Database;
+use App\Http\HttpException;
+use App\Http\Request;
+use App\Http\Response;
+
+/**
+ * 所有 API 类型的抽象根基类。
+ *
+ * 只负责固定请求处理流程：方法检测、权限检测、数据校验、业务执行、响应组装。
+ * 具体职责由 QueryApi / ActionApi 等子类决定；预期错误一律抛 HttpException。
+ */
+abstract class BaseApi {
+	/** @var array<int, string> */
+	protected array $methods = array( 'GET' );
+
+	protected readonly Database $database;
+
+	public function __construct( Database $database ) {
+		$this->database = $database;
+	}
+
+	/**
+	 * 模板方法：固定编排 方法检测 -> 权限检测 -> 参数校验 -> 业务执行 -> 响应组装。
+	 *
+	 * final 防止子类改写流程；任一步抛 HttpException 即由 Router 统一转成错误响应。
+	 */
+	final public function handle( Request $request ): Response {
+		$this->checkMethod( $request );
+		$this->checkAccess();
+
+		$input = $this->validate( $request );
+
+		return $this->respond( $this->execute( $input ) );
+	}
+
+	/**
+	 * 响应组装：默认输出 JSON 信封。
+	 *
+	 * 非 JSON 输出（纯文本、图片等）由子类覆盖本方法并调用 Response::raw()，
+	 * 输出类型因此由子类决定，而 handle() 的流程编排保持不变。
+	 */
+	protected function respond( mixed $data ): Response {
+		return Response::json( $data );
+	}
+
+	/**
+	 * 请求方法检测。由类属性 $methods 声明允许的方法，不允许时抛 405 异常。
+	 */
+	protected function checkMethod( Request $request ): void {
+		if ( in_array( $request->method(), $this->methods, true ) ) {
+			return;
+		}
+
+		throw HttpException::methodNotAllowed( $this->methods );
+	}
+
+	/**
+	 * 权限检测钩子。默认放行，需要鉴权的类型或角色基类覆盖。
+	 */
+	protected function checkAccess(): void {
+	}
+
+	/**
+	 * 数据校验：只校验查询串参数，不查数据库。
+	 *
+	 * 所有业务参数都通过 $request 读取，校验后合并为规范化 $input 交给业务层；
+	 * 参数不合法时直接抛 HttpException。
+	 *
+	 * @return array<string, mixed>
+	 */
+	abstract protected function validate( Request $request ): array;
+
+	/**
+	 * 业务执行：查询类做读取，动作类做写入或其它处理。
+	 *
+	 * 资源不存在等预期错误直接抛 HttpException。
+	 *
+	 * @param array<string, mixed> $input
+	 */
+	abstract protected function execute( array $input ): mixed;
+}

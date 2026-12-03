@@ -1,0 +1,322 @@
+# Worker 常驻模式与 FPM 模式编码注意事项
+
+本项目同一套 PHP 代码同时支持两种运行方式：
+
+FrankenPHP worker 常驻模式
+
+- 入口：`worker.php`（内部 `require index.php`）。
+- 生命周期：进程只启动一次，循环处理多个请求。
+- 进程内状态：跨请求保留，必须主动清理请求级状态。
+
+传统 PHP-FPM / CLI 模式
+
+- 入口：`index.php`。
+- 生命周期：一次请求一个生命周期，结束即释放。
+- 进程内状态：请求结束自动丢弃。
+
+编码时一律按 worker 的严格标准写：只要做到「请求级状态不跨请求残留、异常不外泄、内存不持续增长」，同一套代码在 FPM 下自然也是安全的。反过来按 FPM 习惯写（靠请求结束自动清理、随便用静态变量缓存），在 worker 下就会出现串请求、内存泄漏、进程退出等问题。
+
+## 1. 核心差异与风险
+
+FPM 下每个请求结束时 PHP 会销毁所有变量、释放内存、断开数据库连接，所以很多错误写法不会暴露。worker 下进程常驻：
+
+1. 全局变量、静态属性、对象实例属性会一直留在进程里，上一个请求的数据可能被下一个请求读到。
+2. 内存不会随请求结束自动回收，循环引用会累积，长时间运行后内存持续增长。
+3. 一个未捕获的异常会直接终止 worker 进程，而不是只影响当前请求。
+4. 启动期只执行一次，代码中「只在脚本开头执行一次」的初始化不能再依赖请求触发。
+5. 修改 PHP 文件后旧代码仍在常驻进程中，必须重启 worker 才生效。
+
+## 2. 注意事项与本项目处理对照
+
+1. 请求级状态不得放实例属性 / 静态属性 / 全局变量
+
+   worker 下的风险：串请求，读到上一次请求的数据。
+
+   本项目处理：`src/Application.php`、`src/Router.php`。`Config` / `Database` / `Router` 都是 `readonly` 属性，只存共享基础设施；请求数据只通过方法参数传递，不写回实例属性。
+
+2. 请求对象每请求重建
+
+   worker 下的风险：复用旧请求对象会带着上次的 method / path / query。
+
+   本项目处理：`src/Http/Request.php`。`Request::fromGlobals()` 每请求从 `$_SERVER` / `$_GET` 重新构造，构造函数私有且属性 `readonly`。
+
+3. 启动期只做一次装配
+
+   worker 下的风险：每请求重复读配置、注册 autoload、建连接会浪费资源。
+
+   本项目处理：`bootstrap.php`、`src/Application.php`。autoload 在 `bootstrap.php` 注册一次；`Application::create()` 读取 `config.php` 并组装依赖，只在启动时调用。
+
+4. 数据库连接复用
+
+   worker 下的风险：每请求建连开销大；但连接上的请求级数据必须重置。
+
+   本项目处理：`src/Database.php`、`src/LoggedMedoo.php`。`connection()` 懒加载并复用同一个 Medoo 实例；`resetLog()` 在每请求开始时清空查询日志，`logging` 跟随 debug。
+
+5. 请求级统计 / 计数器必须重置
+
+   worker 下的风险：耗时、查询条数会跨请求累加。
+
+   本项目处理：`src/Application.php`、`src/Database.php`。`Application::handle()` 入口 `hrtime()` 重新计时并调用 `resetLog()`；`buildMeta()` 每请求重新生成 `meta`。
+
+6. 异常必须兜底
+
+   worker 下的风险：未捕获异常退出 worker 进程。
+
+   本项目处理：`index.php`、`src/Application.php`、`src/Router.php`。`index.php` 的请求处理器 `catch ( \Throwable )` 并输出 500；`Router` 只转 `HttpException`，`Application` 兜底其它 `Throwable`。
+
+7. 内存回收
+
+   worker 下的风险：循环引用累积导致内存持续增长。
+
+   本项目处理：`index.php`。worker 循环每轮 `frankenphp_handle_request()` 结束后调用 `gc_collect_cycles()`。
+
+8. 输出统一走响应对象
+
+   worker 下的风险：直接 `echo` 会污染响应体，worker 下更难排查。
+
+   本项目处理：`src/Http/Response.php`。业务代码只返回 `Response`，由 `send()` 统一输出状态码、响应头和正文（JSON 信封或 Endpoint 子类定义的格式）；仅启动失败时用纯文本 `echo` 并立即 `return`。
+
+9. 启动失败不能进入请求循环
+
+   worker 下的风险：配置缺失时 worker 反复报错。
+
+   本项目处理：`index.php`。`Application::create()` 放在 `try` 中，失败直接输出纯文本并 `return`，不进入 `while` 循环。
+
+10. 配置在启动时读取一次
+
+    worker 下的风险：修改配置后常驻进程仍用旧值。
+
+    本项目处理：`src/Config.php`、`config.php`。配置转成不可变 `Config` 对象，启动即校验必填项；改配置或代码后必须重启 worker。
+
+11. 响应对象不可变
+
+    worker 下的风险：复用并原地修改响应会串改上一次的数据。
+
+    本项目处理：`src/Http/Response.php`。`withHeader()` / `withMeta()` 都返回新实例，不修改原对象。
+
+12. 不要使用 `$_SESSION` 等全局状态
+
+    worker 下的风险：进程内共享，跨请求污染。
+
+    本项目处理：`src/Api/**`。本服务为无状态 API，不使用 session；参数一律从 `Request` 的查询串读取。
+
+## 3. 关键实现说明
+
+### 3.1 入口与请求循环
+
+`worker.php` 只做一件事：
+
+```php
+require __DIR__ . '/index.php';
+```
+
+两种模式共用 `index.php`，差异只在文件末尾的分支：
+
+```php
+// 在请求级 superglobal 覆盖前判定 worker 身份。
+$isWorker = ( $_SERVER['FRANKENPHP_WORKER'] ?? '' ) === '1';
+
+if ( $isWorker && function_exists( 'frankenphp_handle_request' ) ) {
+	$maxRequests = (int) ( $_SERVER['MAX_REQUESTS'] ?? 0 );
+	$nbRequests  = 0;
+
+	while ( frankenphp_handle_request( $handler ) ) {
+		++$nbRequests;
+
+		error_clear_last();
+
+		if ( function_exists( 'libxml_clear_errors' ) ) {
+			libxml_clear_errors();
+		}
+
+		if ( function_exists( 'http_clear_last_response_headers' ) ) {
+			http_clear_last_response_headers();
+		}
+
+		mt_srand();
+
+		gc_collect_cycles();
+
+		if ( $maxRequests > 0 && $nbRequests >= $maxRequests ) {
+			break;
+		}
+	}
+
+	return;
+}
+
+// 非 worker 模式（CLI / PHP-FPM）只处理一次请求。
+$handler();
+```
+
+要点：
+
+- `$isWorker` 由 FrankenPHP 在 worker 进程注入的 `$_SERVER['FRANKENPHP_WORKER']` 决定，
+  HTTP worker 的值为 `1`；必须在脚本顶部、请求级 superglobal 覆盖前判定，FPM / CLI 下直接执行一次处理器。
+- `function_exists()` 作为第二道保险，避免非 FrankenPHP 环境误入 worker 循环。
+- `$app` 在循环外由 `Application::create()` 创建一次，所有请求共享。
+- `$handler` 是捕获了 `$app` 的闭包，同样只创建一次。
+- `MAX_REQUESTS` 在循环前读取。首次调用 `frankenphp_handle_request()` 后 `$_SERVER`
+  会被替换成请求级数据，循环内读不到 worker 启动时的环境变量。
+- 每轮结束后清除遗留的引擎状态并调用 `gc_collect_cycles()`；FPM 下请求结束自动释放，无需手动调用。
+- 达到请求上限后正常退出，由 FrankenPHP 拉起新 worker，释放第三方库可能累积的内存。
+
+### 3.2 启动失败的边界处理
+
+```php
+try {
+	$app = \App\Application::create();
+} catch ( \Throwable $e ) {
+	http_response_code( 500 );
+	header( 'Content-Type: text/plain; charset=utf-8' );
+	echo '应用启动失败：' . $e->getMessage() . PHP_EOL;
+	error_log( (string) $e );
+
+	if ( $isWorker ) {
+		exit( 1 );
+	}
+
+	return;
+}
+```
+
+这里刻意用纯文本而非 `Response::json()`：启动阶段尚未完成装配，无法保证统一响应可用。
+worker 下必须以非零码退出：退出码 0 会被视为 worker 正常结束并立即拉起新进程，
+配置缺失时会形成快速重启风暴；非零码则触发 FrankenPHP 的指数退避重启。
+FPM / CLI 下直接 `return`，保留已输出的 500 纯文本响应。
+
+### 3.3 请求级异常兜底
+
+```php
+$handler = static function () use ( $app ): void {
+	try {
+		$app->handle();
+	} catch ( \Throwable $e ) {
+		error_log( (string) $e );
+
+		http_response_code( 500 );
+		echo 'Internal Server Error';
+	}
+};
+```
+
+`Router` 只把预期的 `HttpException` 转成错误 JSON，其它异常冒泡到 `Application` 转成统一 500 响应。最外层 `index.php` 再兜一层，确保即使异常发生在响应构造阶段，worker 也不会退出。
+
+### 3.4 共享基础设施 vs 请求数据
+
+`Application` 只持有启动期装配好的三个 `readonly` 依赖：
+
+```php
+private readonly Config   $config;
+private readonly Database $database;
+private readonly Router   $router;
+```
+
+`handle()` 每次请求都重新创建 `Request`，并把 request / input 作为参数向下传递：
+
+```php
+public function handle(): void {
+	$startedAt = hrtime( true );
+	$this->database->resetLog();
+
+	$request = Request::fromGlobals();
+	// ... dispatch ...
+	$response = $response->withMeta( $this->buildMeta( $startedAt ) );
+	$response->send();
+}
+```
+
+接口类由 `Router` 在每次分发时 `new $class( $this->database )`，不跨请求复用。所以接口类里用实例属性临时存放当前请求数据虽然不会串请求，但仍建议只通过 `validate()` 返回的 `$input` 传递，保持无状态。
+
+### 3.5 数据库连接的复用与重置
+
+`Database::connection()` 懒加载并复用 Medoo 实例，避免 worker 下每请求建连。`logging` 跟随 debug 配置，非 debug 模式不产生日志开销：
+
+```php
+$this->connection = new LoggedMedoo(
+	array(
+		// ... 数据库配置 ...
+		'logging'  => $this->config->debug,
+		'error'    => PDO::ERRMODE_EXCEPTION,
+	)
+);
+```
+
+`LoggedMedoo` 提供 `resetLog()` / `queryCount()` / `loggedSql()`。`Application::handle()` 每请求开头调用 `resetLog()`，确保 debug 模式下的 `queries` 和 `sql` 只包含当前请求；`buildMeta()` 每请求用 `hrtime()` 重新计时，不复用上一轮的结果。
+
+`LoggedMedoo` 同时覆写 `exec()` 处理断线重连：构造时保存原始参数，执行查询时若捕获到连接断开（驱动码 2006 / 2013 或典型错误消息），就用保存的参数重建 PDO 并重试当前语句一次。这样 worker 长跑遇到 MySQL `wait_timeout` 断连时，单个请求可以自愈，不需要重启 worker。非断连的 SQL 错误原样抛出，不会被重连逻辑掩盖。
+
+### 3.6 响应的不可变性
+
+`Response` 保存 payload 数组，`withHeader()` 和 `withMeta()` 都返回新实例：
+
+```php
+public function withMeta( array $meta ): static {
+	$payload         = $this->payload;
+	$payload['meta'] = $meta;
+
+	return new static( $this->status, $payload, $this->headers );
+}
+```
+
+这样 `Router` 在错误响应上追加响应头、`Application` 追加统计信息时，都不会修改其它地方可能持有的响应对象。
+
+## 4. 新增功能时的 worker 检查清单
+
+1. 是否把请求级数据（当前用户、参数、ID、token）写进了 `Config` / `Database` / `Router` 或任何启动期单例？有则改为方法参数传递。
+2. 是否用了 `static` / 全局变量缓存请求相关的值？有则去掉，或确认只缓存启动期不可变数据。
+3. 新增的计数器 / 日志 / 临时数组是否在每请求开始时重置？
+4. 新增的异常路径是否最终能被 `Router` 的 `HttpException` 转换或 `Application` 的 `Throwable` 兜底覆盖？
+5. 是否有直接 `echo` / `var_dump` 绕过 `Response`？有则改为返回响应对象。
+6. 是否用了 `$_SESSION` 或其它 PHP 全局状态？本服务为无状态 API，不应引入。
+7. 是否引入了需要每请求重新初始化的第三方库？如果是，确认初始化放在请求处理器内而不是启动期。
+8. 是否新增了可能形成循环引用的结构？worker 下虽有 `gc_collect_cycles()`，仍应避免无意义的大对象长期持有。
+9. 改动后是否重启了 worker？未重启时运行的仍是旧代码。
+10. 是否引入了依赖随机数、最近错误、libxml 错误或上次 HTTP 响应头的逻辑？这些状态跨请求保留，需在每轮结束重置或改用隔离实现。
+11. 是否设置了 `MAX_REQUESTS`？长跑 worker 应配置请求上限以释放累积内存。
+
+## 5. 已知边界与后续注意
+
+- **数据库连接失效**：worker 长运行时，MySQL 可能因为 `wait_timeout` 主动断开空闲连接。`LoggedMedoo` 已覆写 `exec()`：识别驱动错误码 2006 / 2013 或典型错误消息后，用保存的构造参数重建 PDO 并重试当前语句一次；非断连错误原样抛出，重试仍失败也直接抛出。该处理只针对连接断开，不掩盖真正的 SQL 错误。
+- **内存增长与请求上限**：PHP 及第三方库可能泄漏内存。通过 worker 的 `env` 传入 `MAX_REQUESTS`（如 500），脚本达到上限后正常退出，由 FrankenPHP 拉起新 worker。也可使用 Caddyfile 的 `max_requests` 选项，但它是实验性配置。
+- **引擎状态遗留**：FrankenPHP 会重置 `$_GET` / `$_POST` / `$_SERVER` 等超全局变量，但 `$_ENV` 与随机数生成器跨请求保留。每轮结束已清除最近错误、libxml 错误、上次 HTTP 响应头并重新播种。新增代码生成安全敏感值应使用 `random_int()` / `random_bytes()`，不要用 `mt_rand()` / `rand()` / `lcg_value()`。
+- **配置与代码热更新**：worker 模式下 `config.php` 和业务 PHP 文件的修改都需要重启 worker 才生效；FPM 模式下每次请求都会重新加载文件，不存在此问题。
+- **debug 信息的敏感性**：`APP_DEBUG=true` 时响应会带异常消息、SQL 语句和查询条数，生产环境务必保持 `false`。
+
+## 6. Worker 启动配置
+
+worker 入口是 `worker.php`，内容只有 `require __DIR__ . '/index.php';`。
+
+独立二进制：
+
+```bash
+frankenphp php-server --worker /path/to/worker.php --watch="/path/to/app/**/*.php"
+```
+
+Docker：
+
+```bash
+docker run -e FRANKENPHP_CONFIG="worker /app/worker.php" ...
+```
+
+请求上限通过 Caddyfile 的 `env` 传入（环境变量默认暴露到 `$_SERVER`）：
+
+```caddyfile
+{
+	frankenphp {
+		worker {
+			file /app/worker.php
+			num 4
+			env MAX_REQUESTS 500
+		}
+	}
+}
+```
+
+`--watch` 适合开发阶段自动重启；生产环境修改代码或配置后需主动重启 worker。
+也可用 Caddy admin API 优雅重启：`curl -X POST http://localhost:2019/frankenphp/workers/restart`。
+
+## 7. 相关文档
+
+- 基础结构与请求链路：`docs/01-基础结构说明.md`
+- 新增接口与编码约定：`docs/02-新增API接口说明.md`

@@ -1,0 +1,29 @@
+<?php
+declare( strict_types=1 );
+
+namespace App\Api\Endpoint;
+
+use App\Api\EndpointApi;
+use App\Http\Request;
+
+/**
+ * HTML 响应示例：GET /api/endpoint/html?name=worker
+ *
+ * 与 Text 的差别只有 $contentType 与正文内容，输出类型完全由子类决定。
+ */
+final class Html extends EndpointApi {
+	protected string $contentType = 'text/html; charset=utf-8';
+
+	#[\Override]
+	protected function validate( Request $request ): array {
+		return array( 'name' => $request->queryString( 'name' ) ?? 'worker' );
+	}
+
+	#[\Override]
+	protected function execute( array $input ): string {
+		$name = htmlspecialchars( (string) $input['name'], ENT_QUOTES, 'UTF-8' );
+
+		return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Endpoint</title></head>'
+			. '<body><h1>Hello, ' . $name . '</h1></body></html>';
+	}
+}

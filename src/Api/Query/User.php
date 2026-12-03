@@ -1,0 +1,60 @@
+<?php
+declare( strict_types=1 );
+
+namespace App\Api\Query;
+
+use App\Api\QueryApi;
+use App\Http\HttpException;
+use App\Http\Request;
+
+/**
+ * GET /api/query/user?id=1
+ *
+ * 按 WordPress 用户 ID 读取简要资料，字段限定在 COLUMNS 白名单内；
+ * 参数非法返回 400，用户不存在返回 404。
+ */
+final class User extends QueryApi {
+	/** @var array<int, string> */
+	private const COLUMNS = array(
+		'ID',
+		'user_login',
+		'user_nicename',
+		'user_email',
+		'user_url',
+		'user_registered',
+		'display_name',
+	);
+
+	/**
+	 * @return array<string, mixed>
+	 */
+	#[\Override]
+	protected function validate( Request $request ): array {
+		$id = $request->queryString( 'id' );
+
+		if ( $id === null || $id === '' || ! ctype_digit( $id ) || (int) $id < 1 ) {
+			throw HttpException::badRequest( 'invalid_user_id', '用户 ID 必须为正整数' );
+		}
+
+		return array( 'id' => (int) $id );
+	}
+
+	/**
+	 * @param array<string, mixed> $input
+	 * @return array<string, mixed>
+	 */
+	#[\Override]
+	protected function query( array $input ): array {
+		$user = $this->database->connection()->get(
+			'users',
+			static::COLUMNS,
+			array( 'ID' => (int) $input['id'] )
+		);
+
+		if ( ! is_array( $user ) || $user === array() ) {
+			throw HttpException::notFound( 'user_not_found', '指定的用户不存在' );
+		}
+
+		return $user;
+	}
+}

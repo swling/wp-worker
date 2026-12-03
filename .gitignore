@@ -1,0 +1,21 @@
+# macOS 系统文件
+.DS_Store
+.AppleDouble
+.LSOverride
+.Spotlight-V100
+.Trashes
+.fseventsd
+.TemporaryItems
+.apdisk
+
+# AppleDouble / 资源分支文件
+._*
+
+# macOS 文件夹图标（自定义图标生成）
+Icon?
+
+# 本地真实配置（含数据库信息，不进版本库；参考 config-simple.php 创建）
+/config.php
+
+# WorkBuddy 工作区数据
+/.workbuddy/

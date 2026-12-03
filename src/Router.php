@@ -1,0 +1,213 @@
+<?php
+declare( strict_types=1 );
+
+namespace App;
+
+use App\Api\BaseApi;
+use App\Http\HttpException;
+use App\Http\Request;
+use App\Http\Response;
+use ReflectionClass;
+
+/**
+ * 约定式路由器。
+ *
+ * 路径只负责定位接口类：/api/ 后的每一段拼成 App\Api\...\Class，
+ * 完整路径必须精确对应一个存在的类，否则 404。
+ * 所有业务参数一律走查询串，路径里不出现参数段。
+ * 接口抛出的 HttpException 在此统一转成错误响应；其它异常继续冒泡给 Application。
+ */
+final class Router {
+	private const API_PREFIX = '/api';
+
+	private readonly Database $database;
+
+	public function __construct( Database $database ) {
+		$this->database = $database;
+	}
+
+	// ----------------------------------------------------------------------
+	// 请求分发
+	// ----------------------------------------------------------------------
+
+	/**
+	 * 路由入口：解析路径 -> 定位接口类 -> 交给 API 处理。
+	 */
+	public function dispatch( Request $request ): Response {
+		$segments = $this->parseSegments( $request->path() );
+
+		if ( $segments === array() ) {
+			return $this->notFound();
+		}
+
+		$class = $this->findApi( $segments );
+
+		if ( $class === null ) {
+			return $this->apiNotFound( $segments );
+		}
+
+		return $this->invokeApi( $class, $request );
+	}
+
+	/**
+	 * 校验接口类约束，然后实例化并调用。
+	 *
+	 * HttpException 是预期错误，在这里就地转换；其它异常留给 Application 兜底。
+	 *
+	 * @param class-string $class
+	 */
+	private function invokeApi( string $class, Request $request ): Response {
+		if ( ! $this->isValidApi( $class ) ) {
+			return $this->invalidApi();
+		}
+
+		$api = new $class( $this->database );
+
+		try {
+			return $api->handle( $request );
+		} catch ( HttpException $e ) {
+			return $this->httpError( $e );
+		}
+	}
+
+	/**
+	 * 接口类必须继承 BaseApi，且不能是抽象类。
+	 *
+	 * @param class-string $class
+	 */
+	private function isValidApi( string $class ): bool {
+		return is_subclass_of( $class, BaseApi::class )
+			&& ! ( new ReflectionClass( $class ) )->isAbstract();
+	}
+
+	// ----------------------------------------------------------------------
+	// 路径解析
+	// ----------------------------------------------------------------------
+
+	/**
+	 * 去掉 /api/ 前缀，拆成非空路径段。
+	 *
+	 * 非 /api/ 开头的路径返回空数组，统一当作 404。
+	 *
+	 * @return array<int, string>
+	 */
+	private function parseSegments( string $path ): array {
+		if ( ! str_starts_with( $path, static::API_PREFIX . '/' ) ) {
+			return array();
+		}
+
+		$relative = substr( $path, strlen( static::API_PREFIX ) + 1 );
+		$segments = array();
+
+		foreach ( explode( '/', $relative ) as $segment ) {
+			if ( $segment !== '' ) {
+				$segments[] = $segment;
+			}
+		}
+
+		return $segments;
+	}
+
+	// ----------------------------------------------------------------------
+	// 类路径匹配
+	// ----------------------------------------------------------------------
+
+	/**
+	 * 路径段必须完整对应一个类。
+	 *
+	 * 不做最长匹配，也不把任何段当作参数：多一段、少一段都是 404。
+	 * 例如 /api/query/user/profile 命中 App\Api\Query\User\Profile；
+	 * /api/query/user/profile/1 则不会命中，参数要用 ?id=1 传。
+	 *
+	 * @param array<int, string> $segments
+	 * @return class-string|null
+	 */
+	private function findApi( array $segments ): ?string {
+		$class = $this->buildClass( $segments );
+
+		return $class !== null && class_exists( $class ) ? $class : null;
+	}
+
+	/**
+	 * 把一组路径段拼成 App\Api\...\Class。
+	 *
+	 * 任何一段不合法时返回 null。
+	 *
+	 * @param array<int, string> $parts
+	 * @return class-string|null
+	 */
+	private function buildClass( array $parts ): ?string {
+		$names = array();
+
+		foreach ( $parts as $part ) {
+			$name = static::normalizeSegment( $part );
+
+			if ( $name === null ) {
+				return null;
+			}
+
+			$names[] = $name;
+		}
+
+		return 'App\\Api\\' . implode( '\\', $names );
+	}
+
+	/**
+	 * 单段路径转 PascalCase：user-profile => UserProfile。
+	 *
+	 * 只允许字母、数字、-、_；数字开头不是合法 PHP 类名，返回 null。
+	 */
+	private static function normalizeSegment( string $segment ): ?string {
+		if ( preg_match( '/^[A-Za-z0-9_-]+$/', $segment ) !== 1 ) {
+			return null;
+		}
+
+		$name = str_replace( array( '-', '_' ), ' ', $segment );
+		$name = ucwords( $name );
+		$name = str_replace( ' ', '', $name );
+
+		return preg_match( '/^[A-Za-z_][A-Za-z0-9]*$/', $name ) === 1 ? $name : null;
+	}
+
+	// ----------------------------------------------------------------------
+	// 错误响应
+	// ----------------------------------------------------------------------
+
+	/**
+	 * 把接口抛出的预期 HTTP 异常转成统一错误响应。
+	 */
+	private function httpError( HttpException $e ): Response {
+		$response = Response::error( $e->errorCode, $e->getMessage(), $e->status );
+
+		foreach ( $e->headers as $name => $value ) {
+			$response = $response->withHeader( $name, $value );
+		}
+
+		return $response;
+	}
+
+	/**
+	 * 路径不是 /api/ 开头，或没有有效路径段。
+	 */
+	private function notFound(): Response {
+		return Response::error( 'not_found', '接口不存在', 404 );
+	}
+
+	/**
+	 * 路径合法，但没有找到对应的接口类。
+	 *
+	 * 错误码 endpoint_not_found 属于对外契约，内部术语调整时保持不变。
+	 *
+	 * @param array<int, string> $segments
+	 */
+	private function apiNotFound( array $segments ): Response {
+		return Response::error( 'endpoint_not_found', '接口不存在：' . implode( '/', $segments ), 404 );
+	}
+
+	/**
+	 * 类存在，但不满足 BaseApi 约束。
+	 */
+	private function invalidApi(): Response {
+		return Response::error( 'invalid_endpoint', '接口类必须继承 App\\Api\\BaseApi 且不能是抽象类', 500 );
+	}
+}

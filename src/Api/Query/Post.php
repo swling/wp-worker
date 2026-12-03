@@ -1,0 +1,70 @@
+<?php
+declare( strict_types=1 );
+
+namespace App\Api\Query;
+
+use App\Api\QueryApi;
+use App\Http\HttpException;
+use App\Http\Request;
+
+/**
+ * GET /api/query/post?id=1
+ *
+ * 按 WordPress 文章 ID 读取单条记录，字段限定在 COLUMNS 白名单内；
+ * 参数非法返回 400，文章不存在返回 404。
+ */
+final class Post extends QueryApi {
+	/** @var array<int, string> */
+	private const COLUMNS = array(
+		'ID',
+		'post_author',
+		'post_date',
+		'post_date_gmt',
+		'post_title',
+		'post_content',
+		'post_excerpt',
+		'post_status',
+		'post_name',
+		'post_parent',
+		'guid',
+		'menu_order',
+		'post_type',
+		'post_mime_type',
+		'comment_count',
+		'post_modified',
+		'post_modified_gmt',
+	);
+
+	/**
+	 * @return array<string, mixed>
+	 */
+	#[\Override]
+	protected function validate( Request $request ): array {
+		$id = $request->queryString( 'id' );
+
+		if ( $id === null || $id === '' || ! ctype_digit( $id ) || (int) $id < 1 ) {
+			throw HttpException::badRequest( 'invalid_post_id', 'post id 必须为正整数' );
+		}
+
+		return array( 'id' => (int) $id );
+	}
+
+	/**
+	 * @param array<string, mixed> $input
+	 * @return array<string, mixed>
+	 */
+	#[\Override]
+	protected function query( array $input ): array {
+		$post = $this->database->connection()->get(
+			'posts',
+			static::COLUMNS,
+			array( 'ID' => (int) $input['id'] )
+		);
+
+		if ( ! is_array( $post ) || $post === array() ) {
+			throw HttpException::notFound( 'post_not_found', '指定的 post 不存在' );
+		}
+
+		return $post;
+	}
+}
