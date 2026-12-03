@@ -34,7 +34,7 @@
 
 ## 2. 先选对职责基类
 
-- 查询：基类 `QueryApi`，GET，子类实现 `validate()`、`query()`。
+- 查询：基类 `QueryApi`，GET，子类实现 `validate()`、`query()`；需要缓存时再覆盖 `cacheTables()`。
 - 动作：基类 `ActionApi`，POST，子类实现 `validate()`、`execute()`。
 - 管理员动作：基类 `AdminActionApi`，POST，子类实现 `validate()`、`execute()`、`checkAdminAccess()`。
 - 用户动作：基类 `UserActionApi`，POST，子类实现 `validate()`、`execute()`、`checkUserAccess()`。
@@ -43,6 +43,7 @@
 - 查询类不要自己声明 `$methods`，`QueryApi` 已固定为 GET。
 - 动作类不要自己声明 `$methods`，`ActionApi` 已固定为 POST。
 - 角色动作分别继承各自基类，不在同一个类里用 `if` 判断是不是管理员。
+- 查询类默认不缓存；需要缓存时覆盖 `cacheTables()` 并返回本接口读取的表名，缓存键由基类统一计算，详见 `docs/04-Redis缓存与失效通知.md`。单条主键查询直接查库更快，不要覆盖它。
 - 基类 `handle()` 是 `final`，只编排流程，子类不要重写。
 - 参数错误、无权限、资源不存在等预期错误一律抛 `HttpException`；不要返回
   `Response::error()`。`Router` 会捕获并转成统一错误 JSON，其它异常由 `Application` 兜底为 500。
@@ -77,6 +78,7 @@ final class Profile extends QueryApi {
 	/**
 	 * @return array<string, mixed>
 	 */
+	#[\Override]
 	protected function validate( Request $request ): array {
 		$id = $request->queryString( 'id' );
 
@@ -91,6 +93,7 @@ final class Profile extends QueryApi {
 	 * @param array<string, mixed> $input
 	 * @return array<string, mixed>
 	 */
+	#[\Override]
 	protected function query( array $input ): array {
 		$user = $this->database->connection()->get(
 			'users',
@@ -109,6 +112,8 @@ final class Profile extends QueryApi {
 
 要点：
 
+- 本例按主键查单条，不覆盖 `cacheTables()`，因此不走缓存，响应的 `meta.cache` 为 `bypass`。
+- 需要缓存的查询类（如列表接口）覆盖 `cacheTables()` 并返回逻辑表名，例如 `array( 'users' )`；不写表名前缀，不靠类名猜。
 - `validate()` 只校验查询串参数，不查数据库；失败抛 `HttpException::badRequest()`。
 - `query()` 只查数据，不重复校验；查不到抛 `HttpException::notFound()`。
 - 表名写 `'users'`，Medoo 会自动补成 `wp_users`。
@@ -352,7 +357,7 @@ HTML 示例 `/api/endpoint/html?name=worker` 同理，只是 `Content-Type` 换�
 ## 9. 编码约定
 
 1. 所有新 PHP 文件第一行之后写 `declare( strict_types=1 );`。
-2. 查询类继承 `App\Api\QueryApi`，实现 `validate()` 与 `query()`。
+2. 查询类继承 `App\Api\QueryApi`，实现 `validate()` 与 `query()`；需要缓存时再覆盖 `cacheTables()`。
 3. 动作类继承 `App\Api\ActionApi`，实现 `validate()` 与 `execute()`。
 4. 非标准响应类继承 `App\Api\EndpointApi`，声明 `$contentType`，实现 `validate()` 与 `execute()`（返回正文字符串）。
 5. `validate()` 签名：`protected function validate( Request $request ): array`。
@@ -365,7 +370,7 @@ HTML 示例 `/api/endpoint/html?name=worker` 同理，只是 `Content-Type` 换�
 12. 连续赋值的 `=` 也要按列对齐，例如 `$host     = ...;`。
 13. 方法参数、返回值、类属性都要写类型；不要写无类型的 `private $foo`。
 14. 类属性在类体显式声明并在构造函数内赋值，不用构造函数属性提升。
-15. 类内静态调用使用 `static::`，例如 `static::COLUMNS`。
+15. 类内静态调用使用 `static::`，例如 `static::COLUMNS`。需要缓存的查询类只声明 `cacheTables()`，不要自己读写 Redis。
 16. 一个请求尽量一条主查询；不要先拉全量再在 PHP 中过滤。列表分页用多取一条判断 `has_more`，不执行 `count()`。
 17. 错误码用小写下划线；HTTP 状态码保持语义准确，不用 200 包一切错误。
 18. 不要在处理器里 `echo` / `var_dump`，所有输出都通过 `Response` 返回。
@@ -374,10 +379,12 @@ HTML 示例 `/api/endpoint/html?name=worker` 同理，只是 `Content-Type` 换�
 
 ## 10. 常见改动位置
 
-- 改数据库地址 / 账号 / 前缀：`config.php`（从 `config-simple.php` 复制而来）或对应环境变量；两个文件都不要写死密码
+- 改数据库地址 / 账号 / 前缀：直接改本地 `config.php`（从 `config-simple.php` 复制而来）；密码只写本地文件，不进模板
 - 改某个接口返回的字段：对应接口类的 `COLUMNS` 常量
 - 改参数校验规则：对应接口类的 `validate()` 方法
 - 改查询逻辑：查询类的 `query()` 方法
+- 改查询缓存依赖的表：需要缓存的查询类的 `cacheTables()`；缓存键与代际规则在 `src/Cache/`
+- 改缓存失效入口：`src/Cache/Invalidator.php` 的 `invalidate()` 方法
 - 改写入或其它处理：动作类的 `execute()` 方法
 - 改非标准响应的类型或正文：`src/Api/Endpoint/` 子类的 `$contentType` 与 `execute()`；公共行为在 `src/Api/EndpointApi.php`
 - 改响应组装规则：`src/Api/BaseApi.php` 的 `respond()` 方法
@@ -446,15 +453,18 @@ curl -i 'http://127.0.0.1:8080/api/endpoint/html?name=hello'
 - 不允许的方法是否返回 405，且 `Allow` 头与类型基类的 `$methods` 一致
 - 多余路径段是否返回 404，例如 `/api/query/post/1`、`/api/query/posts/listing555`
 - 响应中是否意外包含 `user_pass` 等敏感字段
+- `meta.cache` 是否为 `hit` / `miss` / `bypass` / `disabled` 之一，连续查询是否从 `miss` 变为 `hit`
 
 ## 12. 上线前检查
 
 1. 确认部署目录已存在 `config.php`（由 `config-simple.php` 复制而来）且必填项已填写；缺失或未填会在启动时以纯文本报错并终止。确认 `config.php` 已被 `.gitignore` 排除，不会随代码发布。
-2. 确认生产环境没有沿用演示配置里的默认数据库密码，敏感值优先用环境变量。
-3. 确认 `APP_DEBUG` 为 `false`，避免异常信息直接返回给客户端。
+2. 确认生产环境的 `config.php` 已填写本环境的数据库密码，没有沿用演示值。
+3. 确认 `config.php` 的 `app.debug` 为 `false`，避免异常信息直接返回给客户端。
 4. 确认接口只查询必要字段，没有暴露 `user_pass`、`user_activation_key` 等内容。
 5. 确认公开接口是否真的需要返回 `user_email`。
 6. 确认动作接口的写操作有必要的鉴权，且走的是对应角色基类。
 7. 确认新增子目录的类名与路径段一致，避免大小写或连字符转换后对不上。
 8. 修改 PHP 文件后重启 FrankenPHP worker，否则常驻进程仍使用旧代码。
 9. 列表接口确认 `per_page` 有硬上限、`has_more` 判断正确，且没有 `count()` 查询。
+10. 如启用 Redis 缓存，确认 `config.php` 的 `redis.enabled` 为 `true` 且连接参数正确；未启用时接口应正常降级为 `bypass`。
+11. 确认需要缓存的查询类已覆盖 `cacheTables()` 且表名不含 `wp_` 前缀；单条查询不应覆盖它。

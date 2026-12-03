@@ -14,14 +14,31 @@ abstract class QueryApi extends BaseApi {
 	protected array $methods = array( 'GET' );
 
 	/**
-	 * 查询类只做读取，execute() 固定转交 query()。
+	 * 查询类只做读取，execute() 在缓存层包装后转交 query()。
 	 *
 	 * @param array<string, mixed> $input
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
 	final protected function execute( array $input ): array {
-		return $this->query( $input );
+		return $this->cache->remember(
+			$this->cacheTables(),
+			static::class,
+			$input,
+			fn (): array => $this->query( $input )
+		);
+	}
+
+	/**
+	 * 需要缓存的查询类返回本接口依赖的表名（不含 wp_ 前缀）。
+	 *
+	 * 默认返回空数组表示不缓存：主键单条查询直接查库比走 Redis 更快，
+	 * 因此单条查询类无需覆盖本方法；列表等较重的查询才覆盖并声明依赖表。
+	 *
+	 * @return array<int, string>
+	 */
+	protected function cacheTables(): array {
+		return array();
 	}
 
 	/**

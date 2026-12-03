@@ -41,6 +41,14 @@ final class Posts extends QueryApi {
 	private const DEFAULT_PER_PAGE = 20;
 	private const MAX_PER_PAGE     = 100;
 
+	/**
+	 * @return array<int, string>
+	 */
+	#[\Override]
+	protected function cacheTables(): array {
+		return array( 'posts' );
+	}
+
 	// ------------------------------------------------------------------
 	// 校验：筛选条件与分页分开，不查数据库
 	// ------------------------------------------------------------------

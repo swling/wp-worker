@@ -100,6 +100,12 @@ FPM 下每个请求结束时 PHP 会销毁所有变量、释放内存、断开�
 
     本项目处理：`src/Api/**`。本服务为无状态 API，不使用 session；参数一律从 `Request` 的查询串读取。
 
+13. Redis 连接复用与失败降级
+
+    worker 下的风险：每请求建连浪费资源；Redis 短暂不可用不应让查询接口 500。
+
+    本项目处理：`src/Cache/Cache.php`、`RedisFactory.php`。`Cache` 实例由 `Application` 持有，连接懒加载并复用；`resetStats()` 每请求只重置命中状态。Redis 异常时本次请求绕过缓存直接查库，并丢弃连接供下次重试。
+
 ## 3. 关键实现说明
 
 ### 3.1 入口与请求循环
@@ -209,6 +215,7 @@ $handler = static function () use ( $app ): void {
 ```php
 private readonly Config   $config;
 private readonly Database $database;
+private readonly Cache    $cache;
 private readonly Router   $router;
 ```
 
@@ -218,6 +225,7 @@ private readonly Router   $router;
 public function handle(): void {
 	$startedAt = hrtime( true );
 	$this->database->resetLog();
+	$this->cache->resetStats();
 
 	$request = Request::fromGlobals();
 	// ... dispatch ...
@@ -226,7 +234,7 @@ public function handle(): void {
 }
 ```
 
-接口类由 `Router` 在每次分发时 `new $class( $this->database )`，不跨请求复用。所以接口类里用实例属性临时存放当前请求数据虽然不会串请求，但仍建议只通过 `validate()` 返回的 `$input` 传递，保持无状态。
+接口类由 `Router` 在每次分发时 `new $class( $this->database, $this->cache )`，不跨请求复用。所以接口类里用实例属性临时存放当前请求数据虽然不会串请求，但仍建议只通过 `validate()` 返回的 `$input` 传递，保持无状态。
 
 ### 3.5 数据库连接的复用与重置
 
@@ -261,6 +269,26 @@ public function withMeta( array $meta ): static {
 
 这样 `Router` 在错误响应上追加响应头、`Application` 追加统计信息时，都不会修改其它地方可能持有的响应对象。
 
+### 3.7 Redis 连接的复用与重置
+
+`Cache` 实例由 `Application` 在启动期创建一次，worker 下所有请求共用；Redis 连接首次使用时才建立，后续请求复用：
+
+```php
+private function connection(): ?Redis {
+	if ( $this->redis === null ) {
+		$this->redis = RedisFactory::create( $this->config );
+	}
+
+	return $this->redis;
+}
+```
+
+`Application::handle()` 每请求开头调用 `Cache::resetStats()`，只重置 `meta.cache`，不重建连接。查询命中状态因此不会跨请求残留。
+
+`RedisFactory` 使用 0.2 秒连接与读取超时。`Cache::remember()` 捕获 `RedisException` / `JsonException` 后直接执行加载器查库，并清空 `$this->redis`，下一请求会尝试重连。Redis 短暂不可用只会让接口退化为无缓存，不会产生 500。
+
+`Invalidator::invalidate()` 面向本机调用方，每次调用建立短连接并在 `finally` 中关闭；它不依赖 `Application` 实例，include `bootstrap.php` 后即可调用。
+
 ## 4. 新增功能时的 worker 检查清单
 
 1. 是否把请求级数据（当前用户、参数、ID、token）写进了 `Config` / `Database` / `Router` 或任何启动期单例？有则改为方法参数传递。
@@ -274,6 +302,9 @@ public function withMeta( array $meta ): static {
 9. 改动后是否重启了 worker？未重启时运行的仍是旧代码。
 10. 是否引入了依赖随机数、最近错误、libxml 错误或上次 HTTP 响应头的逻辑？这些状态跨请求保留，需在每轮结束重置或改用隔离实现。
 11. 是否设置了 `MAX_REQUESTS`？长跑 worker 应配置请求上限以释放累积内存。
+12. 新增的缓存 / 连接对象是否为启动期共享、请求级状态是否每请求重置？本项目由 `Cache::resetStats()` 重置命中状态，连接本身保留。
+13. 缓存失效是否只递增代际键、不扫描或删除正文键？调用 `Invalidator::invalidate()` 后应能观察到代际键变化。
+14. Redis 不可用时是否绕过缓存直查数据库，而不是返回 500？
 
 ## 5. 已知边界与后续注意
 
@@ -281,7 +312,8 @@ public function withMeta( array $meta ): static {
 - **内存增长与请求上限**：PHP 及第三方库可能泄漏内存。通过 worker 的 `env` 传入 `MAX_REQUESTS`（如 500），脚本达到上限后正常退出，由 FrankenPHP 拉起新 worker。也可使用 Caddyfile 的 `max_requests` 选项，但它是实验性配置。
 - **引擎状态遗留**：FrankenPHP 会重置 `$_GET` / `$_POST` / `$_SERVER` 等超全局变量，但 `$_ENV` 与随机数生成器跨请求保留。每轮结束已清除最近错误、libxml 错误、上次 HTTP 响应头并重新播种。新增代码生成安全敏感值应使用 `random_int()` / `random_bytes()`，不要用 `mt_rand()` / `rand()` / `lcg_value()`。
 - **配置与代码热更新**：worker 模式下 `config.php` 和业务 PHP 文件的修改都需要重启 worker 才生效；FPM 模式下每次请求都会重新加载文件，不存在此问题。
-- **debug 信息的敏感性**：`APP_DEBUG=true` 时响应会带异常消息、SQL 语句和查询条数，生产环境务必保持 `false`。
+- **Redis 不可用**：worker 侧不会因此 500，查询直接走数据库，`meta.cache` 为 `bypass`；缓存未命中期间数据库负载会上升，需监控 Redis 可用性。失效方法写入失败时只记错误日志，旧缓存靠 TTL 自然过期。
+- **debug 信息的敏感性**：`config.php` 的 `app.debug` 为 `true` 时响应会带异常消息、SQL 语句和查询条数，生产环境务必保持 `false`。
 
 ## 6. Worker 启动配置
 
@@ -320,3 +352,4 @@ docker run -e FRANKENPHP_CONFIG="worker /app/worker.php" ...
 
 - 基础结构与请求链路：`docs/01-基础结构说明.md`
 - 新增接口与编码约定：`docs/02-新增API接口说明.md`
+- Redis 缓存与失效方法：`docs/04-Redis缓存与失效通知.md`

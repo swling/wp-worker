@@ -1,0 +1,120 @@
+# Redis 查询缓存与失效方法
+
+本项目为查询类 API 提供可选的 Redis 缓存，并对外暴露一个本地 PHP 失效方法。
+缓存只加速声明了 `cacheTables()` 的查询类（当前只有列表接口）；单条主键查询
+直接查库更快，不走缓存。缓存什么时候失效由调用方决定，本项目不监听
+WordPress 钩子，也不提供 HTTP 通知接口。
+
+## 1. 启用方式
+
+在 `config.php` 的 `redis` 段填写本环境的值：
+
+- `enabled`：是否启用，本地设为 `true`，模板默认 `false`。
+- `host`：主机，默认 `127.0.0.1`。
+- `port`：端口，默认 `6379`。
+- `password`：密码，默认为空。
+- `database`：数据库编号，默认 `0`。
+- `prefix`：键前缀，默认 `wpapi:`。
+- `ttl`：基础生存时间（秒），默认 `300`。
+
+改完配置需重启 worker 才生效。未启用或 Redis 不可用时，查询接口照常工作，
+只是不走缓存，响应的 `meta.cache` 为 `bypass` 或 `disabled`。
+本地具体配置不写入版本库。
+
+## 2. 缓存键规则
+
+键由 `src/Cache/GenerationKeys.php` 统一生成，读写双方共用，避免格式漂移：
+
+- 表级代际键：`前缀 + gen:table:表名`。
+- 查询缓存键：`前缀 + q: + sha256(类名 + 规范化参数 + 代际值)`。
+
+参数先做 `ksort()` 再 JSON 编码，因此查询串顺序不影响缓存键。
+需要缓存的查询类通过覆盖 `cacheTables()` 显式声明依赖的表名，表名不带 `wp_` 前缀；
+不声明则默认返回空数组，该接口不走缓存。单条查询按主键直接查库比走 Redis 更快，
+因此单条接口都不声明，只有列表等较重的查询才缓存。
+
+读取缓存时先 `MGET` 代际键，再 `GET` 缓存正文。单次查询要两次 Redis 往返，
+因此只对数据库成本明显高于这两次往返的查询启用缓存。
+
+## 3. 读取流程
+
+缓存逻辑包在 `QueryApi::execute()` 这个 `final` 模板方法里，顺序是：
+
+1. `checkMethod()`：HTTP 方法检测。
+2. `checkAccess()`：权限检测。
+3. `validate()`：参数校验，失败抛 `HttpException`。
+4. `execute()`：`cacheTables()` 为空时直接查库；否则命中缓存直接返回，
+   未命中则调用 `query()` 查库并回填。
+5. `respond()`：组装响应。
+
+只有成功返回的数组会被缓存。查不到资源时抛出的 `HttpException` 不写入缓存，
+下次请求仍会重新查库。未声明 `cacheTables()` 的接口（单条查询）始终直接查库，
+响应的 `meta.cache` 为 `bypass`。
+
+TTL 为基础值加 ±10% 随机抖动，避免大量键同时过期。旧缓存键不主动删除，
+等 TTL 到期自然回收。
+
+## 4. 对外失效方法
+
+```php
+\App\Cache\Invalidator::invalidate( string $table ): void
+```
+
+调用方只需 include 项目根目录的 `bootstrap.php`，无需构造 `Application`：
+
+```php
+require '/path/to/wp-worker/bootstrap.php';
+
+\App\Cache\Invalidator::invalidate( 'posts' );
+```
+
+方法行为：
+
+- 表名只做 `trim()`，空字符串抛 `InvalidArgumentException`；不设表名白名单，
+  不校验表名格式，也不按表名做语义映射。
+- 递增 `gen:table:表名`，该表的所有缓存失效。没有行级代际：单条查询不走缓存，
+  不需要按记录 ID 区分失效粒度。
+- 每次调用建立短连接，并在 `finally` 中关闭。
+- Redis 写入失败时只记录错误日志，不中断调用方流程；旧缓存靠 TTL 过期。
+
+这是一种失效（invalidation）方法，不是主动回填。下一次查询发现代际变化后
+自然 miss，重新查库并写入新缓存。重复调用只会多造成几次 miss，不会破坏数据。
+
+调用方在表内容发生任何变动时调用即可，例如编辑一篇文章或批量导入后传 `posts`。
+
+## 5. worker 模式注意
+
+- `Cache` 实例由 `Application` 在启动期创建一次，worker 所有请求共用；连接懒加载后复用，不在每请求重建。
+- `Application::handle()` 每请求调用 `Cache::resetStats()`，只重置 `meta.cache`，不重置连接。
+- Redis 连接与读取超时均为 0.2 秒。异常时本次请求绕过缓存直查数据库，并丢弃连接供下次重试。
+- `Invalidator` 是短连接，适合由本机其它 PHP 进程调用。
+- 修改配置或业务 PHP 文件后需要重启 worker 才生效。
+
+## 6. 验证方式
+
+启用缓存后连续请求列表接口 `/api/query/posts`，观察 `meta.cache`：
+
+```text
+第一次：miss
+第二次：hit
+```
+
+单条接口 `/api/query/post?id=1` 始终为 `bypass`，不读写缓存。
+
+调用失效方法后再次请求列表接口：
+
+```text
+某次调用：\App\Cache\Invalidator::invalidate( 'posts' )
+再次请求：miss
+```
+
+用 `redis-cli` 观察代际键：
+
+```bash
+redis-cli get wpapi:gen:table:posts
+redis-cli --scan --pattern 'wpapi:q:*'
+```
+
+代际键每次失效递增；缓存正文键在代际变化后仍会保留到 TTL 到期，属正常现象。
+把 `config.php` 的 `redis.port` 指向不可达端口再请求，接口应正常返回且
+`meta.cache` 为 `bypass`。

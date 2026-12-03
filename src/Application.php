@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App;
 
+use App\Cache\Cache;
 use App\Http\Request;
 use App\Http\Response;
 use RuntimeException;
@@ -17,12 +18,14 @@ use Throwable;
 final class Application {
 	private readonly Config   $config;
 	private readonly Database $database;
+	private readonly Cache    $cache;
 	private readonly Router   $router;
 
 	private function __construct( Config $config ) {
 		$this->config   = $config;
 		$this->database = new Database( $config );
-		$this->router   = new Router( $this->database );
+		$this->cache    = new Cache( $config );
+		$this->router   = new Router( $this->database, $this->cache );
 	}
 
 	/**
@@ -31,19 +34,8 @@ final class Application {
 	 * @throws RuntimeException 配置文件缺失时中断启动。
 	 */
 	public static function create(): static {
-		$path = __DIR__ . '/../config.php';
-
-		// 缺失配置时尽早失败，避免 worker 进入请求循环后反复报错。
-		if ( ! is_file( $path ) ) {
-			throw new RuntimeException(
-				'缺少配置文件 config.php：请复制 config-simple.php 为 config.php，并填写数据库配置。'
-			);
-		}
-
-		$config = require $path;
-
-		// 配置结构异常时退回空数组，由 Config 统一校验必填项并给出明确错误。
-		return new static( Config::fromArray( is_array( $config ) ? $config : array() ) );
+		// 配置缺失或结构异常时尽早失败，避免 worker 进入请求循环后反复报错。
+		return new static( Config::fromFile() );
 	}
 
 	/**
@@ -52,6 +44,7 @@ final class Application {
 	public function handle(): void {
 		$startedAt = hrtime( true );
 		$this->database->resetLog();
+		$this->cache->resetStats();
 
 		$request = Request::fromGlobals();
 
@@ -80,6 +73,8 @@ final class Application {
 		$meta = array(
 			'duration' => round( ( hrtime( true ) - $startedAt ) / 1e6, 3 ),
 		);
+
+		$meta = array_merge( $meta, $this->cache->meta() );
 
 		if ( $this->config->debug ) {
 			$meta['queries'] = $this->database->queryCount();
