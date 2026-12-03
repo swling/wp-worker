@@ -54,6 +54,20 @@ WordPress 钩子，也不提供 HTTP 通知接口。
 TTL 为基础值加 ±10% 随机抖动，避免大量键同时过期。旧缓存键不主动删除，
 等 TTL 到期自然回收。
 
+基础值默认取 `config.php` 的 `redis.ttl`。某个查询类的数据更新频率与其它接口
+不同时，可覆盖 `QueryApi::cacheTtl()` 返回自己的秒数：
+
+```php
+#[\Override]
+protected function cacheTtl(): ?int {
+	return 60;
+}
+```
+
+返回 `null`（基类默认）表示使用全局值。TTL 不参与缓存键计算，因此调整后旧缓存
+按原值自然过期、新写入用新值，不会让该类缓存整体失效；缓存开关仍由
+`cacheTables()` 控制，不需要缓存的单条查询无需覆盖 `cacheTtl()`。
+
 ## 4. 对外失效方法
 
 ```php

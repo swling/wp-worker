@@ -25,6 +25,7 @@ abstract class QueryApi extends BaseApi {
 			$this->cacheTables(),
 			static::class,
 			$input,
+			$this->cacheTtl(),
 			fn (): array => $this->query( $input )
 		);
 	}
@@ -39,6 +40,18 @@ abstract class QueryApi extends BaseApi {
 	 */
 	protected function cacheTables(): array {
 		return array();
+	}
+
+	/**
+	 * 本接口缓存的生存时间（秒）；null 表示使用 config.php 中的全局值。
+	 *
+	 * 只在写入时使用，不参与缓存键计算：调整 TTL 后旧缓存按原值自然过期，
+	 * 新写入用新值，不会让该类缓存整体失效。缓存开关仍由 cacheTables() 控制。
+	 *
+	 * @return ?int
+	 */
+	protected function cacheTtl(): ?int {
+		return null;
 	}
 
 	/**

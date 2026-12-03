@@ -114,6 +114,7 @@ final class Profile extends QueryApi {
 
 - 本例按主键查单条，不覆盖 `cacheTables()`，因此不走缓存，响应的 `meta.cache` 为 `bypass`。
 - 需要缓存的查询类（如列表接口）覆盖 `cacheTables()` 并返回逻辑表名，例如 `array( 'users' )`；不写表名前缀，不靠类名猜。
+- 缓存有效期默认取全局配置；该接口需要不同时长时再覆盖 `cacheTtl()` 返回秒数，详见 `docs/04-Redis缓存与失效通知.md`。
 - `validate()` 只校验查询串参数，不查数据库；失败抛 `HttpException::badRequest()`。
 - `query()` 只查数据，不重复校验；查不到抛 `HttpException::notFound()`。
 - 表名写 `'users'`，Medoo 会自动补成 `wp_users`。
@@ -370,7 +371,7 @@ HTML 示例 `/api/endpoint/html?name=worker` 同理，只是 `Content-Type` 换�
 12. 连续赋值的 `=` 也要按列对齐，例如 `$host     = ...;`。
 13. 方法参数、返回值、类属性都要写类型；不要写无类型的 `private $foo`。
 14. 类属性在类体显式声明并在构造函数内赋值，不用构造函数属性提升。
-15. 类内静态调用使用 `static::`，例如 `static::COLUMNS`。需要缓存的查询类只声明 `cacheTables()`，不要自己读写 Redis。
+15. 类内静态调用使用 `static::`，例如 `static::COLUMNS`。需要缓存的查询类只声明 `cacheTables()`，需要不同时长时再声明 `cacheTtl()`，不要自己读写 Redis。
 16. 一个请求尽量一条主查询；不要先拉全量再在 PHP 中过滤。列表分页用多取一条判断 `has_more`，不执行 `count()`。
 17. 错误码用小写下划线；HTTP 状态码保持语义准确，不用 200 包一切错误。
 18. 不要在处理器里 `echo` / `var_dump`，所有输出都通过 `Response` 返回。
@@ -384,6 +385,7 @@ HTML 示例 `/api/endpoint/html?name=worker` 同理，只是 `Content-Type` 换�
 - 改参数校验规则：对应接口类的 `validate()` 方法
 - 改查询逻辑：查询类的 `query()` 方法
 - 改查询缓存依赖的表：需要缓存的查询类的 `cacheTables()`；缓存键与代际规则在 `src/Cache/`
+- 改某个接口的缓存时长：该查询类的 `cacheTtl()`；全局默认值在 `config.php` 的 `redis.ttl`
 - 改缓存失效入口：`src/Cache/Invalidator.php` 的 `invalidate()` 方法
 - 改写入或其它处理：动作类的 `execute()` 方法
 - 改非标准响应的类型或正文：`src/Api/Endpoint/` 子类的 `$contentType` 与 `execute()`；公共行为在 `src/Api/EndpointApi.php`

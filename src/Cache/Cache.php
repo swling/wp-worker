@@ -65,15 +65,17 @@ final class Cache {
 	 * 被 QueryApi::execute() 调用：$tables 来自 cacheTables()，$class 是当前接口类，
 	 * 两者连同 $input 共同决定缓存键，避免不同接口或参数串键。
 	 * $tables 为空（单条查询默认如此）时不走缓存，直接执行 $loader。
+	 * $ttl 来自接口的 cacheTtl()，null 时用全局配置；不参与缓存键，只影响写入时长。
 	 * $loader 抛 HttpException 时不会回填，404 等错误结果不会被缓存。
 	 *
 	 * @param array<int, string>              $tables 依赖的表名（不含 wp_）；空数组表示不缓存，直接查库。
 	 * @param string                          $class  接口类名，参与缓存键计算。
 	 * @param array<string, mixed>            $input  规范化后的查询参数，参与缓存键计算。
+	 * @param ?int                            $ttl    本接口的缓存秒数；null 表示使用全局配置。
 	 * @param callable(): array<string, mixed> $loader 未命中时执行的查询回调，即子类的 query()。
 	 * @return array<string, mixed> 查询结果；本次状态写入 meta（hit / miss / bypass）。
 	 */
-	public function remember( array $tables, string $class, array $input, callable $loader ): array {
+	public function remember( array $tables, string $class, array $input, ?int $ttl, callable $loader ): array {
 		if ( $tables === array() ) {
 			$this->meta = array( 'cache' => 'bypass' );
 			return $loader();
@@ -104,7 +106,7 @@ final class Cache {
 			$data       = $loader();
 			$payload    = json_encode( $data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR );
 
-			$redis->setex( $key, $this->ttl(), $payload );
+			$redis->setex( $key, $this->ttl( $ttl ), $payload );
 
 			return $data;
 		} catch ( RedisException | JsonException $e ) {
@@ -163,11 +165,13 @@ final class Cache {
 	/**
 	 * 基础 TTL 加 ±10% 随机抖动，避免同一批键同时过期造成雪崩。
 	 *
+	 * @param ?int $base 本接口指定的秒数；null 时用 config.php 的全局值。
 	 * @return int 本次写入的实际秒数，最小为 1。
 	 */
-	private function ttl(): int {
+	private function ttl( ?int $base ): int {
+		$base  = $base ?? $this->config->cacheTtl;
 		$delta = random_int( -static::JITTER_PERCENT, static::JITTER_PERCENT );
 
-		return max( 1, $this->config->cacheTtl + (int) round( $this->config->cacheTtl * $delta / 100 ) );
+		return max( 1, $base + (int) round( $base * $delta / 100 ) );
 	}
 }
