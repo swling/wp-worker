@@ -13,7 +13,8 @@ use PDOStatement;
  *
  * Medoo 只有在 logging 开启时才保留全部查询；worker 模式下连接跨请求复用，
  * 因此每个请求开始时清空日志，保证统计只覆盖当前请求。
- * 另外覆写 exec() 作为所有查询的唯一执行入口：遇到 MySQL 空闲断连时重建连接并重试一次。
+ * 另外覆写 exec() 作为所有查询的唯一执行入口：只读查询遇到 MySQL 空闲断连时重建连接并重试一次，
+ * 写操作不重试，避免服务端已执行但响应丢失时产生重复写入。
  */
 final class LoggedMedoo extends Medoo {
 	/** @var array<string, mixed> 原始构造参数，重连时复用 */
@@ -28,16 +29,18 @@ final class LoggedMedoo extends Medoo {
 	}
 
 	/**
-	 * 所有查询的统一执行入口：断连时重建连接并重试一次。
+	 * 所有查询的统一执行入口：仅只读查询在断连时重建连接并重试一次。
 	 *
-	 * 非断连错误原样抛出，避免掩盖真正的 SQL 错误；重试仍失败时也直接抛出。
+	 * 2013 Lost connection 可能发生在服务端已经执行之后，写操作重试存在重复执行风险，
+	 * 因此写操作的断连错误也原样抛出，由调用方按幂等策略处理。
 	 */
 	#[\Override]
 	public function exec( string $statement, array $map = array(), ?callable $callback = null ): ?PDOStatement {
 		try {
 			return parent::exec( $statement, $map, $callback );
 		} catch ( PDOException $e ) {
-			if ( ! static::isConnectionLost( $e ) ) {
+			// 断连只说明客户端没收到结果，不能证明 SQL 未执行；只有无副作用的查询才重试。
+			if ( ! static::isConnectionLost( $e ) || ! static::isReadOnly( $statement ) ) {
 				throw $e;
 			}
 
@@ -46,6 +49,16 @@ final class LoggedMedoo extends Medoo {
 
 			return parent::exec( $statement, $map, $callback );
 		}
+	}
+
+	/**
+	 * 是否是无副作用的只读查询，只有这类语句可以安全重试。
+	 *
+	 * Medoo 读取一律生成 SELECT；INSERT / UPDATE / DELETE / DDL 等都不在这里放行，
+	 * 即使 UPDATE 看起来幂等，重试也可能重复触发触发器或时间戳更新。
+	 */
+	private static function isReadOnly( string $statement ): bool {
+		return preg_match( '/\A\s*SELECT\b/i', $statement ) === 1;
 	}
 
 	/**

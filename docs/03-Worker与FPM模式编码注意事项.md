@@ -252,7 +252,9 @@ $this->connection = new LoggedMedoo(
 
 `LoggedMedoo` 提供 `resetLog()` / `queryCount()` / `loggedSql()`。`Application::handle()` 每请求开头调用 `resetLog()`，确保 debug 模式下的 `queries` 和 `sql` 只包含当前请求；`buildMeta()` 每请求用 `hrtime()` 重新计时，不复用上一轮的结果。
 
-`LoggedMedoo` 同时覆写 `exec()` 处理断线重连：构造时保存原始参数，执行查询时若捕获到连接断开（驱动码 2006 / 2013 或典型错误消息），就用保存的参数重建 PDO 并重试当前语句一次。这样 worker 长跑遇到 MySQL `wait_timeout` 断连时，单个请求可以自愈，不需要重启 worker。非断连的 SQL 错误原样抛出，不会被重连逻辑掩盖。
+`LoggedMedoo` 同时覆写 `exec()` 处理断线重连：构造时保存原始参数，只读查询（`SELECT`）遇到连接断开（驱动码 2006 / 2013 或典型错误消息）时，用保存的参数重建 PDO 并重试一次。这样 worker 长跑遇到 MySQL `wait_timeout` 断连时，读请求可以自愈，不需要重启 worker。
+
+写操作不自动重试：2013 Lost connection 不能证明服务端尚未执行，重试 `UPDATE` / `INSERT` 可能造成重复写入，即使语句看起来幂等，也可能重复触发触发器或时间戳更新。写操作遇到断连时错误原样抛出，由调用方通过唯一键、事务或业务幂等设计处理。非断连的 SQL 错误同样原样抛出，不会被重连逻辑掩盖。
 
 ### 3.6 响应的不可变性
 
@@ -308,7 +310,7 @@ private function connection(): ?Redis {
 
 ## 5. 已知边界与后续注意
 
-- **数据库连接失效**：worker 长运行时，MySQL 可能因为 `wait_timeout` 主动断开空闲连接。`LoggedMedoo` 已覆写 `exec()`：识别驱动错误码 2006 / 2013 或典型错误消息后，用保存的构造参数重建 PDO 并重试当前语句一次；非断连错误原样抛出，重试仍失败也直接抛出。该处理只针对连接断开，不掩盖真正的 SQL 错误。
+- **数据库连接失效**：worker 长运行时，MySQL 可能因为 `wait_timeout` 主动断开空闲连接。`LoggedMedoo` 已覆写 `exec()`：仅对 `SELECT` 在识别驱动错误码 2006 / 2013 或典型错误消息后，用保存的构造参数重建 PDO 并重试一次；写操作与非断连错误原样抛出，重试仍失败也直接抛出。该处理只针对连接断开，不掩盖真正的 SQL 错误，也不会因断连响应丢失而重复写入。
 - **内存增长与请求上限**：PHP 及第三方库可能泄漏内存。通过 worker 的 `env` 传入 `MAX_REQUESTS`（如 500），脚本达到上限后正常退出，由 FrankenPHP 拉起新 worker。也可使用 Caddyfile 的 `max_requests` 选项，但它是实验性配置。
 - **引擎状态遗留**：FrankenPHP 会重置 `$_GET` / `$_POST` / `$_SERVER` 等超全局变量，但 `$_ENV` 与随机数生成器跨请求保留。每轮结束已清除最近错误、libxml 错误、上次 HTTP 响应头并重新播种。新增代码生成安全敏感值应使用 `random_int()` / `random_bytes()`，不要用 `mt_rand()` / `rand()` / `lcg_value()`。
 - **配置与代码热更新**：worker 模式下 `config.php` 和业务 PHP 文件的修改都需要重启 worker 才生效；FPM 模式下每次请求都会重新加载文件，不存在此问题。
