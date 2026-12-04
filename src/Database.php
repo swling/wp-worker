@@ -14,6 +14,8 @@ use PDO;
 final class Database {
 	private ?LoggedMedoo $connection = null;
 
+	private ?Wpdb $wpdb = null;
+
 	private readonly Config $config;
 
 	public function __construct( Config $config ) {
@@ -45,10 +47,22 @@ final class Database {
 	}
 
 	/**
-	 * 每个请求开始时清空查询日志；连接尚未建立时无需处理。
+	 * 返回旧代码可复用的 $wpdb 兼容实例，底层仍共用同一个 LoggedMedoo 连接。
+	 */
+	public function wpdb(): Wpdb {
+		if ( $this->wpdb === null ) {
+			$this->wpdb = new Wpdb( $this->connection(), $this->config->tablePrefix, $this->config->charset );
+		}
+
+		return $this->wpdb;
+	}
+
+	/**
+	 * 每个请求开始时清空查询日志与 wpdb 的查询状态；连接尚未建立时无需处理。
 	 */
 	public function resetLog(): void {
 		$this->connection?->resetLog();
+		$this->wpdb?->reset();
 	}
 
 	/**

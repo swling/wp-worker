@@ -46,6 +46,9 @@ final class Application {
 		$this->database->resetLog();
 		$this->cache->resetStats();
 
+		// 旧代码习惯直接引用全局 $wpdb；实例在 worker 内复用，状态已按请求重置。
+		$GLOBALS['wpdb'] = $this->database->wpdb();
+
 		$request = Request::fromGlobals();
 
 		try {
