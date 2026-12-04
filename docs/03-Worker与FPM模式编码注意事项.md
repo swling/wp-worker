@@ -104,7 +104,7 @@ FPM 下每个请求结束时 PHP 会销毁所有变量、释放内存、断开�
 
     worker 下的风险：每请求建连浪费资源；Redis 短暂不可用不应让查询接口 500。
 
-    本项目处理：`src/Cache/Cache.php`、`RedisFactory.php`。`Cache` 实例由 `Application` 持有，连接懒加载并复用；`resetStats()` 每请求只重置命中状态。Redis 异常时本次请求绕过缓存直接查库，并丢弃连接供下次重试。
+    本项目处理：`src/Cache/QueryCache.php`、`RedisConnection.php`、`RedisFactory.php`。连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 共用；`resetStats()` 每请求只重置命中状态。Redis 异常时本次请求绕过缓存直接查库，并丢弃共享连接供下次重试。
 
 ## 3. 关键实现说明
 
@@ -210,12 +210,11 @@ $handler = static function () use ( $app ): void {
 
 ### 3.4 共享基础设施 vs 请求数据
 
-`Application` 只持有启动期装配好的三个 `readonly` 依赖：
+`Application` 只持有启动期装配好的三个 `readonly` 依赖；查询缓存由 `QueryApi` 按需创建，不进应用装配：
 
 ```php
 private readonly Config   $config;
 private readonly Database $database;
-private readonly Cache    $cache;
 private readonly Router   $router;
 ```
 
@@ -225,7 +224,7 @@ private readonly Router   $router;
 public function handle(): void {
 	$startedAt = hrtime( true );
 	$this->database->resetLog();
-	$this->cache->resetStats();
+	QueryCache::resetStats();
 
 	$request = Request::fromGlobals();
 	// ... dispatch ...
@@ -234,7 +233,7 @@ public function handle(): void {
 }
 ```
 
-接口类由 `Router` 在每次分发时 `new $class( $this->database, $this->cache )`，不跨请求复用。所以接口类里用实例属性临时存放当前请求数据虽然不会串请求，但仍建议只通过 `validate()` 返回的 `$input` 传递，保持无状态。
+接口类由 `Router` 在每次分发时 `new $class( $this->database )`，不跨请求复用；`QueryApi` 在 `execute()` 时才懒创建 `QueryCache`。所以接口类里用实例属性临时存放当前请求数据虽然不会串请求，但仍建议只通过 `validate()` 返回的 `$input` 传递，保持无状态。
 
 ### 3.5 数据库连接的复用与重置
 
@@ -273,21 +272,21 @@ public function withMeta( array $meta ): static {
 
 ### 3.7 Redis 连接的复用与重置
 
-`Cache` 实例由 `Application` 在启动期创建一次，worker 下所有请求共用；Redis 连接首次使用时才建立，后续请求复用：
+Redis 连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 共用同一条，避免 worker 内出现两条长连接。`Application` 启动时注入同一份 `Config`；未经过 `Application` 的全局函数调用会退回读取 `config.php`：
 
 ```php
-private function connection(): ?Redis {
-	if ( $this->redis === null ) {
-		$this->redis = RedisFactory::create( $this->config );
+public static function get(): ?Redis {
+	if ( static::$redis === null ) {
+		static::$redis = RedisFactory::create( static::config() );
 	}
 
-	return $this->redis;
+	return static::$redis;
 }
 ```
 
-`Application::handle()` 每请求开头调用 `Cache::resetStats()`，只重置 `meta.cache`，不重建连接。查询命中状态因此不会跨请求残留。
+`Application::handle()` 每请求开头调用 `QueryCache::resetStats()`，只重置 `meta.cache`，不重建连接。查询命中状态因此不会跨请求残留。
 
-`RedisFactory` 使用 0.2 秒连接与读取超时。`Cache::remember()` 捕获 `RedisException` / `JsonException` 后直接执行加载器查库，并清空 `$this->redis`，下一请求会尝试重连。Redis 短暂不可用只会让接口退化为无缓存，不会产生 500。
+`RedisFactory` 使用 0.2 秒连接与读取超时。`QueryCache::remember()` 捕获 `RedisException` / `JsonException` 后走 bypass，`ObjectCache` 捕获 `RedisException` 后返回未命中；两者都调用 `RedisConnection::drop()` 丢弃共享连接，下次使用任一方时重建。Redis 短暂不可用只会让接口退化为无缓存，不会产生 500。
 
 `Invalidator::invalidate()` 面向本机调用方，每次调用建立短连接并在 `finally` 中关闭；它不依赖 `Application` 实例，include `bootstrap.php` 后即可调用。
 
@@ -304,7 +303,7 @@ private function connection(): ?Redis {
 9. 改动后是否重启了 worker？未重启时运行的仍是旧代码。
 10. 是否引入了依赖随机数、最近错误、libxml 错误或上次 HTTP 响应头的逻辑？这些状态跨请求保留，需在每轮结束重置或改用隔离实现。
 11. 是否设置了 `MAX_REQUESTS`？长跑 worker 应配置请求上限以释放累积内存。
-12. 新增的缓存 / 连接对象是否为启动期共享、请求级状态是否每请求重置？本项目由 `Cache::resetStats()` 重置命中状态，连接本身保留。
+12. 新增的缓存 / 连接对象是否为启动期共享、请求级状态是否每请求重置？本项目由 `QueryCache::resetStats()` 重置命中状态，连接本身保留。
 13. 缓存失效是否只递增代际键、不扫描或删除正文键？调用 `Invalidator::invalidate()` 后应能观察到代际键变化。
 14. Redis 不可用时是否绕过缓存直查数据库，而不是返回 500？
 

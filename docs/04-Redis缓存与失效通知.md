@@ -98,13 +98,21 @@ require '/path/to/wp-worker/bootstrap.php';
 
 ## 5. worker 模式注意
 
-- `Cache` 实例由 `Application` 在启动期创建一次，worker 所有请求共用；连接懒加载后复用，不在每请求重建。
-- `Application::handle()` 每请求调用 `Cache::resetStats()`，只重置 `meta.cache`，不重置连接。
-- Redis 连接与读取超时均为 0.2 秒。异常时本次请求绕过缓存直查数据库，并丢弃连接供下次重试。
+- `QueryCache` 由 `QueryApi` 在执行查询时懒创建，不参与 `Application` 装配；Redis 连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 共用同一条，懒加载后不在每请求重建。
+- `Application::handle()` 每请求调用静态方法 `QueryCache::resetStats()`，只重置 `meta.cache`，不重置连接；`buildMeta()` 同样通过静态方法 `QueryCache::meta()` 读取，对外契约不变。
+- Redis 连接与读取超时均为 0.2 秒。异常时本次请求绕过缓存直查数据库，并调用 `RedisConnection::drop()` 丢弃共享连接供下次重建。
 - `Invalidator` 是短连接，适合由本机其它 PHP 进程调用。
 - 修改配置或业务 PHP 文件后需要重启 worker 才生效。
 
-## 6. 验证方式
+## 6. 对象缓存的请求内缓存
+
+`wp_cache_*` 系列函数由 `ObjectCache` 提供请求内缓存：同一请求内重复读同一个键只往返 Redis 一次，`set` / `delete` 同步更新，读己之写立即可见。`Application::handle()` 每请求调用 `ObjectCache::resetRuntime()` 清空，worker 下不跨请求残留。
+
+`wp_cache_get()` 的 `$force` 传 `true` 可跳过请求内缓存直读 Redis 并刷新它；批量读 `wp_cache_get_multiple()` 不绕过。Redis 不可用时退化为只读写请求内缓存，不抛异常。
+
+`QueryCache::$meta` 仍是静态属性：Application 不持有 QueryCache 实例，只能靠静态入口读写 `meta.cache`，由每请求 `resetStats()` 重置。当前同步 worker 下不会串请求；若改为协程 / 异步 worker，必须改成请求级实例状态。
+
+## 7. 验证方式
 
 启用缓存后连续请求列表接口 `/api/query/posts`，观察 `meta.cache`：
 

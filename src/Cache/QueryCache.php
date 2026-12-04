@@ -3,7 +3,6 @@ declare( strict_types=1 );
 
 namespace App\Cache;
 
-use App\Config;
 use JsonException;
 use Redis;
 use RedisException;
@@ -19,17 +18,13 @@ use RedisException;
  *   Invalidator 只 INCR 代际键，不删正文；代际值变化后旧正文键不再被命中，
  *   旧正文等 TTL 到期自然回收，因此不需要扫描或删除缓存键。
  *
+ * 实例由 QueryApi 按需创建，不参与 Application 装配。请求级统计用静态属性保存，
+ * 由 Application 每请求 resetStats() 并从 meta() 读取，保持对外 meta.cache 契约不变。
  * 未声明依赖表、Redis 未启用、连接失败或读写异常时一律 bypass（直接查库），
- * 查询接口保持可用。连接由本实例懒加载并在 worker 请求间复用；
- * 状态由 resetStats() 每请求重置。
+ * 查询接口保持可用。连接由 RedisConnection 统一持有，与 ObjectCache 共用一条。
  */
-final class Cache {
+final class QueryCache {
 	private const JITTER_PERCENT = 10;
-
-	private readonly Config $config;
-
-	/** 懒加载的 Redis 连接；null 表示尚未建立，或上次读写失败后已丢弃待重建。 */
-	private ?Redis $redis = null;
 
 	/**
 	 * 本次请求的缓存状态，随响应 meta 输出。
@@ -37,26 +32,27 @@ final class Cache {
 	 * disabled：Redis 未启用或扩展缺失；bypass：接口未声明缓存表或本次绕过缓存直查库；
 	 * hit：命中缓存；miss：未命中并已回填。
 	 *
+	 * 请求级状态放在静态属性上，是因为 Application 不持有 QueryCache 实例、却要在
+	 * buildMeta() 读取状态。由 Application::handle() 每请求 resetStats() 重置，
+	 * 当前 FrankenPHP worker 同步处理请求（一次一个）不会串请求；若将来改为
+	 * 协程 / 异步 worker，必须改为请求级实例状态，否则 meta 会交叉污染。
+	 *
 	 * @var array<string, string>
 	 */
-	private array $meta = array( 'cache' => 'disabled' );
-
-	public function __construct( Config $config ) {
-		$this->config = $config;
-	}
+	private static array $meta = array( 'cache' => 'disabled' );
 
 	/**
-	 * 每请求开始时重置命中统计；Redis 连接本身保留，不在请求间重建。
+	 * 每请求开始时重置命中统计；Redis 连接由 RedisConnection 持有，不在此重建。
 	 */
-	public function resetStats(): void {
-		$this->meta = array( 'cache' => 'disabled' );
+	public static function resetStats(): void {
+		static::$meta = array( 'cache' => 'disabled' );
 	}
 
 	/**
 	 * @return array<string, string>
 	 */
-	public function meta(): array {
-		return $this->meta;
+	public static function meta(): array {
+		return static::$meta;
 	}
 
 	/**
@@ -77,57 +73,44 @@ final class Cache {
 	 */
 	public function remember( array $tables, string $class, array $input, ?int $ttl, callable $loader ): array {
 		if ( $tables === array() ) {
-			$this->meta = array( 'cache' => 'bypass' );
+			static::$meta = array( 'cache' => 'bypass' );
 			return $loader();
 		}
 
-		$redis = $this->connection();
+		$redis = RedisConnection::get();
 
 		if ( $redis === null ) {
-			$this->meta = array( 'cache' => 'bypass' );
+			static::$meta = array( 'cache' => 'bypass' );
 			return $loader();
 		}
 
 		try {
 			$generations = $this->generationValues( $redis, $tables );
-			$key         = GenerationKeys::cache( $this->config->redisPrefix, $class, $input, $generations );
+			$key         = GenerationKeys::cache( RedisConnection::config()->redisPrefix, $class, $input, $generations );
 			$cached      = $redis->get( $key );
 
 			if ( is_string( $cached ) ) {
 				$decoded = json_decode( $cached, true );
 
 				if ( is_array( $decoded ) ) {
-					$this->meta = array( 'cache' => 'hit' );
+					static::$meta = array( 'cache' => 'hit' );
 					return $decoded;
 				}
 			}
 
-			$this->meta = array( 'cache' => 'miss' );
-			$data       = $loader();
-			$payload    = json_encode( $data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR );
+			static::$meta = array( 'cache' => 'miss' );
+			$data         = $loader();
+			$payload      = json_encode( $data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR );
 
 			$redis->setex( $key, $this->ttl( $ttl ), $payload );
 
 			return $data;
 		} catch ( RedisException | JsonException $e ) {
-			$this->meta  = array( 'cache' => 'bypass' );
-			$this->redis = null;
+			static::$meta = array( 'cache' => 'bypass' );
+			RedisConnection::drop();
 			error_log( '缓存读写失败：' . $e->getMessage() );
 			return $loader();
 		}
-	}
-
-	/**
-	 * 取得连接：首次调用时创建，之后复用；不可用时返回 null 走 bypass。
-	 *
-	 * @return ?Redis 可用连接，或 null。
-	 */
-	private function connection(): ?Redis {
-		if ( $this->redis === null ) {
-			$this->redis = RedisFactory::create( $this->config );
-		}
-
-		return $this->redis;
 	}
 
 	/**
@@ -142,7 +125,7 @@ final class Cache {
 		$keys = array();
 
 		foreach ( $tables as $table ) {
-			$keys[] = GenerationKeys::table( $this->config->redisPrefix, $table );
+			$keys[] = GenerationKeys::table( RedisConnection::config()->redisPrefix, $table );
 		}
 
 		$values = $redis->mGet( $keys );
@@ -169,7 +152,7 @@ final class Cache {
 	 * @return int 本次写入的实际秒数，最小为 1。
 	 */
 	private function ttl( ?int $base ): int {
-		$base  = $base ?? $this->config->cacheTtl;
+		$base  = $base ?? RedisConnection::config()->cacheTtl;
 		$delta = random_int( -static::JITTER_PERCENT, static::JITTER_PERCENT );
 
 		return max( 1, $base + (int) round( $base * $delta / 100 ) );

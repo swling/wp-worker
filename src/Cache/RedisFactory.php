@@ -10,7 +10,8 @@ use RedisException;
 /**
  * Redis 连接工厂。
  *
- * worker 侧由 Cache 持有长连接；失效方法每次调用建立短连接。
+ * worker 侧由 RedisConnection 统一持有长连接，QueryCache 与 ObjectCache 共用；
+ * Invalidator 每次调用建立短连接。
  * Redis 不可用时返回 null，调用方退回无缓存路径，不中断业务。
  */
 final class RedisFactory {

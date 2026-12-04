@@ -26,3 +26,6 @@ spl_autoload_register(
 		}
 	}
 );
+
+// 全局函数兼容层不归 App\ 自动加载器管理，需显式引入。
+require_once __DIR__ . '/src/Function/cache.php';

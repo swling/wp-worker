@@ -3,7 +3,6 @@ declare( strict_types=1 );
 
 namespace App\Api;
 
-use App\Cache\Cache;
 use App\Database;
 use App\Http\HttpException;
 use App\Http\Request;
@@ -20,11 +19,9 @@ abstract class BaseApi {
 	protected array $methods = array( 'GET' );
 
 	protected readonly Database $database;
-	protected readonly Cache $cache;
 
-	public function __construct( Database $database, Cache $cache ) {
+	public function __construct( Database $database ) {
 		$this->database = $database;
-		$this->cache    = $cache;
 	}
 
 	/**

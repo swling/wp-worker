@@ -3,6 +3,8 @@ declare( strict_types=1 );
 
 namespace App\Api;
 
+use App\Cache\QueryCache;
+
 /**
  * 查询类 API 基类：只读，GET。
  *
@@ -13,6 +15,9 @@ abstract class QueryApi extends BaseApi {
 	/** @var array<int, string> */
 	protected array $methods = array( 'GET' );
 
+	/** 查询类按需创建的缓存实例，非查询接口不持有。 */
+	private ?QueryCache $queryCache = null;
+
 	/**
 	 * 查询类只做读取，execute() 在缓存层包装后转交 query()。
 	 *
@@ -21,13 +26,20 @@ abstract class QueryApi extends BaseApi {
 	 */
 	#[\Override]
 	final protected function execute( array $input ): array {
-		return $this->cache->remember(
+		return $this->queryCache()->remember(
 			$this->cacheTables(),
 			static::class,
 			$input,
 			$this->cacheTtl(),
 			fn (): array => $this->query( $input )
 		);
+	}
+
+	/**
+	 * 按需创建查询缓存实例：只有真正执行查询时才需要，不在 Application 装配期创建。
+	 */
+	private function queryCache(): QueryCache {
+		return $this->queryCache ??= new QueryCache();
 	}
 
 	/**

@@ -4,7 +4,6 @@ declare( strict_types=1 );
 namespace App;
 
 use App\Api\BaseApi;
-use App\Cache\Cache;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Http\Response;
@@ -22,11 +21,9 @@ final class Router {
 	private const API_PREFIX = '/api';
 
 	private readonly Database $database;
-	private readonly Cache $cache;
 
-	public function __construct( Database $database, Cache $cache ) {
+	public function __construct( Database $database ) {
 		$this->database = $database;
-		$this->cache    = $cache;
 	}
 
 	// ----------------------------------------------------------------------
@@ -64,7 +61,7 @@ final class Router {
 			return $this->invalidApi();
 		}
 
-		$api = new $class( $this->database, $this->cache );
+		$api = new $class( $this->database );
 
 		try {
 			return $api->handle( $request );

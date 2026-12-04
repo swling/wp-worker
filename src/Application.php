@@ -3,7 +3,9 @@ declare( strict_types=1 );
 
 namespace App;
 
-use App\Cache\Cache;
+use App\Cache\ObjectCache;
+use App\Cache\QueryCache;
+use App\Cache\RedisConnection;
 use App\Http\Request;
 use App\Http\Response;
 use RuntimeException;
@@ -18,14 +20,16 @@ use Throwable;
 final class Application {
 	private readonly Config   $config;
 	private readonly Database $database;
-	private readonly Cache    $cache;
 	private readonly Router   $router;
 
 	private function __construct( Config $config ) {
 		$this->config   = $config;
 		$this->database = new Database( $config );
-		$this->cache    = new Cache( $config );
-		$this->router   = new Router( $this->database, $this->cache );
+
+		// 两套缓存共用同一条 Redis 连接，启动时注入同一份配置。
+		RedisConnection::configure( $config );
+
+		$this->router = new Router( $this->database );
 	}
 
 	/**
@@ -44,7 +48,8 @@ final class Application {
 	public function handle(): void {
 		$startedAt = hrtime( true );
 		$this->database->resetLog();
-		$this->cache->resetStats();
+		QueryCache::resetStats();
+		ObjectCache::resetRuntime();
 
 		// 旧代码习惯直接引用全局 $wpdb；实例在 worker 内复用，状态已按请求重置。
 		$GLOBALS['wpdb'] = $this->database->wpdb();
@@ -77,7 +82,7 @@ final class Application {
 			'duration' => round( ( hrtime( true ) - $startedAt ) / 1e6, 3 ),
 		);
 
-		$meta = array_merge( $meta, $this->cache->meta() );
+		$meta = array_merge( $meta, QueryCache::meta() );
 
 		if ( $this->config->debug ) {
 			$meta['queries'] = $this->database->queryCount();
