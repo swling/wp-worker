@@ -123,6 +123,9 @@ require '/path/to/wp-worker/bootstrap.php';
 
 ## 7. 验证方式
 
+自动化回归：`php tests/run.php`（已加载 phpredis 扩展时用 `php -n tests/run.php`）。
+测试不需要数据库和真实 Redis，覆盖跨域名缓存隔离、代际失效、失败降级与失效方法行为。
+
 启用缓存后连续请求列表接口 `/api/query/posts`，观察 `meta.cache`：
 
 ```text
