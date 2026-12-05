@@ -66,6 +66,18 @@ final class HttpException extends RuntimeException {
 	}
 
 	/**
+	 * 请求过于频繁：429，携带 Retry-After 提示客户端重试间隔。
+	 */
+	public static function tooManyRequests( int $retryAfter ): static {
+		return new static(
+			429,
+			'rate_limited',
+			'请求过于频繁，请稍后重试',
+			array( 'Retry-After' => (string) $retryAfter )
+		);
+	}
+
+	/**
 	 * 请求方法不被允许：405，并自动带上 Allow 响应头。
 	 *
 	 * @param array<int, string> $methods

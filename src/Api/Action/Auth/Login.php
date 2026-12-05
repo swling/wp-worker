@@ -15,6 +15,10 @@ use App\Http\Request;
  * 密码校验支持 phpass / WP 6.8+ bcrypt / 普通 bcrypt。
  */
 final class Login extends ActionApi {
+	// 登录是暴力破解的主要目标，限流阈值写在接口自身，不进全局配置。
+	protected int $rateLimitMax    = 10;
+	protected int $rateLimitWindow = 60;
+
 	/**
 	 * @return array<string, mixed>
 	 */

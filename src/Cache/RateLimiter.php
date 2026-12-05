@@ -1,0 +1,61 @@
+<?php
+declare( strict_types=1 );
+
+namespace App\Cache;
+
+use App\Http\HttpException;
+use App\Http\Request;
+use App\Logging\Logger;
+use RedisException;
+
+/**
+ * 请求限流：按「客户端 IP + 请求路径」在 Redis 计数，固定窗口。
+ *
+ * 阈值由每个接口类自己声明（$rateLimitMax / $rateLimitWindow），不进全局配置；
+ * 默认 0 表示不限流。Redis 不可用或计数失败时一律放行，避免缓存故障升级为接口
+ * 不可用；计数键沿用 redisPrefix，因此多域名绑不同库时天然隔离。
+ */
+final class RateLimiter {
+	/**
+	 * 超限抛 429；max <= 0、Redis 不可用或计数失败时静默放行。
+	 */
+	public static function check( Request $request, int $max, int $window ): void {
+		if ( $max <= 0 ) {
+			return;
+		}
+		$window = max( 1, $window );
+
+		$redis = RedisConnection::get();
+		if ( $redis === null ) {
+			return;
+		}
+
+		$key = static::key( $request );
+
+		try {
+			$count = $redis->incr( $key );
+
+			// 仅首次计数设置过期，避免每次请求都重置窗口导致永不超限。
+			if ( $count === 1 ) {
+				$redis->expire( $key, $window );
+			}
+		} catch ( RedisException $e ) {
+			RedisConnection::drop();
+			Logger::error( '限流计数失败：' . $e->getMessage() );
+			return;
+		}
+
+		if ( $count > $max ) {
+			throw HttpException::tooManyRequests( $window );
+		}
+	}
+
+	/**
+	 * 计数键：域名前缀 + IP + 路径。
+	 *
+	 * 不含查询串：否则改一个参数就换一个计数桶，防刷会被轻易绕过。
+	 */
+	private static function key( Request $request ): string {
+		return RedisConnection::config()->redisPrefix . 'rate:' . md5( Request::clientIp() . '|' . $request->path() );
+	}
+}

@@ -44,6 +44,7 @@
 - 动作类不要自己声明 `$methods`，`ActionApi` 已固定为 POST。
 - 角色动作分别继承各自基类，不在同一个类里用 `if` 判断是不是管理员。
 - 查询类默认不缓存；需要缓存时覆盖 `cacheTables()` 并返回本接口读取的表名，缓存键由基类统一计算，详见 `docs/04-Redis缓存与失效通知.md`。单条主键查询直接查库更快，不要覆盖它。
+- 接口默认不限流；需要防刷的类自己声明 `$rateLimitMax` / `$rateLimitWindow`（见 `docs/06-运维横切项.md`），阈值不进全局配置。
 - 基类 `handle()` 是 `final`，只编排流程，子类不要重写。
 - 参数错误、无权限、资源不存在等预期错误一律抛 `HttpException`；不要返回
   `Response::error()`。`Router` 会捕获并转成统一错误 JSON，其它异常由 `Application` 兜底为 500。
@@ -393,6 +394,7 @@ HTML 示例 `/api/endpoint/html?name=worker` 同理，只是 `Content-Type` 换�
 - 改权限校验：角色基类的 `checkAdminAccess()` / `checkUserAccess()`
 - 新增 / 调整接口路径：新建或重命名 `src/Api/` 下的类文件，含子目录
 - 改方法检测或 405 响应：`src/Api/BaseApi.php` 的 `checkMethod()` 方法
+- 改某个接口的限流阈值：该接口类的 `$rateLimitMax` / `$rateLimitWindow`；计数逻辑在 `src/Cache/RateLimiter.php`
 - 改跨域响应头：`src/Http/Cors.php`（默认允许任意 Origin，无配置项）
 - 改日志目录或慢查询阈值：`src/Logging/Logger.php` 的 `DIR` / `SLOW_QUERY_MS` 常量
 - 改 PHP 错误 / 异常 / 致命错误的接管方式：`src/Logging/ErrorHandler.php`

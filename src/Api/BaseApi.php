@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Api;
 
 use App\Auth\Token;
+use App\Cache\RateLimiter;
 use App\Database;
 use App\Http\HttpException;
 use App\Http\Request;
@@ -19,6 +20,10 @@ abstract class BaseApi {
 	/** @var array<int, string> */
 	protected array $methods = array( 'GET' );
 
+	// 限流阈值属于接口自身策略：默认 0 不限流，需要防刷的接口自己覆盖。
+	protected int $rateLimitMax    = 0;
+	protected int $rateLimitWindow = 60;
+
 	protected readonly Database $database;
 
 	public function __construct( Database $database ) {
@@ -32,6 +37,7 @@ abstract class BaseApi {
 	 */
 	final public function handle( Request $request ): Response {
 		$this->checkMethod( $request );
+		RateLimiter::check( $request, $this->rateLimitMax, $this->rateLimitWindow );
 		Token::refreshFromRequest( $request );
 		$this->checkAccess( $request );
 
