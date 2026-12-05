@@ -15,7 +15,7 @@ use App\Hook\Registry;
 use App\Logging\ErrorHandler;
 use App\Logging\Logger;
 use App\WP\Auth;
-use RuntimeException;
+use Exception;
 use Throwable;
 
 /**
@@ -51,7 +51,7 @@ final class Application {
 	 * 启动期工厂：检查并读取 config.php，构造应用实例。
 	 *
 	 * @return static 应用实例，配置缺失时抛异常中断启动
-	 * @throws RuntimeException 配置文件缺失时中断启动。
+	 * @throws Exception 配置文件缺失时中断启动。
 	 */
 	public static function create(): static {
 		// 配置缺失或结构异常时尽早失败，避免 worker 进入请求循环后反复报错。

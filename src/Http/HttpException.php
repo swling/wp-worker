@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Http;
 
-use RuntimeException;
+use Exception;
 use Throwable;
 
 /**
@@ -12,7 +12,7 @@ use Throwable;
  * 校验失败、权限不足、资源不存在等需要立即终止的场景抛出本异常；
  * Router 统一捕获并转成 Response::error()，不会进入 500 兜底流程。
  */
-final class HttpException extends RuntimeException {
+final class HttpException extends Exception {
 	public readonly int $status;
 	public readonly string $errorCode;
 

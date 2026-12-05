@@ -4,7 +4,7 @@ declare( strict_types=1 );
 namespace App;
 
 use InvalidArgumentException;
-use RuntimeException;
+use Exception;
 
 /**
  * 只读配置对象。
@@ -121,13 +121,13 @@ final class Config {
 	 * 从项目根目录的 config.php 构造配置。
 	 *
 	 * @return static 由 config.php 构造的配置实例
-	 * @throws RuntimeException 配置文件缺失时中断启动。
+	 * @throws Exception 配置文件缺失时中断启动。
 	 */
 	public static function fromFile(): static {
 		$path = dirname( __DIR__ ) . '/config.php';
 
 		if ( ! is_file( $path ) ) {
-			throw new RuntimeException(
+			throw new Exception(
 				'缺少配置文件 config.php：请复制 config-simple.php 为 config.php，并填写数据库配置。'
 			);
 		}
