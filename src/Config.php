@@ -22,6 +22,8 @@ final class Config {
 	public readonly string $charset;
 	public readonly string $tablePrefix;
 	public readonly bool $debug;
+	public readonly int $tokenTtl;
+	public readonly int $tokenRenewBefore;
 
 	public readonly bool $redisEnabled;
 	public readonly string $redisHost;
@@ -67,6 +69,11 @@ final class Config {
 		$this->redisPrefix   = rtrim( static::stringValue( $redis, 'prefix', 'wpapi:' ), ':' )
 			. ':' . substr( $this->dbIdentity(), 0, 12 ) . ':';
 		$this->cacheTtl      = (int) static::stringValue( $redis, 'ttl', '300' );
+
+		// 令牌有效期与续签阈值均可配置（秒），默认 30 天 / 7 天。阈值不小于 TTL 时
+		// 每次请求都续签，可用来测试续签链路；生产环境不要配得过大。
+		$this->tokenTtl         = max( 60, (int) static::stringValue( $app, 'token_ttl', 3600 * 24 * 30 ) );
+		$this->tokenRenewBefore = max( 60, (int) static::stringValue( $app, 'token_renew_before', 3600 * 24 * 7 ) );
 	}
 
 	/**
@@ -128,12 +135,13 @@ final class Config {
 
 	/**
 	 * 读取字符串配置项：只接受标量，避免数组/对象破坏构造函数类型约束。
+	 * 默认值允许直接写 int（如 3600 * 24 * 30），调用处可读性更好。
 	 *
 	 * @param array<string, mixed> $values
 	 */
-	private static function stringValue( array $values, string $key, string $default ): string {
+	private static function stringValue( array $values, string $key, string|int $default ): string {
 		$value = $values[ $key ] ?? $default;
 
-		return is_scalar( $value ) ? (string) $value : $default;
+		return is_scalar( $value ) ? (string) $value : (string) $default;
 	}
 }

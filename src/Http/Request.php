@@ -59,6 +59,16 @@ final class Request {
 	}
 
 	/**
+	 * 读取单个请求头：名称标准化为 HTTP_ 大写下划线形式，如 Authorization。
+	 */
+	public function header( string $name ): ?string {
+		$key = 'HTTP_' . strtoupper( str_replace( '-', '_', $name ) );
+		$value = $_SERVER[ $key ] ?? null;
+
+		return is_scalar( $value ) ? (string) $value : null;
+	}
+
+	/**
 	 * 读取单个查询串参数：非标量值（如 ?id[]=1）回退默认值，避免数组进入业务层。
 	 */
 	public function queryString( string $key, ?string $default = null ): ?string {

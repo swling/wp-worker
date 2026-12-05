@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Api;
 
+use App\Auth\Token;
 use App\Database;
 use App\Http\HttpException;
 use App\Http\Request;
@@ -31,11 +32,18 @@ abstract class BaseApi {
 	 */
 	final public function handle( Request $request ): Response {
 		$this->checkMethod( $request );
-		$this->checkAccess();
+		Token::refreshFromRequest( $request );
+		$this->checkAccess( $request );
 
 		$input = $this->validate( $request );
+		$response = $this->respond( $this->execute( $input ) );
+		$renewedToken = Token::renewedToken();
 
-		return $this->respond( $this->execute( $input ) );
+		if ( $renewedToken !== null ) {
+			$response = $response->withHeader( 'X-Renewed-Token', $renewedToken );
+		}
+
+		return $response;
 	}
 
 	/**
@@ -62,7 +70,7 @@ abstract class BaseApi {
 	/**
 	 * 权限检测钩子。默认放行，需要鉴权的类型或角色基类覆盖。
 	 */
-	protected function checkAccess(): void {
+	protected function checkAccess( Request $request ): void {
 	}
 
 	/**

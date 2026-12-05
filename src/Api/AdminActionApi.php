@@ -3,6 +3,9 @@ declare( strict_types=1 );
 
 namespace App\Api;
 
+use App\WP\Auth;
+use App\Http\Request;
+
 /**
  * 管理员动作基类。
  *
@@ -14,12 +17,14 @@ abstract class AdminActionApi extends ActionApi {
 	 * 把根基类权限钩子转交给管理员专属校验方法。
 	 */
 	#[\Override]
-	final protected function checkAccess(): void {
-		$this->checkAdminAccess();
+	final protected function checkAccess( Request $request ): void {
+		$this->checkAdminAccess( $request );
 	}
 
 	/**
-	 * 管理员权限校验由具体接口类实现，拒绝时抛 HttpException。
+	 * 管理员权限校验：默认要求 administrator 角色，子类可覆盖。
 	 */
-	abstract protected function checkAdminAccess(): void;
+	protected function checkAdminAccess( Request $request ): void {
+		Auth::requireAdministrator( $request, $this->database );
+	}
 }

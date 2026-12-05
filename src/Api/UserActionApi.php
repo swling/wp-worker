@@ -3,6 +3,9 @@ declare( strict_types=1 );
 
 namespace App\Api;
 
+use App\WP\Auth;
+use App\Http\Request;
+
 /**
  * 投稿用户动作基类。
  *
@@ -13,12 +16,14 @@ abstract class UserActionApi extends ActionApi {
 	 * 把根基类权限钩子转交给用户专属校验方法。
 	 */
 	#[\Override]
-	final protected function checkAccess(): void {
-		$this->checkUserAccess();
+	final protected function checkAccess( Request $request ): void {
+		$this->checkUserAccess( $request );
 	}
 
 	/**
-	 * 用户权限校验由具体接口类实现，拒绝时抛 HttpException。
+	 * 用户权限校验：默认要求已登录，子类可覆盖以追加更细的限制。
 	 */
-	abstract protected function checkUserAccess(): void;
+	protected function checkUserAccess( Request $request ): void {
+		Auth::requireUser( $request, $this->database );
+	}
 }

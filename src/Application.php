@@ -3,11 +3,13 @@ declare( strict_types=1 );
 
 namespace App;
 
+use App\Auth\Token;
 use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
 use App\Cache\RedisConnection;
 use App\Http\Request;
 use App\Http\Response;
+use App\WP\Auth;
 use RuntimeException;
 use Throwable;
 
@@ -54,6 +56,8 @@ final class Application {
 		// HTTP_HOST 自行决定。Redis 连接按连接标识各持一条，域名间切换零重建。
 		$this->config = Config::fromFile();
 		RedisConnection::configure( $this->config );
+		Token::configure( $this->config );
+		Auth::configure( $this->config );
 
 		$database = $this->databaseFor( $this->config );
 		$database->resetLog();
@@ -77,7 +81,6 @@ final class Application {
 		}
 
 		$response = $response->withMeta( $this->buildMeta( $startedAt, $database ) );
-
 		$response->send();
 	}
 

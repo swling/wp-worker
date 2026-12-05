@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token 测试</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="page">
+	<h1>Token 测试</h1>
+	<p class="intro">登录签发 Token，再用同一个 Token 获取用户信息。</p>
+
+	<section class="card">
+		<h2>登录 / Token 签发</h2>
+		<label class="field">
+			<span>登录接口地址（完整 URL）</span>
+			<input id="loginUrl" type="url" spellcheck="false" placeholder="https://&lt;域名&gt;/api/action/auth/login">
+		</label>
+		<div class="grid">
+			<label class="field">
+				<span>用户名 / 邮箱</span>
+				<input id="username" type="text" autocomplete="username" spellcheck="false">
+			</label>
+			<label class="field">
+				<span>密码</span>
+				<input id="password" type="password" autocomplete="current-password">
+			</label>
+		</div>
+		<div class="actions">
+			<button id="loginBtn" type="button">登录并签发 Token</button>
+			<button id="clearBtn" class="secondary" type="button">清空</button>
+		</div>
+		<p id="status" class="status" role="status" aria-live="polite">准备就绪。</p>
+	</section>
+
+	<section id="tokenResult" class="card hidden">
+		<h2>Token</h2>
+		<p id="tokenMeta" class="meta"></p>
+		<textarea id="token" rows="4" readonly spellcheck="false"></textarea>
+		<div class="actions spaced">
+			<button id="copyBtn" class="secondary" type="button">复制 Token</button>
+		</div>
+	</section>
+
+	<section class="card">
+		<h2>携带 Token 获取用户信息</h2>
+		<label class="field">
+			<span>用户信息接口地址（完整 URL）</span>
+			<input id="userUrl" type="url" spellcheck="false" placeholder="https://&lt;域名&gt;/api/action/user/ping">
+		</label>
+		<p class="meta">请求头 <code>Authorization: Bearer &lt;Token&gt;</code>，Token 取上方登录结果。</p>
+		<div class="actions">
+			<button id="userBtn" type="button">获取用户信息</button>
+		</div>
+		<p id="userStatus" class="status" role="status" aria-live="polite">登录后可点击获取用户信息。</p>
+		<div id="userResult" class="hidden result">
+			<p id="userSummary" class="meta"></p>
+			<pre id="userResponse">暂无请求。</pre>
+		</div>
+	</section>
+
+	<section class="card">
+		<h2>续签测试</h2>
+		<p class="meta">服务端在令牌剩余有效期 ≤ <code>token_renew_before</code> 时返回 <code>X-Renewed-Token</code>，公开接口也适用。默认 30 天 / 7 天，刚登录不会触发；本地验证把 <code>token_renew_before</code> 配成不小于 <code>token_ttl</code>（例如 TTL 3 天、阈值 7 天），重新登录后每次请求都会续签，配置下一次请求即生效。</p>
+		<div class="actions">
+			<button id="renewBtn" type="button">检测是否续签</button>
+		</div>
+		<p id="renewStatus" class="status" role="status" aria-live="polite">登录后点击检测。</p>
+		<div id="renewResult" class="hidden result">
+			<p id="renewSummary" class="meta"></p>
+			<pre id="renewResponse">暂无请求。</pre>
+		</div>
+	</section>
+
+	<section class="card">
+		<h2>登录原始响应</h2>
+		<pre id="response">暂无请求。</pre>
+	</section>
+
+	<p class="hint">两个接口地址都需填完整 URL（含 <code>/api/...</code>），页面不会拼接路径；通过 HTTP 打开时会自动填入当前站点下的地址，以 <code>file://</code> 打开时请按占位符手动填写。跨域部署时需在 CORS 中暴露 <code>X-Renewed-Token</code>。Token 只保留在当前页面，不写入本地存储。</p>
+	<p class="hint"><a href="index.html">← 返回测试页索引</a></p>
+</main>
+
+<script>
+(() => {
+	'use strict';
+
+	const $ = (id) => document.getElementById(id);
+	const origin = location.protocol === 'http:' || location.protocol === 'https:'
+		? location.origin
+		: '';
+
+	if ( origin !== '' ) {
+		$('loginUrl').value = origin + '/api/action/auth/login';
+		$('userUrl').value = origin + '/api/action/user/ping';
+	}
+
+	function setStatus(text, type = '') {
+		const el = $('status');
+		el.textContent = text;
+		el.className = 'status' + (type ? ' ' + type : '');
+	}
+
+	function setUserStatus(text, type = '') {
+		const el = $('userStatus');
+		el.textContent = text;
+		el.className = 'status' + (type ? ' ' + type : '');
+	}
+
+	function setRenewStatus(text, type = '') {
+		const el = $('renewStatus');
+		el.textContent = text;
+		el.className = 'status' + (type ? ' ' + type : '');
+	}
+
+	function formatRemain(seconds) {
+		if (seconds <= 0) {
+			return '已过期';
+		}
+		const days = Math.floor(seconds / 86400);
+		const hours = Math.floor((seconds % 86400) / 3600);
+		const minutes = Math.floor((seconds % 3600) / 60);
+		return days + ' 天 ' + hours + ' 小时 ' + minutes + ' 分钟';
+	}
+
+	function tokenExpiry(token) {
+		const parts = token.split('|');
+		if (parts.length !== 3) {
+			return null;
+		}
+		const expiry = Number(parts[1]);
+
+		return Number.isFinite(expiry) ? expiry : null;
+	}
+
+	function remainingText(token) {
+		const expiry = tokenExpiry(token);
+
+		return expiry === null ? '未知' : formatRemain(expiry - Math.floor(Date.now() / 1000));
+	}
+
+	function describeToken(token) {
+		if (token.split('|').length !== 3) {
+			return '令牌格式无法识别（应为 id|expiry|hmac）。';
+		}
+		const expiry = tokenExpiry(token);
+		if (expiry === null) {
+			return '令牌过期时间无法识别。';
+		}
+		const date = new Date(expiry * 1000);
+		return '用户 ID：' + token.split('|')[0]
+			+ '　过期：' + date.toLocaleString()
+			+ '　剩余：' + remainingText(token);
+	}
+
+	function showToken(token) {
+		$('token').value = token;
+		$('tokenMeta').textContent = describeToken(token);
+		$('tokenResult').classList.remove('hidden');
+	}
+
+	function hideToken() {
+		$('token').value = '';
+		$('tokenMeta').textContent = '';
+		$('tokenResult').classList.add('hidden');
+	}
+
+	function hideUserInfo() {
+		$('userSummary').textContent = '';
+		$('userResponse').textContent = '暂无请求。';
+		$('userResult').classList.add('hidden');
+	}
+
+	function hideRenewResult() {
+		$('renewSummary').textContent = '';
+		$('renewResponse').textContent = '暂无请求。';
+		$('renewResult').classList.add('hidden');
+	}
+
+	function parseBody(text) {
+		try {
+			return JSON.parse(text);
+		} catch (e) {
+			return null;
+		}
+	}
+
+	function formatBody(text) {
+		const parsed = parseBody(text);
+		return parsed === null ? text : JSON.stringify(parsed, null, 2);
+	}
+
+	function errorMessage(payload, response) {
+		if (payload && typeof payload === 'object') {
+			if (typeof payload.msg === 'string' && payload.msg !== '') {
+				return payload.msg;
+			}
+			if (typeof payload.error === 'string' && payload.error !== '') {
+				return payload.error;
+			}
+		}
+		return response.statusText || ('HTTP ' + response.status);
+	}
+
+	async function requestUserInfo() {
+		const token = $('token').value.trim();
+		if (token === '') {
+			return { error: '请先登录获取 Token。' };
+		}
+		const url = $('userUrl').value.trim();
+		if (url === '') {
+			return { error: '请填写完整的用户信息接口地址。' };
+		}
+
+		const response = await fetch(url, {
+			method: 'POST',
+			headers: {
+				'Accept': 'application/json',
+				'Authorization': 'Bearer ' + token
+			}
+		});
+		const text = await response.text();
+
+		return { response: response, text: text, parsed: parseBody(text), token: token };
+	}
+
+	async function login() {
+		const username = $('username').value.trim();
+		const password = $('password').value;
+		if (username === '' || password === '') {
+			setStatus('请填写用户名 / 邮箱与密码。', 'error');
+			return;
+		}
+
+		const url = $('loginUrl').value.trim();
+		if (url === '') {
+			setStatus('请填写完整的登录接口地址。', 'error');
+			return;
+		}
+
+		const button = $('loginBtn');
+		button.disabled = true;
+		setStatus('请求中……');
+
+		try {
+			const response = await fetch(url, {
+				method: 'POST',
+				headers: {
+					'Accept': 'application/json',
+					'Content-Type': 'application/json'
+				},
+				body: JSON.stringify({ username: username, password: password })
+			});
+			const text = await response.text();
+			const parsed = parseBody(text);
+			$('response').textContent = formatBody(text);
+
+			if (!response.ok) {
+				hideToken();
+				hideUserInfo();
+				hideRenewResult();
+				setUserStatus('登录后可点击获取用户信息。');
+				setRenewStatus('登录后点击检测。');
+				setStatus('登录失败：' + errorMessage(parsed, response), 'error');
+				return;
+			}
+
+			const token = parsed && parsed.data && parsed.data.token;
+			if (typeof token !== 'string' || token === '') {
+				hideToken();
+				hideUserInfo();
+				hideRenewResult();
+				setUserStatus('登录后可点击获取用户信息。');
+				setRenewStatus('登录后点击检测。');
+				setStatus('响应中没有 data.token，请检查原始响应。', 'error');
+				return;
+			}
+
+			showToken(token);
+			hideUserInfo();
+			hideRenewResult();
+			setUserStatus('已签发 Token，可点击获取用户信息。');
+			setRenewStatus('已签发 Token，可点击检测。');
+			setStatus('登录成功，Token 已签发。', 'ok');
+		} catch (error) {
+			hideToken();
+			hideUserInfo();
+			hideRenewResult();
+			setUserStatus('登录后可点击获取用户信息。');
+			setRenewStatus('登录后点击检测。');
+			setStatus('请求失败：' + error.message, 'error');
+		} finally {
+			button.disabled = false;
+		}
+	}
+
+	async function fetchUserInfo() {
+		const button = $('userBtn');
+		button.disabled = true;
+		setUserStatus('请求中……');
+
+		try {
+			const result = await requestUserInfo();
+			if (result.error) {
+				setUserStatus(result.error, 'error');
+				return;
+			}
+
+			const response = result.response;
+			const parsed = result.parsed;
+			$('userResponse').textContent = formatBody(result.text);
+			$('userResult').classList.remove('hidden');
+
+			if (!response.ok) {
+				$('userSummary').textContent = '';
+				setUserStatus('获取失败：' + errorMessage(parsed, response), 'error');
+				return;
+			}
+
+			if (!parsed || !parsed.data) {
+				setUserStatus('响应中没有 data，请检查原始响应。', 'error');
+				return;
+			}
+
+			const data = parsed.data;
+			const userId = data.userId === undefined || data.userId === null ? '未知' : data.userId;
+			const roles = Array.isArray(data.roles) && data.roles.length > 0 ? data.roles.join(', ') : '无';
+			$('userSummary').textContent = '用户 ID：' + userId + '　角色：' + roles;
+
+			const renewed = response.headers.get('X-Renewed-Token');
+			if (renewed) {
+				showToken(renewed);
+				hideRenewResult();
+				setRenewStatus('Token 已续签并更新，可重新检测。');
+				setStatus('Token 已续签并更新。', 'ok');
+			}
+			setUserStatus(renewed ? '获取成功，Token 已续签。' : '获取成功。', 'ok');
+		} catch (error) {
+			setUserStatus('请求失败：' + error.message, 'error');
+		} finally {
+			button.disabled = false;
+		}
+	}
+
+	async function testRenewal() {
+		const button = $('renewBtn');
+		button.disabled = true;
+		setRenewStatus('检测中……');
+
+		try {
+			const result = await requestUserInfo();
+			if (result.error) {
+				setRenewStatus(result.error, 'error');
+				return;
+			}
+
+			const response = result.response;
+			const parsed = result.parsed;
+			$('renewResponse').textContent = formatBody(result.text);
+			$('renewResult').classList.remove('hidden');
+
+			if (!response.ok) {
+				$('renewSummary').textContent = '';
+				setRenewStatus('检测失败：' + errorMessage(parsed, response), 'error');
+				return;
+			}
+
+			const renewed = response.headers.get('X-Renewed-Token');
+			if (renewed === null || renewed === '') {
+				$('renewSummary').textContent = '旧 Token 剩余：' + remainingText(result.token)
+					+ '；响应头没有 X-Renewed-Token。';
+				setRenewStatus('未续签：剩余有效期仍大于阈值，或令牌未满足鉴权条件。');
+				return;
+			}
+
+			showToken(renewed);
+			$('renewSummary').textContent = '旧 Token 剩余：' + remainingText(result.token)
+				+ '；新 Token 剩余：' + remainingText(renewed)
+				+ '；新 Token 已替换到上方。';
+			setRenewStatus('检测到续签：响应头返回 X-Renewed-Token。', 'ok');
+			setStatus('Token 已续签并更新。', 'ok');
+		} catch (error) {
+			setRenewStatus('请求失败：' + error.message, 'error');
+		} finally {
+			button.disabled = false;
+		}
+	}
+
+	function clearAll() {
+		$('username').value = '';
+		$('password').value = '';
+		$('response').textContent = '暂无请求。';
+		hideToken();
+		hideUserInfo();
+		hideRenewResult();
+		setUserStatus('登录后可点击获取用户信息。');
+		setRenewStatus('登录后点击检测。');
+		setStatus('已清空。');
+	}
+
+	async function copyToken() {
+		const token = $('token').value;
+		if (token === '') {
+			return;
+		}
+		try {
+			await navigator.clipboard.writeText(token);
+			setStatus('Token 已复制。', 'ok');
+		} catch (e) {
+			$('token').select();
+			document.execCommand('copy');
+			setStatus('Token 已选中并复制。', 'ok');
+		}
+	}
+
+	$('loginBtn').addEventListener('click', login);
+	$('userBtn').addEventListener('click', fetchUserInfo);
+	$('renewBtn').addEventListener('click', testRenewal);
+	$('clearBtn').addEventListener('click', clearAll);
+	$('copyBtn').addEventListener('click', copyToken);
+	[ $('loginUrl'), $('username'), $('password') ].forEach((input) => {
+		input.addEventListener('keydown', (event) => {
+			if (event.key === 'Enter') {
+				login();
+			}
+		});
+	});
+	$('userUrl').addEventListener('keydown', (event) => {
+		if (event.key === 'Enter') {
+			fetchUserInfo();
+		}
+	});
+})();
+</script>
+</body>
+</html>

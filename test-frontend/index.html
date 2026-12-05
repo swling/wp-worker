@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API 测试页索引</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="page">
+	<h1>API 测试页</h1>
+	<p class="intro">按测试业务选择页面。</p>
+
+	<section class="card">
+		<h2>认证</h2>
+		<ul class="links">
+			<li>
+				<a href="token-test.html">Token 测试</a>
+				<span>登录签发 Token，携带 Token 获取 userId / roles，并检测 <code>X-Renewed-Token</code> 续签。</span>
+			</li>
+		</ul>
+	</section>
+
+	<p class="hint">页面内填写完整接口 URL（含 <code>/api/...</code>），不会自行拼接路径。建议通过 HTTP 同源访问，避免浏览器跨域限制。</p>
+</main>
+</body>
+</html>
