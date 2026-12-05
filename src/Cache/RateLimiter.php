@@ -7,19 +7,36 @@ use App\Http\HttpException;
 use App\Http\Request;
 use App\Logging\Logger;
 use RedisException;
+use function apply_filters;
 
 /**
  * 请求限流：按「客户端 IP + 请求路径」在 Redis 计数，固定窗口。
  *
  * 阈值由每个接口类自己声明（$rateLimitMax / $rateLimitWindow），不进全局配置；
- * 默认 0 表示不限流。Redis 不可用或计数失败时一律放行，避免缓存故障升级为接口
- * 不可用；计数键沿用 redisPrefix，因此多域名绑不同库时天然隔离。
+ * 外部可用 wpapi_rate_limit_params 过滤器按接口类名调整。默认 0 表示不限流。
+ * Redis 不可用或计数失败时一律放行，避免缓存故障升级为接口不可用；
+ * 计数键沿用 redisPrefix，因此多域名绑不同库时天然隔离。
  */
 final class RateLimiter {
 	/**
 	 * 超限抛 429；max <= 0、Redis 不可用或计数失败时静默放行。
+	 *
+	 * $apiClass 是过滤器识别接口的依据；留空表示不做定制。
 	 */
-	public static function check( Request $request, int $max, int $window ): void {
+	public static function check( Request $request, int $max, int $window, string $apiClass = '' ): void {
+		if ( $apiClass !== '' ) {
+			$params = apply_filters(
+				'wpapi_rate_limit_params',
+				array( 'max' => $max, 'window' => $window ),
+				$apiClass
+			);
+
+			if ( is_array( $params ) ) {
+				$max    = static::intParam( $params, 'max', $max );
+				$window = static::intParam( $params, 'window', $window );
+			}
+		}
+
 		if ( $max <= 0 ) {
 			return;
 		}
@@ -48,6 +65,19 @@ final class RateLimiter {
 		if ( $count > $max ) {
 			throw HttpException::tooManyRequests( $window );
 		}
+	}
+
+	/**
+	 * 过滤器只认可整数，非法类型按接口声明的原值处理，避免定制代码破坏限流。
+	 */
+	private static function intParam( array $params, string $key, int $default ): int {
+		$value = $params[ $key ] ?? null;
+
+		if ( ! is_int( $value ) ) {
+			return $default;
+		}
+
+		return $value;
 	}
 
 	/**

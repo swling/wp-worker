@@ -10,6 +10,7 @@ use App\Cache\RedisConnection;
 use App\Http\Cors;
 use App\Http\Request;
 use App\Http\Response;
+use App\Hook\Registry;
 use App\Logging\ErrorHandler;
 use App\Logging\Logger;
 use App\WP\Auth;
@@ -68,6 +69,9 @@ final class Application {
 	public function handle(): void {
 		++static::$requestCount;
 
+		// 首个请求开始后禁止再注册钩子：worker 常驻进程里请求级注册会泄漏到后续请求。
+		Registry::lock();
+
 		$startedAt = hrtime( true );
 		$request   = Request::fromGlobals();
 		Logger::setRequest( $request );
@@ -107,6 +111,10 @@ final class Application {
 		}
 
 		$response = $response->withMeta( $this->buildMeta( $startedAt, $database ) );
+
+		// 响应已定型但尚未发送：action 只做副作用，要改响应请用 filter。
+		Registry::doAction( 'wpapi_response_ready', $request, $response );
+
 		Cors::apply( $request, $response )->send();
 	}
 

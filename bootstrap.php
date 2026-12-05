@@ -29,3 +29,10 @@ spl_autoload_register(
 
 // 全局函数兼容层不归 App\ 自动加载器管理，需显式引入。
 require_once __DIR__ . '/src/Function/cache.php';
+require_once __DIR__ . '/src/Function/hook.php';
+
+// 外部挂载点：先加载函数层，挂载代码才能直接调用 add_filter()。
+// 文件缺失时跳过，避免部署时漏带定制代码导致启动失败。
+if ( is_file( __DIR__ . '/hooks.php' ) ) {
+	require_once __DIR__ . '/hooks.php';
+}

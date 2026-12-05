@@ -352,6 +352,7 @@ docker run -e FRANKENPHP_CONFIG="worker /app/worker.php" ...
 
 ## 7. 相关文档
 
-- 基础结构与请求链路：`docs/01-基础结构说明.md`
-- 新增接口与编码约定：`docs/02-新增API接口说明.md`
-- Redis 缓存与失效方法：`docs/04-Redis缓存与失效通知.md`
+- 启动与运行配置：`docs/01-启动与配置.md`
+- 请求链路与路由：`docs/02-请求链路与路由.md`
+- 新增接口与编码约定：`docs/04-新增接口指南.md`
+- Redis 缓存与失效方法：`docs/07-Redis缓存与失效通知.md`

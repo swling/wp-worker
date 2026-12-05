@@ -20,7 +20,8 @@ abstract class BaseApi {
 	/** @var array<int, string> */
 	protected array $methods = array( 'GET' );
 
-	// 限流阈值属于接口自身策略：默认 0 不限流，需要防刷的接口自己覆盖。
+	// 限流阈值属于接口自身策略：默认 0 不限流，需要防刷的接口自己覆盖；
+	// 外部可用 wpapi_rate_limit_params 过滤器按接口类名调整。
 	protected int $rateLimitMax    = 0;
 	protected int $rateLimitWindow = 60;
 
@@ -37,7 +38,7 @@ abstract class BaseApi {
 	 */
 	final public function handle( Request $request ): Response {
 		$this->checkMethod( $request );
-		RateLimiter::check( $request, $this->rateLimitMax, $this->rateLimitWindow );
+		RateLimiter::check( $request, $this->rateLimitMax, $this->rateLimitWindow, static::class );
 		Token::refreshFromRequest( $request );
 		$this->checkAccess( $request );
 
