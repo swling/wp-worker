@@ -20,7 +20,7 @@ final class RedisFactory {
 	private const READ_TIMEOUT    = 0.2;
 
 	/**
-	 * 建立 Redis 连接；未启用、扩展缺失或连接失败时返回 null，调用方走 bypass。
+	 * 建立 Redis 连接；未启用、扩展缺失或连接失败时返回 null，调用方直接查库。
 	 *
 	 * 连接与读取超时均为 0.2 秒，失败只记日志不抛异常，避免缓存故障影响查询接口。
 	 * 有密码才 auth，库编号大于 0 才 select。

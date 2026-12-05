@@ -28,6 +28,9 @@ use Throwable;
 final class Application {
 	private Config $config;
 
+	// worker 进程自启动以来处理的请求数，每请求在 handle() 开头递增；重启即归零。
+	private static int $requestCount = 0;
+
 	/**
 	 * 数据库连接缓存：dbIdentity => Database。
 	 *
@@ -53,9 +56,18 @@ final class Application {
 	}
 
 	/**
+	 * 当前 worker 进程累计处理的请求数；health 接口与 MAX_REQUESTS 判断共用。
+	 */
+	public static function requestCount(): int {
+		return static::$requestCount;
+	}
+
+	/**
 	 * 单个请求入口：重读配置、分发路由、统一兜底异常并输出响应。
 	 */
 	public function handle(): void {
+		++static::$requestCount;
+
 		$startedAt = hrtime( true );
 		$request   = Request::fromGlobals();
 		Logger::setRequest( $request );

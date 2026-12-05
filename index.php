@@ -41,11 +41,8 @@ $handler = static function () use ( $app ): void {
 // MAX_REQUESTS 必须在循环前读取：首次调用后 $_SERVER 会被替换为请求级数据。
 if ( $isWorker && function_exists( 'frankenphp_handle_request' ) ) {
 	$maxRequests = (int) ( $_SERVER['MAX_REQUESTS'] ?? 0 );
-	$nbRequests  = 0;
 
 	while ( frankenphp_handle_request( $handler ) ) {
-		++$nbRequests;
-
 		// 清理由更早请求遗留的引擎状态；FrankenPHP 不重置 $_ENV 与随机数生成器。
 		error_clear_last();
 
@@ -63,7 +60,7 @@ if ( $isWorker && function_exists( 'frankenphp_handle_request' ) ) {
 		gc_collect_cycles();
 
 		// 达到上限后正常退出，由 FrankenPHP 拉起新 worker，释放累积的内存。
-		if ( $maxRequests > 0 && $nbRequests >= $maxRequests ) {
+		if ( $maxRequests > 0 && \App\Application::requestCount() >= $maxRequests ) {
 			break;
 		}
 	}

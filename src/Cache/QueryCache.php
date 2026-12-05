@@ -13,24 +13,27 @@ use RedisException;
  * 且只有声明了 cacheTables() 的查询类（如列表接口）才走缓存。
  *
  * 读取流程：
- *   QueryApi::execute() -> remember() -> MGET 代际键 -> 代际值参与拼正文键 -> GET 正文。
+ *   QueryApi::execute() -> getOrLoad() -> MGET 代际键 -> 代际值参与拼正文键 -> GET 正文。
  *   命中直接返回；未命中则执行 query() 查库并 SETEX 回填。
  * 失效流程：
  *   Invalidator 只 INCR 代际键，不删正文；代际值变化后旧正文键不再被命中，
  *   旧正文等 TTL 到期自然回收，因此不需要扫描或删除缓存键。
  *
  * 实例由 QueryApi 按需创建，不参与 Application 装配。请求级统计用静态属性保存，
- * 由 Application 每请求 resetStats() 并从 meta() 读取，保持对外 meta.cache 契约不变。
- * 未声明依赖表、Redis 未启用、连接失败或读写异常时一律 bypass（直接查库），
- * 查询接口保持可用。连接由 RedisConnection 统一持有，与 ObjectCache 共用一条。
+ * 由 Application 每请求 resetStats() 并从 meta() 读取。
+ * 未声明依赖表或 Redis 不可用时直接查库，查询接口保持可用；连接由 RedisConnection
+ * 统一持有，与 ObjectCache 共用一条。
  */
 final class QueryCache {
 	private const JITTER_PERCENT = 10;
 
 	/**
-	 * 本次请求的缓存状态，随响应 meta 输出。
+	 * 本次请求的缓存状态，随响应 meta 输出。每个值只表达一种情形：
 	 *
-	 * disabled：Redis 未启用或扩展缺失；bypass：接口未声明缓存表或本次绕过缓存直查库；
+	 * none：本请求未走查询缓存层（Action / Endpoint / Health / 错误响应）；
+	 * skipped：走了查询接口，但接口声明不缓存（cacheEnabled=false 或 cacheTables() 为空）；
+	 * off：Redis 未启用或 phpredis 扩展缺失；
+	 * unavailable：Redis 已启用但连不上或读写失败，会记错误日志；
 	 * hit：命中缓存；miss：未命中并已回填。
 	 *
 	 * 请求级状态放在静态属性上，是因为 Application 不持有 QueryCache 实例、却要在
@@ -40,13 +43,13 @@ final class QueryCache {
 	 *
 	 * @var array<string, string>
 	 */
-	private static array $meta = array( 'cache' => 'disabled' );
+	private static array $meta = array( 'cache' => 'none' );
 
 	/**
 	 * 每请求开始时重置命中统计；Redis 连接由 RedisConnection 持有，不在此重建。
 	 */
 	public static function resetStats(): void {
-		static::$meta = array( 'cache' => 'disabled' );
+		static::$meta = array( 'cache' => 'none' );
 	}
 
 	/**
@@ -70,24 +73,37 @@ final class QueryCache {
 	 * @param array<string, mixed>            $input  规范化后的查询参数，参与缓存键计算。
 	 * @param ?int                            $ttl    本接口的缓存秒数；null 表示使用全局配置。
 	 * @param callable(): array<string, mixed> $loader 未命中时执行的查询回调，即子类的 query()。
-	 * @return array<string, mixed> 查询结果；本次状态写入 meta（hit / miss / bypass）。
+	 * @return array<string, mixed> 查询结果；本次状态写入 meta（hit / miss / skipped / off / unavailable）。
 	 */
-	public function remember( array $tables, string $class, array $input, ?int $ttl, callable $loader ): array {
+	public function getOrLoad( array $tables, string $class, array $input, ?int $ttl, callable $loader ): array {
 		if ( $tables === array() ) {
-			static::$meta = array( 'cache' => 'bypass' );
+			static::$meta = array( 'cache' => 'skipped' );
+			return $loader();
+		}
+
+		$config = RedisConnection::config();
+
+		// 区分「没启用」和「启用但连不上」：两者的处置都是直查库，但运维含义不同。
+		if ( ! $config->redisEnabled ) {
+			static::$meta = array( 'cache' => 'off' );
+			return $loader();
+		}
+
+		if ( ! class_exists( Redis::class ) ) {
+			static::$meta = array( 'cache' => 'off' );
 			return $loader();
 		}
 
 		$redis = RedisConnection::get();
 
 		if ( $redis === null ) {
-			static::$meta = array( 'cache' => 'bypass' );
+			static::$meta = array( 'cache' => 'unavailable' );
 			return $loader();
 		}
 
 		try {
 			$generations = $this->generationValues( $redis, $tables );
-			$key         = GenerationKeys::cache( RedisConnection::config()->redisPrefix, $class, $input, $generations );
+			$key         = GenerationKeys::cache( $config->redisPrefix, $class, $input, $generations );
 			$cached      = $redis->get( $key );
 
 			if ( is_string( $cached ) ) {
@@ -107,7 +123,7 @@ final class QueryCache {
 
 			return $data;
 		} catch ( RedisException | JsonException $e ) {
-			static::$meta = array( 'cache' => 'bypass' );
+			static::$meta = array( 'cache' => 'unavailable' );
 			RedisConnection::drop();
 			Logger::error( '缓存读写失败：' . $e->getMessage() );
 			return $loader();

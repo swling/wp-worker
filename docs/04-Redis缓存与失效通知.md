@@ -18,7 +18,7 @@ WordPress 钩子，也不提供 HTTP 通知接口。
 - `ttl`：基础生存时间（秒），默认 `300`。
 
 改完配置需重启 worker 才生效。未启用或 Redis 不可用时，查询接口照常工作，
-只是不走缓存，响应的 `meta.cache` 为 `bypass` 或 `disabled`。
+只是不走缓存，响应的 `meta.cache` 为 `off`（未启用或扩展缺失）或 `unavailable`（连接失败）。
 本地具体配置不写入版本库。
 
 ## 2. 缓存键规则
@@ -49,7 +49,16 @@ WordPress 钩子，也不提供 HTTP 通知接口。
 
 只有成功返回的数组会被缓存。查不到资源时抛出的 `HttpException` 不写入缓存，
 下次请求仍会重新查库。未声明 `cacheTables()` 的接口（单条查询）始终直接查库，
-响应的 `meta.cache` 为 `bypass`。
+响应的 `meta.cache` 为 `skipped`。
+
+`meta.cache` 用单个值说明本次请求的缓存情况，取值固定为六个：
+
+- `none`：本请求未走查询缓存层（Action、Endpoint、健康检查、错误响应）。
+- `skipped`：走了查询接口，但接口声明不缓存（`cacheEnabled=false` 或 `cacheTables()` 为空）。
+- `off`：Redis 未启用或 phpredis 扩展缺失，配置层面就不走缓存。
+- `unavailable`：Redis 已启用但连不上或读写失败，会记错误日志。
+- `hit`：命中缓存，直接返回正文。
+- `miss`：未命中，查库并回填。
 
 TTL 为基础值加 ±10% 随机抖动，避免大量键同时过期。旧缓存键不主动删除，
 等 TTL 到期自然回收。
@@ -121,7 +130,7 @@ require '/path/to/wp-worker/bootstrap.php';
 第二次：hit
 ```
 
-单条接口 `/api/query/post?id=1` 始终为 `bypass`，不读写缓存。
+单条接口 `/api/query/post?id=1` 始终为 `skipped`，不读写缓存。
 
 调用失效方法后再次请求列表接口：
 
@@ -139,4 +148,4 @@ redis-cli --scan --pattern 'wpapi:q:*'
 
 代际键每次失效递增；缓存正文键在代际变化后仍会保留到 TTL 到期，属正常现象。
 把 `config.php` 的 `redis.port` 指向不可达端口再请求，接口应正常返回且
-`meta.cache` 为 `bypass`。
+`meta.cache` 为 `unavailable`。

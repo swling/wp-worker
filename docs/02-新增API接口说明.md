@@ -15,7 +15,7 @@
 /api/query/posts                -> App\Api\Query\Posts           -> src/Api/Query/Posts.php
 /api/query/user?id=1            -> App\Api\Query\User            -> src/Api/Query/User.php
 /api/query/user/profile?id=1    -> App\Api\Query\User\Profile    -> src/Api/Query/User/Profile.php
-/api/action/ping?name=hello     -> App\Api\Action\Ping           -> src/Api/Action/Ping.php
+/api/action/auth/login          -> App\Api\Action\Auth\Login     -> src/Api/Action/Auth/Login.php
 /api/endpoint/text?name=worker  -> App\Api\Endpoint\Text          -> src/Api/Endpoint/Text.php
 /api/endpoint/html?name=worker  -> App\Api\Endpoint\Html          -> src/Api/Endpoint/Html.php
 ```
@@ -113,7 +113,7 @@ final class Profile extends QueryApi {
 
 要点：
 
-- 本例按主键查单条，不覆盖 `cacheTables()`，因此不走缓存，响应的 `meta.cache` 为 `bypass`。
+- 本例按主键查单条，不覆盖 `cacheTables()`，因此不走缓存，响应的 `meta.cache` 为 `skipped`。
 - 需要缓存的查询类（如列表接口）覆盖 `cacheTables()` 并返回逻辑表名，例如 `array( 'users' )`；不写表名前缀，不靠类名猜。
 - 缓存有效期默认取全局配置；该接口需要不同时长时再覆盖 `cacheTtl()` 返回秒数，详见 `docs/04-Redis缓存与失效通知.md`。
 - `validate()` 只校验查询串参数，不查数据库；失败抛 `HttpException::badRequest()`。
@@ -124,35 +124,53 @@ final class Profile extends QueryApi {
 
 ## 4. 示例二：动作接口
 
-`POST /api/action/ping?name=hello` 对应 `src/Api/Action/Ping.php`。
-该示例不写数据库，只演示 Action 类型结构。
+`POST /api/action/auth/login` 对应 `src/Api/Action/Auth/Login.php`。
+该示例从请求体取参、校验后换取令牌，是 Action 类型的真实例子。
 
 ```php
 <?php
 declare( strict_types=1 );
 
-namespace App\Api\Action;
+namespace App\Api\Action\Auth;
 
 use App\Api\ActionApi;
+use App\WP\Auth;
+use App\Http\HttpException;
 use App\Http\Request;
 
-final class Ping extends ActionApi {
-	/**
-	 * @return array<string, mixed>
-	 */
+final class Login extends ActionApi {
+	// 登录是暴力破解的主要目标，限流阈值写在接口自身，不进全局配置。
+	protected int $rateLimitMax    = 10;
+	protected int $rateLimitWindow = 60;
+
+	#[\Override]
 	protected function validate( Request $request ): array {
-		return array( 'name' => $request->queryString( 'name', 'anonymous' ) );
+		$login    = $request->body( 'username' );
+		$password = $request->body( 'password' );
+
+		if ( $login === null || $login === '' || $password === null || $password === '' ) {
+			throw HttpException::badRequest( 'invalid_credentials_input', 'username 与 password 不能为空' );
+		}
+
+		return array(
+			'username' => $login,
+			'password' => $password,
+		);
 	}
 
-	/**
-	 * @param array<string, mixed> $input
-	 * @return array<string, mixed>
-	 */
+	#[\Override]
 	protected function execute( array $input ): array {
-		return array(
-			'pong' => true,
-			'name' => (string) $input['name'],
+		$token = Auth::login(
+			$this->database,
+			(string) $input['username'],
+			(string) $input['password']
 		);
+
+		if ( $token === null ) {
+			throw HttpException::unauthorized( 'invalid_credentials', '用户名或密码错误' );
+		}
+
+		return array( 'token' => $token );
 	}
 }
 ```
@@ -160,8 +178,10 @@ final class Ping extends ActionApi {
 要点：
 
 - 动作接口继承 `ActionApi`，HTTP 方法自动固定为 POST。
+- 参数从请求体读 `$request->body()`，不放在路径里。
 - 真实写接口在 `execute()` 里通过 `$this->database` 操作 Medoo。
 - 不要把权限判断塞进 `execute()`；需要鉴权时选对应的角色基类。
+- 限流阈值按接口自身策略声明，默认不限流，详见 `docs/06-运维横切项.md`。
 - 成功响应由基类统一包装为 `{"status": 200, "data": ..., "msg": "success"}`，子类不要自己 `Response::json()`。
 
 ## 5. 示例三：非标准响应（Endpoint）
@@ -325,11 +345,11 @@ GET /api/query/posts?status=publish&page=1&per_page=20
 动作成功：
 
 ```text
-POST /api/action/ping?name=hello
+POST /api/action/auth/login
 ```
 
 ```json
-{"status": 200, "data": {"pong": true, "name": "hello"}, "msg": "success"}
+{"status": 200, "data": {"token": "..."}, "msg": "success"}
 ```
 
 失败：
@@ -351,7 +371,7 @@ Hello, worker!
 响应头为 `Content-Type: text/plain; charset=utf-8`，统计信息在 `X-Meta-Duration`。
 HTML 示例 `/api/endpoint/html?name=worker` 同理，只是 `Content-Type` 换成 `text/html; charset=utf-8`。
 
-方法不允许（`GET /api/action/ping`）：405，`Allow: POST`。
+方法不允许（`GET /api/action/auth/login`）：405，`Allow: POST`。
 
 路径不匹配（`GET /api/query/post/1`、`GET /api/query/posts/listing555`）：
 404 `endpoint_not_found`（错误码沿用对外契约，不随内部类名调整）。路径里不传参数，参数一律放查询串。
@@ -398,6 +418,7 @@ HTML 示例 `/api/endpoint/html?name=worker` 同理，只是 `Content-Type` 换�
 - 改跨域响应头：`src/Http/Cors.php`（默认允许任意 Origin，无配置项）
 - 改日志目录或慢查询阈值：`src/Logging/Logger.php` 的 `DIR` / `SLOW_QUERY_MS` 常量
 - 改 PHP 错误 / 异常 / 致命错误的接管方式：`src/Logging/ErrorHandler.php`
+- 改健康检查探测项：`src/Health/Probe.php` 与 `src/Api/Query/Health.php`，详见 `docs/06-运维横切项.md`
 - 改预期错误的状态码 / 错误码 / 响应头：`src/Http/HttpException.php` 的静态工厂
 - 改 `HttpException` 到错误 JSON 的转换：`src/Router.php` 的 `httpError()` 方法
 - 改全局 500 错误提示文案：`src/Application.php` 的 `handle()` 方法
@@ -410,7 +431,7 @@ HTML 示例 `/api/endpoint/html?name=worker` 同理，只是 `Content-Type` 换�
 
 ```bash
 /opt/homebrew/Cellar/php/8.6.0/bin/php -l src/Api/Query/User/Profile.php
-/opt/homebrew/Cellar/php/8.6.0/bin/php -l src/Api/Action/Ping.php
+/opt/homebrew/Cellar/php/8.6.0/bin/php -l src/Api/Query/Health.php
 /opt/homebrew/Cellar/php/8.6.0/bin/php -l src/Api/BaseApi.php
 ```
 
@@ -432,8 +453,8 @@ CLI 模拟动作请求：
 /opt/homebrew/Cellar/php/8.6.0/bin/php -r '
   require "bootstrap.php";
   $_SERVER["REQUEST_METHOD"] = "POST";
-  $_SERVER["REQUEST_URI"] = "/api/action/ping?name=hello";
-  parse_str(parse_url($_SERVER["REQUEST_URI"], PHP_URL_QUERY), $_GET);
+  $_SERVER["REQUEST_URI"] = "/api/action/auth/login";
+  $_POST = array("username" => "admin", "password" => "secret");
   App\Application::create()->handle();
 '
 ```
@@ -443,7 +464,7 @@ CLI 模拟动作请求：
 ```bash
 curl -i 'http://127.0.0.1:8080/api/query/user/profile?id=1'
 curl -i 'http://127.0.0.1:8080/api/query/posts?per_page=2&page=1'
-curl -i -X POST 'http://127.0.0.1:8080/api/action/ping?name=hello'
+curl -i -X POST 'http://127.0.0.1:8080/api/action/auth/login' -H 'Content-Type: application/json' -d '{"username":"admin","password":"secret"}'
 curl -i 'http://127.0.0.1:8080/api/endpoint/text?name=hello'
 curl -i 'http://127.0.0.1:8080/api/endpoint/html?name=hello'
 ```
@@ -460,7 +481,7 @@ curl -i 'http://127.0.0.1:8080/api/endpoint/html?name=hello'
 - 不允许的方法是否返回 405，且 `Allow` 头与类型基类的 `$methods` 一致
 - 多余路径段是否返回 404，例如 `/api/query/post/1`、`/api/query/posts/listing555`
 - 响应中是否意外包含 `user_pass` 等敏感字段
-- `meta.cache` 是否为 `hit` / `miss` / `bypass` / `disabled` 之一，连续查询是否从 `miss` 变为 `hit`
+- `meta.cache` 是否为 `hit` / `miss` / `skipped` / `none` / `off` / `unavailable` 之一，连续查询是否从 `miss` 变为 `hit`
 
 ## 12. 上线前检查
 
@@ -473,5 +494,5 @@ curl -i 'http://127.0.0.1:8080/api/endpoint/html?name=hello'
 7. 确认新增子目录的类名与路径段一致，避免大小写或连字符转换后对不上。
 8. 修改 PHP 文件后重启 FrankenPHP worker，否则常驻进程仍使用旧代码。
 9. 列表接口确认 `per_page` 有硬上限、`has_more` 判断正确，且没有 `count()` 查询。
-10. 如启用 Redis 缓存，确认 `config.php` 的 `redis.enabled` 为 `true` 且连接参数正确；未启用时接口应正常降级为 `bypass`。
+10. 如启用 Redis 缓存，确认 `config.php` 的 `redis.enabled` 为 `true` 且连接参数正确；未启用时接口应正常降级为 `off`，连接失败时为 `unavailable`。
 11. 确认需要缓存的查询类已覆盖 `cacheTables()` 且表名不含 `wp_` 前缀；单条查询不应覆盖它。

@@ -124,11 +124,8 @@ $isWorker = ( $_SERVER['FRANKENPHP_WORKER'] ?? '' ) === '1';
 
 if ( $isWorker && function_exists( 'frankenphp_handle_request' ) ) {
 	$maxRequests = (int) ( $_SERVER['MAX_REQUESTS'] ?? 0 );
-	$nbRequests  = 0;
 
 	while ( frankenphp_handle_request( $handler ) ) {
-		++$nbRequests;
-
 		error_clear_last();
 
 		if ( function_exists( 'libxml_clear_errors' ) ) {
@@ -143,7 +140,7 @@ if ( $isWorker && function_exists( 'frankenphp_handle_request' ) ) {
 
 		gc_collect_cycles();
 
-		if ( $maxRequests > 0 && $nbRequests >= $maxRequests ) {
+		if ( $maxRequests > 0 && \App\Application::requestCount() >= $maxRequests ) {
 			break;
 		}
 	}
@@ -164,6 +161,10 @@ $handler();
 - `$handler` 是捕获了 `$app` 的闭包，同样只创建一次。
 - `MAX_REQUESTS` 在循环前读取。首次调用 `frankenphp_handle_request()` 后 `$_SERVER`
   会被替换成请求级数据，循环内读不到 worker 启动时的环境变量。
+- 请求计数由 `Application::requestCount()` 提供：`Application::handle()` 每请求开头递增，
+  worker 重启归零。`MAX_REQUESTS` 用它判断是否退出，`GET /api/query/health` 的 `data.requests`
+  也读同一个值，便于观察 worker 已经跑了多少请求、离上限还有多少。FPM / CLI 下每次请求都是
+  新进程，该值恒为 1，只作参考。
 - 每轮结束后清除遗留的引擎状态并调用 `gc_collect_cycles()`；FPM 下请求结束自动释放，无需手动调用。
 - 达到请求上限后正常退出，由 FrankenPHP 拉起新 worker，释放第三方库可能累积的内存。
 
@@ -286,7 +287,7 @@ public static function get(): ?Redis {
 
 `Application::handle()` 每请求开头调用 `QueryCache::resetStats()`，只重置 `meta.cache`，不重建连接。查询命中状态因此不会跨请求残留。
 
-`RedisFactory` 使用 0.2 秒连接与读取超时。`QueryCache::remember()` 捕获 `RedisException` / `JsonException` 后走 bypass，`ObjectCache` 捕获 `RedisException` 后返回未命中；两者都调用 `RedisConnection::drop()` 丢弃共享连接，下次使用任一方时重建。Redis 短暂不可用只会让接口退化为无缓存，不会产生 500。
+`RedisFactory` 使用 0.2 秒连接与读取超时。`QueryCache::getOrLoad()` 捕获 `RedisException` / `JsonException` 后把 `meta.cache` 记为 `unavailable`，`ObjectCache` 捕获 `RedisException` 后返回未命中；两者都调用 `RedisConnection::drop()` 丢弃共享连接，下次使用任一方时重建。Redis 短暂不可用只会让接口退化为无缓存，不会产生 500。
 
 `Invalidator::invalidate()` 面向本机调用方，每次调用建立短连接并在 `finally` 中关闭；它不依赖 `Application` 实例，include `bootstrap.php` 后即可调用。
 
@@ -313,7 +314,7 @@ public static function get(): ?Redis {
 - **内存增长与请求上限**：PHP 及第三方库可能泄漏内存。通过 worker 的 `env` 传入 `MAX_REQUESTS`（如 500），脚本达到上限后正常退出，由 FrankenPHP 拉起新 worker。也可使用 Caddyfile 的 `max_requests` 选项，但它是实验性配置。
 - **引擎状态遗留**：FrankenPHP 会重置 `$_GET` / `$_POST` / `$_SERVER` 等超全局变量，但 `$_ENV` 与随机数生成器跨请求保留。每轮结束已清除最近错误、libxml 错误、上次 HTTP 响应头并重新播种。新增代码生成安全敏感值应使用 `random_int()` / `random_bytes()`，不要用 `mt_rand()` / `rand()` / `lcg_value()`。
 - **配置与代码热更新**：worker 模式下 `config.php` 和业务 PHP 文件的修改都需要重启 worker 才生效；FPM 模式下每次请求都会重新加载文件，不存在此问题。
-- **Redis 不可用**：worker 侧不会因此 500，查询直接走数据库，`meta.cache` 为 `bypass`；缓存未命中期间数据库负载会上升，需监控 Redis 可用性。失效方法写入失败时只记错误日志，旧缓存靠 TTL 自然过期。
+- **Redis 不可用**：worker 侧不会因此 500，查询直接走数据库，`meta.cache` 为 `off`（未启用或扩展缺失）或 `unavailable`（连不上 / 读写失败）；缓存未命中期间数据库负载会上升，需监控 Redis 可用性。失效方法写入失败时只记错误日志，旧缓存靠 TTL 自然过期。
 - **debug 信息的敏感性**：`config.php` 的 `app.debug` 为 `true` 时响应会带异常消息、SQL 语句和查询条数，生产环境务必保持 `false`。
 
 ## 6. Worker 启动配置

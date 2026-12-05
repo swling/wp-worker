@@ -15,6 +15,9 @@ abstract class QueryApi extends BaseApi {
 	/** @var array<int, string> */
 	protected array $methods = array( 'GET' );
 
+	// 不读业务表的只读探测类（如健康检查）覆盖为 false，完全绕开缓存层。
+	protected bool $cacheEnabled = true;
+
 	/** 查询类按需创建的缓存实例，非查询接口不持有。 */
 	private ?QueryCache $queryCache = null;
 
@@ -26,7 +29,11 @@ abstract class QueryApi extends BaseApi {
 	 */
 	#[\Override]
 	final protected function execute( array $input ): array {
-		return $this->queryCache()->remember(
+		if ( ! $this->cacheEnabled ) {
+			return $this->query( $input );
+		}
+
+		return $this->queryCache()->getOrLoad(
 			$this->cacheTables(),
 			static::class,
 			$input,
