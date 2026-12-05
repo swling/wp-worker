@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Cache;
 
+use App\Logging\Logger;
 use RedisException;
 
 /**
@@ -423,6 +424,6 @@ final class ObjectCache {
 	 */
 	private static function fail( RedisException $e ): void {
 		RedisConnection::drop();
-		error_log( 'Object cache 操作失败：' . $e->getMessage() );
+		Logger::error( 'Object cache 操作失败：' . $e->getMessage() );
 	}
 }

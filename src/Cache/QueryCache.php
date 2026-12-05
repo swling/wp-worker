@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Cache;
 
+use App\Logging\Logger;
 use JsonException;
 use Redis;
 use RedisException;
@@ -108,7 +109,7 @@ final class QueryCache {
 		} catch ( RedisException | JsonException $e ) {
 			static::$meta = array( 'cache' => 'bypass' );
 			RedisConnection::drop();
-			error_log( '缓存读写失败：' . $e->getMessage() );
+			Logger::error( '缓存读写失败：' . $e->getMessage() );
 			return $loader();
 		}
 	}

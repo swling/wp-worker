@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Cache;
 
 use App\Config;
+use App\Logging\Logger;
 use Redis;
 use RedisException;
 
@@ -51,7 +52,7 @@ final class RedisFactory {
 
 			return $redis;
 		} catch ( RedisException $e ) {
-			error_log( 'Redis 连接失败：' . $e->getMessage() );
+			Logger::error( 'Redis 连接失败：' . $e->getMessage() );
 			return null;
 		}
 	}

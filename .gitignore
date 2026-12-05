@@ -17,5 +17,8 @@ Icon?
 # 本地真实配置（含数据库信息，不进版本库；参考 config-simple.php 创建）
 /config.php
 
+# 运行日志（自动创建在项目 logs/ 下）
+/logs/
+
 # WorkBuddy 工作区数据
 /.workbuddy/

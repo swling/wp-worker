@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App;
 
+use App\Logging\Logger;
 use Medoo\Medoo;
 use PDO;
 use PDOException;
@@ -36,6 +37,8 @@ final class LoggedMedoo extends Medoo {
 	 */
 	#[\Override]
 	public function exec( string $statement, array $map = array(), ?callable $callback = null ): ?PDOStatement {
+		$startedAt = hrtime( true );
+
 		try {
 			return parent::exec( $statement, $map, $callback );
 		} catch ( PDOException $e ) {
@@ -48,6 +51,9 @@ final class LoggedMedoo extends Medoo {
 			parent::__construct( $this->connectionOptions );
 
 			return parent::exec( $statement, $map, $callback );
+		} finally {
+			// 重连与失败路径也计入耗时，阈值内的查询不会落盘。
+			Logger::slowQuery( $statement, ( hrtime( true ) - $startedAt ) / 1e6 );
 		}
 	}
 

@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Cache;
 
 use App\Config;
+use App\Logging\Logger;
 use InvalidArgumentException;
 use RedisException;
 
@@ -42,7 +43,7 @@ final class Invalidator {
 		try {
 			$redis->incr( GenerationKeys::table( $config->redisPrefix, $table ) );
 		} catch ( RedisException $e ) {
-			error_log( '缓存失效失败：' . $e->getMessage() );
+			Logger::error( '缓存失效失败：' . $e->getMessage() );
 		} finally {
 			$redis->close();
 		}

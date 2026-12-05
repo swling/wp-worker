@@ -9,6 +9,8 @@ use App\Cache\QueryCache;
 use App\Cache\RedisConnection;
 use App\Http\Request;
 use App\Http\Response;
+use App\Logging\ErrorHandler;
+use App\Logging\Logger;
 use App\WP\Auth;
 use RuntimeException;
 use Throwable;
@@ -43,7 +45,10 @@ final class Application {
 	 */
 	public static function create(): static {
 		// 配置缺失或结构异常时尽早失败，避免 worker 进入请求循环后反复报错。
-		return new static( Config::fromFile() );
+		$config = Config::fromFile();
+		ErrorHandler::install( $config );
+
+		return new static( $config );
 	}
 
 	/**
@@ -51,6 +56,8 @@ final class Application {
 	 */
 	public function handle(): void {
 		$startedAt = hrtime( true );
+		$request   = Request::fromGlobals();
+		Logger::setRequest( $request );
 
 		// 每请求重读 config.php：域名 -> 数据库/Redis 的映射由配置文件按
 		// HTTP_HOST 自行决定。Redis 连接按连接标识各持一条，域名间切换零重建。
@@ -64,8 +71,6 @@ final class Application {
 		QueryCache::resetStats();
 		ObjectCache::resetRuntime();
 
-		$request = Request::fromGlobals();
-
 		try {
 			// 旧代码习惯直接引用全局 $wpdb；建连失败等异常统一走下面的兜底。
 			$GLOBALS['wpdb'] = $database->wpdb();
@@ -73,6 +78,7 @@ final class Application {
 			$response = ( new Router( $database ) )->dispatch( $request );
 		} catch ( Throwable $e ) {
 			// Router 已转换 HttpException；这里只兜底未预期异常，debug 模式才暴露具体消息。
+			Logger::exception( $e );
 			$response = Response::error(
 				'internal_error',
 				$this->config->debug ? $e->getMessage() : '服务器内部错误',

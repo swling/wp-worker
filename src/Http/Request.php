@@ -69,6 +69,29 @@ final class Request {
 	}
 
 	/**
+	 * 客户端 IP：Cloudflare 反代时取 CF-Connecting-IP，供限流与日志共用。
+	 *
+	 * 只有同时带 CF-RAY 才信任该头：未走 Cloudflare 时可伪造它绕过按 IP 计数。
+	 * 多 IP 取第一个，非法值回退 REMOTE_ADDR，都没有用 'cli' 保证键稳定。
+	 */
+	public static function clientIp(): string {
+		$cfIp  = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['CF-Connecting-IP'] ?? null;
+		$cfRay = $_SERVER['HTTP_CF_RAY'] ?? $_SERVER['CF-RAY'] ?? null;
+
+		if ( is_string( $cfIp ) && is_string( $cfRay ) ) {
+			$ip = trim( explode( ',', $cfIp )[0] );
+
+			if ( filter_var( $ip, FILTER_VALIDATE_IP ) !== false ) {
+				return $ip;
+			}
+		}
+
+		$remote = $_SERVER['REMOTE_ADDR'] ?? '';
+
+		return is_string( $remote ) && $remote !== '' ? $remote : 'cli';
+	}
+
+	/**
 	 * 读取单个查询串参数：非标量值（如 ?id[]=1）回退默认值，避免数组进入业务层。
 	 */
 	public function queryString( string $key, ?string $default = null ): ?string {
