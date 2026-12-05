@@ -22,6 +22,7 @@ final class Config {
 	public readonly string $charset;
 	public readonly string $tablePrefix;
 	public readonly bool $debug;
+	public readonly bool $apiOnly;
 	public readonly int $tokenTtl;
 	public readonly int $tokenRenewBefore;
 
@@ -59,6 +60,7 @@ final class Config {
 		$this->charset       = static::stringValue( $db, 'charset', 'utf8mb4' );
 		$this->tablePrefix   = static::stringValue( $db, 'prefix', 'wp_' );
 		$this->debug         = (bool) ( $app['debug'] ?? false );
+		$this->apiOnly       = (bool) ( $app['api_only'] ?? false );
 		$this->redisEnabled  = (bool) ( $redis['enabled'] ?? false );
 		$this->redisHost     = static::stringValue( $redis, 'host', '127.0.0.1' );
 		$this->redisPort     = (int) static::stringValue( $redis, 'port', '6379' );

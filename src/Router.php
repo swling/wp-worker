@@ -13,7 +13,8 @@ use ReflectionClass;
 /**
  * 约定式路由器。
  *
- * 路径只负责定位接口类：/api/ 后的每一段拼成 App\Api\...\Class，
+ * 路径只负责定位接口类：普通模式下 /api/ 后的每一段拼成 App\Api\...\Class；
+ * 纯 API 站点（app.api_only）直接把整个路径拼成类路径，不再要求 /api 前缀。
  * 完整路径必须精确对应一个存在的类，否则 404。
  * 所有业务参数一律走查询串，路径里不出现参数段。
  * 接口抛出的 HttpException 在此统一转成错误响应；其它异常继续冒泡给 Application。
@@ -23,11 +24,15 @@ final class Router {
 
 	private readonly Database $database;
 
+	private readonly bool $apiOnly;
+
 	/**
 	 * @param Database $database 当前请求对应的数据库连接
+	 * @param bool $apiOnly 是否为纯 API 站点，路径不带 /api 前缀
 	 */
-	public function __construct( Database $database ) {
+	public function __construct( Database $database, bool $apiOnly = false ) {
 		$this->database = $database;
+		$this->apiOnly  = $apiOnly;
 	}
 
 	// ----------------------------------------------------------------------
@@ -94,22 +99,35 @@ final class Router {
 	// ----------------------------------------------------------------------
 
 	/**
-	 * 去掉 /api/ 前缀，拆成非空路径段。
+	 * 去掉可选的 /api/ 前缀，拆成非空路径段。
 	 *
-	 * 非 /api/ 开头的路径返回空数组，统一当作 404。
+	 * 普通模式要求 /api/ 开头，非 /api/ 路径返回空数组统一当作 404；
+	 * 纯 API 站点把整个路径当作接口路径，没有前缀可去掉。
 	 *
 	 * @param string $path 请求路径
 	 * @return array<int, string>
 	 */
 	private function parseSegments( string $path ): array {
+		if ( $this->apiOnly ) {
+			return $this->splitPath( ltrim( $path, '/' ) );
+		}
+
 		if ( ! str_starts_with( $path, static::API_PREFIX . '/' ) ) {
 			return array();
 		}
 
-		$relative = substr( $path, strlen( static::API_PREFIX ) + 1 );
+		return $this->splitPath( substr( $path, strlen( static::API_PREFIX ) + 1 ) );
+	}
+
+	/**
+	 * 把相对路径按 / 拆成非空段。
+	 * @param string $path 已去掉前缀的接口路径
+	 * @return array<int, string>
+	 */
+	private function splitPath( string $path ): array {
 		$segments = array();
 
-		foreach ( explode( '/', $relative ) as $segment ) {
+		foreach ( explode( '/', $path ) as $segment ) {
 			if ( $segment !== '' ) {
 				$segments[] = $segment;
 			}
@@ -126,8 +144,8 @@ final class Router {
 	 * 路径段必须完整对应一个类。
 	 *
 	 * 不做最长匹配，也不把任何段当作参数：多一段、少一段都是 404。
-	 * 例如 /api/query/user/profile 命中 App\Api\Query\User\Profile；
-	 * /api/query/user/profile/1 则不会命中，参数要用 ?id=1 传。
+	 * 例如 /api/query/user/profile 命中 App\Api\Query\User\Profile
+	 * （纯 API 站点为 /query/user/profile）；多一段则不会命中，参数要用 ?id=1 传。
 	 *
 	 * @param array<int, string> $segments
 	 * @return class-string|null
@@ -201,7 +219,7 @@ final class Router {
 	}
 
 	/**
-	 * 路径不是 /api/ 开头，或没有有效路径段。
+	 * 普通模式下路径不是 /api/ 开头，或路径没有有效路径段。
 	 * @return Response 404 响应
 	 */
 	private function notFound(): Response {

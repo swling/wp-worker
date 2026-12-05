@@ -106,7 +106,7 @@ final class Application {
 			// 旧代码习惯直接引用全局 $wpdb；建连失败等异常统一走下面的兜底。
 			$GLOBALS['wpdb'] = $database->wpdb();
 
-			$response = ( new Router( $database ) )->dispatch( $request );
+			$response = ( new Router( $database, $this->config->apiOnly ) )->dispatch( $request );
 		} catch ( Throwable $e ) {
 			// Router 已转换 HttpException；这里只兜底未预期异常，debug 模式才暴露具体消息。
 			Logger::exception( $e );

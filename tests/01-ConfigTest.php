@@ -31,6 +31,14 @@ test( 'Redis 连接参数变化产生新的连接标识', function (): void {
 	assertSame( $a->dbIdentity(), $b->dbIdentity(), 'Redis 配置不影响库标识' );
 } );
 
+test( '纯 API 站点配置默认关闭且可开启', function (): void {
+	$values = fixtureConfig();
+	assertFalse( Config::fromArray( $values )->apiOnly );
+
+	$values['app']['api_only'] = true;
+	assertTrue( Config::fromArray( $values )->apiOnly );
+} );
+
 test( '数据库必填项为空时拒绝启动', function (): void {
 	$values = fixtureConfig();
 	$values['db']['database'] = '';

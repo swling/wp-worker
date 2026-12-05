@@ -31,6 +31,8 @@ $db    = array(
 );
 $app   = array(
 	'debug'              => filter_var( getenv( 'APP_DEBUG' ) ?: 'false', FILTER_VALIDATE_BOOLEAN ),
+	// 纯 API 站点：开启后请求路径不再带 /api 前缀，例如 /query/post?id=1。
+	'api_only'           => false,
 	// 令牌有效期与续签阈值（秒）：API 请求携带有效令牌且剩余不足阈值时自动续期，
 	// 新令牌经响应头 X-Renewed-Token 返回，前端替换本地保存的令牌即可。
 	'token_ttl'          => (int) ( getenv( 'TOKEN_TTL' ) ?: ( 3600 * 24 * 30 ) ),
