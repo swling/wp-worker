@@ -7,6 +7,7 @@ use App\Auth\Token;
 use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
 use App\Cache\RedisConnection;
+use App\Http\Cors;
 use App\Http\Request;
 use App\Http\Response;
 use App\Logging\ErrorHandler;
@@ -66,6 +67,13 @@ final class Application {
 		Token::configure( $this->config );
 		Auth::configure( $this->config );
 
+		// 预检在路由前短路：避免被 BaseApi 的方法检测挡成 405，也不建立数据库连接。
+		$preflight = Cors::handle( $request );
+		if ( $preflight !== null ) {
+			$preflight->send();
+			return;
+		}
+
 		$database = $this->databaseFor( $this->config );
 		$database->resetLog();
 		QueryCache::resetStats();
@@ -87,7 +95,7 @@ final class Application {
 		}
 
 		$response = $response->withMeta( $this->buildMeta( $startedAt, $database ) );
-		$response->send();
+		Cors::apply( $request, $response )->send();
 	}
 
 	/**

@@ -393,6 +393,7 @@ HTML 示例 `/api/endpoint/html?name=worker` 同理，只是 `Content-Type` 换�
 - 改权限校验：角色基类的 `checkAdminAccess()` / `checkUserAccess()`
 - 新增 / 调整接口路径：新建或重命名 `src/Api/` 下的类文件，含子目录
 - 改方法检测或 405 响应：`src/Api/BaseApi.php` 的 `checkMethod()` 方法
+- 改跨域响应头：`src/Http/Cors.php`（默认允许任意 Origin，无配置项）
 - 改日志目录或慢查询阈值：`src/Logging/Logger.php` 的 `DIR` / `SLOW_QUERY_MS` 常量
 - 改 PHP 错误 / 异常 / 致命错误的接管方式：`src/Logging/ErrorHandler.php`
 - 改预期错误的状态码 / 错误码 / 响应头：`src/Http/HttpException.php` 的静态工厂
