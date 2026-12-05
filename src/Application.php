@@ -14,26 +14,28 @@ use Throwable;
 /**
  * 应用装配与请求入口。
  *
- * 启动时读取配置并组装 Config / Database / Router；请求处理只创建 Request，
- * 不把请求级状态保存在实例属性上，兼容 FrankenPHP worker 的常驻内存模式。
+ * 多域名适配：config.php 内部按 HTTP_HOST 决定数据库与 Redis 配置（与
+ * wp-config.php 同一思路），因此每个请求重新读取一次配置（opcache 缓存
+ * 编译结果，开销可忽略），框架代码不感知域名，拿到什么配置就用什么。
+ * Database 按 dbIdentity 缓存复用，同一域名的请求不重复建连；兼容
+ * FrankenPHP worker 的常驻内存模式，请求级状态不保存在实例属性上。
  */
 final class Application {
-	private readonly Config   $config;
-	private readonly Database $database;
-	private readonly Router   $router;
+	private Config $config;
+
+	/**
+	 * 数据库连接缓存：dbIdentity => Database。
+	 *
+	 * @var array<string, Database>
+	 */
+	private array $databases = array();
 
 	private function __construct( Config $config ) {
-		$this->config   = $config;
-		$this->database = new Database( $config );
-
-		// 两套缓存共用同一条 Redis 连接，启动时注入同一份配置。
-		RedisConnection::configure( $config );
-
-		$this->router = new Router( $this->database );
+		$this->config = $config;
 	}
 
 	/**
-	 * 启动期工厂：检查并读取 config.php，构造不可变配置与应用实例。
+	 * 启动期工厂：检查并读取 config.php，构造应用实例。
 	 *
 	 * @throws RuntimeException 配置文件缺失时中断启动。
 	 */
@@ -43,21 +45,28 @@ final class Application {
 	}
 
 	/**
-	 * 单个请求入口：构造请求、分发路由、统一兜底异常并输出响应。
+	 * 单个请求入口：重读配置、分发路由、统一兜底异常并输出响应。
 	 */
 	public function handle(): void {
 		$startedAt = hrtime( true );
-		$this->database->resetLog();
+
+		// 每请求重读 config.php：域名 -> 数据库/Redis 的映射由配置文件按
+		// HTTP_HOST 自行决定。Redis 连接按连接标识各持一条，域名间切换零重建。
+		$this->config = Config::fromFile();
+		RedisConnection::configure( $this->config );
+
+		$database = $this->databaseFor( $this->config );
+		$database->resetLog();
 		QueryCache::resetStats();
 		ObjectCache::resetRuntime();
-
-		// 旧代码习惯直接引用全局 $wpdb；实例在 worker 内复用，状态已按请求重置。
-		$GLOBALS['wpdb'] = $this->database->wpdb();
 
 		$request = Request::fromGlobals();
 
 		try {
-			$response = $this->router->dispatch( $request );
+			// 旧代码习惯直接引用全局 $wpdb；建连失败等异常统一走下面的兜底。
+			$GLOBALS['wpdb'] = $database->wpdb();
+
+			$response = ( new Router( $database ) )->dispatch( $request );
 		} catch ( Throwable $e ) {
 			// Router 已转换 HttpException；这里只兜底未预期异常，debug 模式才暴露具体消息。
 			$response = Response::error(
@@ -67,9 +76,19 @@ final class Application {
 			);
 		}
 
-		$response = $response->withMeta( $this->buildMeta( $startedAt ) );
+		$response = $response->withMeta( $this->buildMeta( $startedAt, $database ) );
 
 		$response->send();
+	}
+
+	/**
+	 * 取得当前配置对应的 Database：同一数据库配置（dbIdentity 相同）复用
+	 * 已建立的连接，不同域名绑定不同数据库时各自持有连接。
+	 */
+	private function databaseFor( Config $config ): Database {
+		$id = $config->dbIdentity();
+
+		return $this->databases[ $id ] ??= new Database( $config );
 	}
 
 	/**
@@ -77,7 +96,7 @@ final class Application {
 	 *
 	 * @return array<string, mixed>
 	 */
-	private function buildMeta( int $startedAt ): array {
+	private function buildMeta( int $startedAt, Database $database ): array {
 		$meta = array(
 			'duration' => round( ( hrtime( true ) - $startedAt ) / 1e6, 3 ),
 		);
@@ -85,8 +104,8 @@ final class Application {
 		$meta = array_merge( $meta, QueryCache::meta() );
 
 		if ( $this->config->debug ) {
-			$meta['queries'] = $this->database->queryCount();
-			$meta['sql']     = $this->database->loggedSql();
+			$meta['queries'] = $database->queryCount();
+			$meta['sql']     = $database->loggedSql();
 		}
 
 		return $meta;

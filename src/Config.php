@@ -62,8 +62,35 @@ final class Config {
 		$this->redisPort     = (int) static::stringValue( $redis, 'port', '6379' );
 		$this->redisPassword = static::stringValue( $redis, 'password', '' );
 		$this->redisDatabase = (int) static::stringValue( $redis, 'database', '0' );
-		$this->redisPrefix   = static::stringValue( $redis, 'prefix', 'wpapi:' );
+		// 缓存键前缀：配置的 namespace + 数据库标识派生的盐，多域名绑不同数据库时
+		// 缓存自动隔离，用户无需按域名手工设置 prefix（思路同 WP_CACHE_KEY_SALT）。
+		$this->redisPrefix   = rtrim( static::stringValue( $redis, 'prefix', 'wpapi:' ), ':' )
+			. ':' . substr( $this->dbIdentity(), 0, 12 ) . ':';
 		$this->cacheTtl      = (int) static::stringValue( $redis, 'ttl', '300' );
+	}
+
+	/**
+	 * 数据库连接标识：md5( 连接参数 + 表前缀 )。
+	 *
+	 * 多域名各自绑定不同数据库时（映射写在 config.php 里，见该文件注释），
+	 * Application 按此标识决定是否复用已建立的连接，思路同 WP_CACHE_KEY_SALT
+	 * = md5($db . $table_prefix)：标识相同即同一份数据，复用即可。
+	 */
+	public function dbIdentity(): string {
+		return md5( $this->dbType . $this->dbHost . $this->dbPort . $this->dbName . $this->tablePrefix );
+	}
+
+	/**
+	 * Redis 连接标识：只含连接本身参数，不含 prefix。
+	 *
+	 * 多域名共用同一 Redis 实例时标识相同，长连接跨域名复用；
+	 * 缓存键在每次调用时用当前请求的 redisPrefix 现拼，不同域名的键天然隔离。
+	 */
+	public function redisIdentity(): string {
+		return md5(
+			$this->redisHost . $this->redisPort . $this->redisDatabase . $this->redisPassword
+			. ( $this->redisEnabled ? '1' : '0' )
+		);
 	}
 
 	/**
