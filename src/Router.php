@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App;
 
 use App\Api\BaseApi;
+use App\DB\Database;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Http\Response;

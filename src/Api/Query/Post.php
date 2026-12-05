@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Api\Query;
 
 use App\Api\QueryApi;
+use App\WP\DB\Posts;
 use App\Http\HttpException;
 use App\Http\Request;
 
@@ -55,11 +56,8 @@ final class Post extends QueryApi {
 	 */
 	#[\Override]
 	protected function query( array $input ): array {
-		$post = $this->database->connection()->get(
-			'posts',
-			static::COLUMNS,
-			array( 'ID' => (int) $input['id'] )
-		);
+		$posts = new Posts();
+		$post  = $posts->find( array( 'ID' => (int) $input['id'] ), static::COLUMNS );
 
 		if ( ! is_array( $post ) || $post === array() ) {
 			throw HttpException::notFound( 'post_not_found', '指定的 post 不存在' );

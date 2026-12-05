@@ -7,6 +7,7 @@ use App\Auth\Token;
 use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
 use App\Cache\RedisConnection;
+use App\DB\Database;
 use App\Http\Cors;
 use App\Http\Request;
 use App\Http\Response;

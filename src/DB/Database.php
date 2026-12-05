@@ -1,8 +1,10 @@
 <?php
 declare( strict_types=1 );
 
-namespace App;
+namespace App\DB;
 
+use App\Config;
+use App\WP\DB\Wpdb;
 use PDO;
 
 /**

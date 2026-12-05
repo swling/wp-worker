@@ -5,7 +5,7 @@ namespace App\WP;
 
 use App\Auth\Token;
 use App\Config;
-use App\Database;
+use App\DB\Database;
 use App\Http\HttpException;
 use App\Http\Request;
 

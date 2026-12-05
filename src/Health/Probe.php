@@ -4,7 +4,7 @@ declare( strict_types=1 );
 namespace App\Health;
 
 use App\Cache\RedisConnection;
-use App\Database;
+use App\DB\Database;
 use RedisException;
 use Throwable;
 

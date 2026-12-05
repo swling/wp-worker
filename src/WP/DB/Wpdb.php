@@ -1,11 +1,11 @@
 <?php
 declare( strict_types=1 );
 
-namespace App;
+namespace App\WP\DB;
 
+use App\DB\LoggedMedoo;
 use Closure;
 use InvalidArgumentException;
-use Medoo\Medoo;
 use PDO;
 use PDOException;
 use PDOStatement;
@@ -66,7 +66,7 @@ final class Wpdb {
 	/** @var array<int, array{0: string, 1: string, 2: string, 3: int}> */
 	public array $queries = array();
 
-	private readonly Medoo $medoo;
+	private readonly LoggedMedoo $medoo;
 
 	private readonly string $charset;
 
@@ -76,15 +76,22 @@ final class Wpdb {
 	/**
 	 * 初始化兼容层。
 	 *
-	 * @param Medoo  $medoo   底层数据库连接，通常由 Database 提供。
-	 * @param string $prefix  站点表前缀。
-	 * @param string $charset 数据库字符集，用于生成建表排序规则。
+	 * @param LoggedMedoo $medoo   底层数据库连接，通常由 Database 提供。
+	 * @param string      $prefix  站点表前缀。
+	 * @param string      $charset 数据库字符集，用于生成建表排序规则。
 	 */
-	public function __construct( Medoo $medoo, string $prefix, string $charset ) {
+	public function __construct( LoggedMedoo $medoo, string $prefix, string $charset ) {
 		$this->medoo       = $medoo;
 		$this->prefix      = $prefix;
 		$this->base_prefix = $prefix;
 		$this->charset     = $charset;
+	}
+
+	/**
+	 * 暴露底层连接，供 DB 操作类复用同一条连接。
+	 */
+	public function medoo(): LoggedMedoo {
+		return $this->medoo;
 	}
 
 	/**

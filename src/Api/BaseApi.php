@@ -5,7 +5,7 @@ namespace App\Api;
 
 use App\Auth\Token;
 use App\Cache\RateLimiter;
-use App\Database;
+use App\DB\Database;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Http\Response;

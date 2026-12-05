@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Api\Query\User;
 
 use App\Api\QueryApi;
+use App\WP\DB\Users;
 use App\Http\HttpException;
 use App\Http\Request;
 
@@ -45,11 +46,8 @@ final class Profile extends QueryApi {
 	 */
 	#[\Override]
 	protected function query( array $input ): array {
-		$user = $this->database->connection()->get(
-			'users',
-			static::COLUMNS,
-			array( 'ID' => (int) $input['id'] )
-		);
+		$users = new Users();
+		$user  = $users->find( array( 'ID' => (int) $input['id'] ), static::COLUMNS );
 
 		if ( ! is_array( $user ) || $user === array() ) {
 			throw HttpException::notFound( 'user_not_found', '指定的用户不存在' );

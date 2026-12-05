@@ -50,13 +50,13 @@ FPM 下每个请求结束时 PHP 会销毁所有变量、释放内存、断开�
 
    worker 下的风险：每请求建连开销大；但连接上的请求级数据必须重置。
 
-   本项目处理：`src/Database.php`、`src/LoggedMedoo.php`。`connection()` 懒加载并复用同一个 Medoo 实例；`resetLog()` 在每请求开始时清空查询日志，`logging` 跟随 debug。
+   本项目处理：`src/DB/Database.php`、`src/DB/LoggedMedoo.php`。`connection()` 懒加载并复用同一个 Medoo 实例；`resetLog()` 在每请求开始时清空查询日志，`logging` 跟随 debug。
 
 5. 请求级统计 / 计数器必须重置
 
    worker 下的风险：耗时、查询条数会跨请求累加。
 
-   本项目处理：`src/Application.php`、`src/Database.php`。`Application::handle()` 入口 `hrtime()` 重新计时并调用 `resetLog()`；`buildMeta()` 每请求重新生成 `meta`。
+   本项目处理：`src/Application.php`、`src/DB/Database.php`。`Application::handle()` 入口 `hrtime()` 重新计时并调用 `resetLog()`；`buildMeta()` 每请求重新生成 `meta`。
 
 6. 异常必须兜底
 

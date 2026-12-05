@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-namespace App;
+namespace App\DB;
 
 use App\Logging\Logger;
 use Medoo\Medoo;
