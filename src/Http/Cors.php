@@ -52,7 +52,7 @@ final class Cors {
 		$response = Response::raw( '', 'text/plain; charset=utf-8', 204 );
 		$response = static::apply( $request, $response );
 
-		// 浏览器在预检里声明实际要带的头与方法，原样回显即可，不写死列表限制扩展。
+		// 浏览器在预检里声明实际要带的头与方法，原样回显即可，避免用固定列表限制扩展。
 		$headers = $request->header( 'Access-Control-Request-Headers' );
 		if ( $headers !== null ) {
 			$response = $response->withHeader( 'Access-Control-Allow-Headers', $headers );

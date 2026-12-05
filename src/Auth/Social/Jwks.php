@@ -11,7 +11,7 @@ use function wp_cache_set;
 /**
  * JWKS 端点的抓取与缓存。
  *
- * 地址由代码写死，不接受请求参数；公钥按地址缓存，TTL 取响应的
+ * JWKS 端点地址固定，不接受请求参数；公钥按地址缓存，TTL 取响应的
  * Cache-Control:max-age，缺省 1 小时。不加载 WP 核心，只借用 wp_cache_* 函数层。
  */
 final class Jwks {
