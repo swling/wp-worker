@@ -16,13 +16,18 @@ final class AuthUser {
 	public readonly array $roles;
 
 	/**
-	 * @param array<int, string> $roles 角色名列表，如 administrator / author。
+	 * @param int $id 用户 ID
+	 * @param array<int, string> $roles 角色名列表，如 administrator / author
 	 */
 	public function __construct( int $id, array $roles ) {
 		$this->id    = $id;
 		$this->roles = $roles;
 	}
 
+	/**
+	 * @param string $role 角色标识
+	 * @return bool 是否具备指定角色
+	 */
 	public function hasRole( string $role ): bool {
 		return in_array( $role, $this->roles, true );
 	}

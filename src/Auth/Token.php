@@ -21,7 +21,11 @@ final class Token {
 	// 请求级状态：configure() 每请求重置，不跨请求残留。
 	private static ?string $renewedToken = null;
 
-	// 每请求注入配置：签名密钥与令牌有效期；重置请求级续签状态。
+	/**
+	 * 每请求注入配置：签名密钥与令牌有效期；重置请求级续签状态。
+	 * @param Config $config 应用配置
+	 * @return void 无返回值，同时重置本请求的续签状态
+	 */
 	public static function configure( Config $config ): void {
 		static::$secret           = hash_hmac( 'sha256', $config->dbIdentity(), $config->dbPassword );
 		static::$tokenTtl         = $config->tokenTtl;
@@ -30,18 +34,29 @@ final class Token {
 		static::$renewedToken = null;
 	}
 
+	/**
+	 * @return ?string 本次请求续签出的新令牌，未续签返回 null
+	 */
 	public static function renewedToken(): ?string {
 		return static::$renewedToken;
 	}
 
-	// 签发令牌：用户 ID + 过期时间戳 + HMAC 签名。
+	/**
+	 * 签发令牌：用户 ID + 过期时间戳 + HMAC 签名。
+	 * @param int $userId 用户 ID
+	 * @return string 签发的令牌字符串
+	 */
 	public static function sign( int $userId ): string {
 		$payload = $userId . '|' . ( time() + static::$tokenTtl );
 
 		return $payload . '|' . hash_hmac( 'sha256', $payload, static::$secret );
 	}
 
-	// 每请求轻量校验令牌：有效且临近过期时签发新令牌，不读库、不要求登录。
+	/**
+	 * 每请求轻量校验令牌：有效且临近过期时签发新令牌，不读库、不要求登录。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，临近过期时生成续签令牌
+	 */
 	public static function refreshFromRequest( Request $request ): void {
 		$claims = static::claimsFromRequest( $request );
 		if ( $claims === null ) {
@@ -56,6 +71,7 @@ final class Token {
 	/**
 	 * 取请求令牌并校验，返回用户 ID 与过期时间；缺失或无效返回 null。
 	 *
+	 * @param Request $request 当前请求
 	 * @return array{id: int, expiry: int}|null
 	 */
 	public static function claimsFromRequest( Request $request ): ?array {
@@ -67,7 +83,11 @@ final class Token {
 		return static::validatedToken( $token );
 	}
 
-	// 从 Authorization: Bearer <token> 取出令牌。
+	/**
+	 * 从 Authorization: Bearer <token> 取出令牌。
+	 * @param Request $request 当前请求
+	 * @return ?string 请求携带的令牌字符串，缺失返回 null
+	 */
 	private static function tokenFromRequest( Request $request ): ?string {
 		$header = $request->header( 'Authorization' );
 		if ( $header === null ) {
@@ -85,6 +105,7 @@ final class Token {
 	/**
 	 * 校验令牌格式、过期时间与签名，返回用户 ID 与过期时间。
 	 *
+	 * @param string $token 待校验令牌
 	 * @return array{id: int, expiry: int}|null
 	 */
 	private static function validatedToken( string $token ): ?array {

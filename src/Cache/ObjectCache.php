@@ -34,6 +34,7 @@ final class ObjectCache {
 
 	/**
 	 * 每请求开头清空请求内缓存；Redis 连接由 RedisConnection 持有，不受影响。
+	 * @return void 无返回值，清空请求级失败标记
 	 */
 	public static function resetRuntime(): void {
 		static::$runtime = array();
@@ -421,6 +422,7 @@ final class ObjectCache {
 	 * 读写失败：丢弃连接并记录日志，不向调用方抛异常。
 	 *
 	 * @param RedisException $e
+	 * @return void 无返回值，记录日志并标记 Redis 不可用
 	 */
 	private static function fail( RedisException $e ): void {
 		RedisConnection::drop();

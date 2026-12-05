@@ -20,12 +20,16 @@ final class Database {
 
 	private readonly Config $config;
 
+	/**
+	 * @param Config $config 数据库与连接参数配置
+	 */
 	public function __construct( Config $config ) {
 		$this->config = $config;
 	}
 
 	/**
 	 * Worker 启动后只建立一次连接，后续请求复用同一个 Medoo 实例。
+	 * @return LoggedMedoo 当前配置对应的 Medoo 连接，懒加载并复用
 	 */
 	public function connection(): LoggedMedoo {
 		if ( $this->connection === null ) {
@@ -50,6 +54,7 @@ final class Database {
 
 	/**
 	 * 返回旧代码可复用的 $wpdb 兼容实例，底层仍共用同一个 LoggedMedoo 连接。
+	 * @return Wpdb 复用同一连接的 $wpdb 兼容实例
 	 */
 	public function wpdb(): Wpdb {
 		if ( $this->wpdb === null ) {
@@ -61,6 +66,7 @@ final class Database {
 
 	/**
 	 * 每个请求开始时清空查询日志与 wpdb 的查询状态；连接尚未建立时无需处理。
+	 * @return void 无返回值
 	 */
 	public function resetLog(): void {
 		$this->connection?->resetLog();
@@ -69,6 +75,7 @@ final class Database {
 
 	/**
 	 * 当前请求执行的查询条数。
+	 * @return int 当前请求已执行的查询条数
 	 */
 	public function queryCount(): int {
 		return $this->connection?->queryCount() ?? 0;

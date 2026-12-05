@@ -27,6 +27,9 @@ abstract class BaseApi {
 
 	protected readonly Database $database;
 
+	/**
+	 * @param Database $database 当前请求对应的数据库连接
+	 */
 	public function __construct( Database $database ) {
 		$this->database = $database;
 	}
@@ -58,6 +61,8 @@ abstract class BaseApi {
 	 *
 	 * 非 JSON 输出（纯文本、图片等）由子类覆盖本方法并调用 Response::raw()，
 	 * 输出类型因此由子类决定，而 handle() 的流程编排保持不变。
+	 * @param mixed $data 接口返回数据
+	 * @return Response 统一 JSON 响应
 	 */
 	protected function respond( mixed $data ): Response {
 		return Response::json( $data );
@@ -65,6 +70,8 @@ abstract class BaseApi {
 
 	/**
 	 * 请求方法检测。由类属性 $methods 声明允许的方法，不允许时抛 405 异常。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，方法不符抛 405
 	 */
 	protected function checkMethod( Request $request ): void {
 		if ( in_array( $request->method(), $this->methods, true ) ) {
@@ -76,6 +83,8 @@ abstract class BaseApi {
 
 	/**
 	 * 权限检测钩子。默认放行，需要鉴权的类型或角色基类覆盖。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，鉴权失败抛 401 / 403
 	 */
 	protected function checkAccess( Request $request ): void {
 	}

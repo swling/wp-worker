@@ -89,6 +89,7 @@ final class Wpdb {
 
 	/**
 	 * 暴露底层连接，供 DB 操作类复用同一条连接。
+	 * @return LoggedMedoo 底层 LoggedMedoo 连接
 	 */
 	public function medoo(): LoggedMedoo {
 		return $this->medoo;

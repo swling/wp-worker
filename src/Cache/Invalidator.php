@@ -24,6 +24,7 @@ final class Invalidator {
 	 * 写入失败只记日志，不抛给调用方。
 	 *
 	 * @param string $table 表名，不带 wp_ 前缀；只做 trim，不校验格式、不设白名单。
+	 * @return void 无返回值，递增该表的代际
 	 * @throws InvalidArgumentException 表名为空时中断。
 	 */
 	public static function invalidate( string $table ): void {

@@ -23,6 +23,8 @@ abstract class AdminActionApi extends ActionApi {
 
 	/**
 	 * 管理员权限校验：默认要求 administrator 角色，子类可覆盖。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，非管理员抛 403
 	 */
 	protected function checkAdminAccess( Request $request ): void {
 		Auth::requireAdministrator( $request, $this->database );

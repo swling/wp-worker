@@ -22,6 +22,8 @@ abstract class UserActionApi extends ActionApi {
 
 	/**
 	 * 用户权限校验：默认要求已登录，子类可覆盖以追加更细的限制。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，未登录抛 401
 	 */
 	protected function checkUserAccess( Request $request ): void {
 		Auth::requireUser( $request, $this->database );

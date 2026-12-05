@@ -22,6 +22,11 @@ final class RateLimiter {
 	 * 超限抛 429；max <= 0、Redis 不可用或计数失败时静默放行。
 	 *
 	 * $apiClass 是过滤器识别接口的依据；留空表示不做定制。
+	 * @param Request $request 当前请求
+	 * @param int $max 窗口内最大次数，小于等于 0 不限流
+	 * @param int $window 窗口秒数
+	 * @param string $apiClass 接口完整类名
+	 * @return void 无返回值，超限抛 429
 	 */
 	public static function check( Request $request, int $max, int $window, string $apiClass = '' ): void {
 		if ( $apiClass !== '' ) {
@@ -69,6 +74,10 @@ final class RateLimiter {
 
 	/**
 	 * 过滤器只认可整数，非法类型按接口声明的原值处理，避免定制代码破坏限流。
+	 * @param array $params 过滤器返回的数组
+	 * @param string $key 参数键名
+	 * @param int $default 缺省值
+	 * @return int 取到的整数参数，非法值回退 $default
 	 */
 	private static function intParam( array $params, string $key, int $default ): int {
 		$value = $params[ $key ] ?? null;
@@ -84,6 +93,8 @@ final class RateLimiter {
 	 * 计数键：域名前缀 + IP + 路径。
 	 *
 	 * 不含查询串：否则改一个参数就换一个计数桶，防刷会被轻易绕过。
+	 * @param Request $request 当前请求
+	 * @return string 域名前缀 + IP + 路径构成的限流计数键
 	 */
 	private static function key( Request $request ): string {
 		return RedisConnection::config()->redisPrefix . 'rate:' . md5( Request::clientIp() . '|' . $request->path() );

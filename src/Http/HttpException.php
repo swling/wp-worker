@@ -20,7 +20,11 @@ final class HttpException extends RuntimeException {
 	public readonly array $headers;
 
 	/**
-	 * @param array<string, string> $headers 需要随错误响应输出的响应头。
+	 * @param int $status HTTP 状态码
+	 * @param string $errorCode 对外错误码
+	 * @param string $message 错误描述
+	 * @param array<string, string> $headers 随错误响应输出的响应头
+	 * @param ?Throwable $previous 上游异常
 	 */
 	public function __construct(
 		int $status,
@@ -39,6 +43,9 @@ final class HttpException extends RuntimeException {
 
 	/**
 	 * 参数错误：400。
+	 * @param string $errorCode 对外错误码
+	 * @param string $message 错误描述
+	 * @return static 400 异常实例
 	 */
 	public static function badRequest( string $errorCode, string $message ): static {
 		return new static( 400, $errorCode, $message );
@@ -46,6 +53,9 @@ final class HttpException extends RuntimeException {
 
 	/**
 	 * 未认证：401。
+	 * @param string $errorCode 对外错误码
+	 * @param string $message 错误描述
+	 * @return static 401 异常实例
 	 */
 	public static function unauthorized( string $errorCode, string $message ): static {
 		return new static( 401, $errorCode, $message );
@@ -53,6 +63,9 @@ final class HttpException extends RuntimeException {
 
 	/**
 	 * 已认证但无权限：403。
+	 * @param string $errorCode 对外错误码
+	 * @param string $message 错误描述
+	 * @return static 403 异常实例
 	 */
 	public static function forbidden( string $errorCode, string $message ): static {
 		return new static( 403, $errorCode, $message );
@@ -60,6 +73,9 @@ final class HttpException extends RuntimeException {
 
 	/**
 	 * 资源不存在：404。
+	 * @param string $errorCode 对外错误码
+	 * @param string $message 错误描述
+	 * @return static 404 异常实例
 	 */
 	public static function notFound( string $errorCode, string $message ): static {
 		return new static( 404, $errorCode, $message );
@@ -67,6 +83,8 @@ final class HttpException extends RuntimeException {
 
 	/**
 	 * 请求过于频繁：429，携带 Retry-After 提示客户端重试间隔。
+	 * @param int $retryAfter 重试等待秒数
+	 * @return static 429 异常实例
 	 */
 	public static function tooManyRequests( int $retryAfter ): static {
 		return new static(
@@ -81,6 +99,7 @@ final class HttpException extends RuntimeException {
 	 * 请求方法不被允许：405，并自动带上 Allow 响应头。
 	 *
 	 * @param array<int, string> $methods
+	 * @return static 405 异常实例
 	 */
 	public static function methodNotAllowed( array $methods ): static {
 		return new static(

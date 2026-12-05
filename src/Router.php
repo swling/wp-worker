@@ -23,6 +23,9 @@ final class Router {
 
 	private readonly Database $database;
 
+	/**
+	 * @param Database $database 当前请求对应的数据库连接
+	 */
 	public function __construct( Database $database ) {
 		$this->database = $database;
 	}
@@ -33,6 +36,8 @@ final class Router {
 
 	/**
 	 * 路由入口：解析路径 -> 定位接口类 -> 交给 API 处理。
+	 * @param Request $request 当前请求
+	 * @return Response 路由匹配后得到的响应
 	 */
 	public function dispatch( Request $request ): Response {
 		$segments = $this->parseSegments( $request->path() );
@@ -55,7 +60,9 @@ final class Router {
 	 *
 	 * HttpException 是预期错误，在这里就地转换；其它异常留给 Application 兜底。
 	 *
+	 * @param Request $request 当前请求
 	 * @param class-string $class
+	 * @return Response 接口执行后的响应
 	 */
 	private function invokeApi( string $class, Request $request ): Response {
 		if ( ! $this->isValidApi( $class ) ) {
@@ -75,6 +82,7 @@ final class Router {
 	 * 接口类必须继承 BaseApi，且不能是抽象类。
 	 *
 	 * @param class-string $class
+	 * @return bool 类是否存在且为可实例化的 API 子类
 	 */
 	private function isValidApi( string $class ): bool {
 		return is_subclass_of( $class, BaseApi::class )
@@ -90,6 +98,7 @@ final class Router {
 	 *
 	 * 非 /api/ 开头的路径返回空数组，统一当作 404。
 	 *
+	 * @param string $path 请求路径
 	 * @return array<int, string>
 	 */
 	private function parseSegments( string $path ): array {
@@ -157,6 +166,8 @@ final class Router {
 	 * 单段路径转 PascalCase：user-profile => UserProfile。
 	 *
 	 * 只允许字母、数字、-、_；数字开头不是合法 PHP 类名，返回 null。
+	 * @param string $segment 单个路径段
+	 * @return ?string 规范化后的类名片段，非法返回 null
 	 */
 	private static function normalizeSegment( string $segment ): ?string {
 		if ( preg_match( '/^[A-Za-z0-9_-]+$/', $segment ) !== 1 ) {
@@ -176,6 +187,8 @@ final class Router {
 
 	/**
 	 * 把接口抛出的预期 HTTP 异常转成统一错误响应。
+	 * @param HttpException $e 已转换的 HTTP 异常
+	 * @return Response 由异常状态码与消息构造的响应
 	 */
 	private function httpError( HttpException $e ): Response {
 		$response = Response::error( $e->errorCode, $e->getMessage(), $e->status );
@@ -189,6 +202,7 @@ final class Router {
 
 	/**
 	 * 路径不是 /api/ 开头，或没有有效路径段。
+	 * @return Response 404 响应
 	 */
 	private function notFound(): Response {
 		return Response::error( 'not_found', '接口不存在', 404 );
@@ -200,6 +214,7 @@ final class Router {
 	 * 错误码 endpoint_not_found 属于对外契约，内部术语调整时保持不变。
 	 *
 	 * @param array<int, string> $segments
+	 * @return Response 404 接口不存在响应
 	 */
 	private function apiNotFound( array $segments ): Response {
 		return Response::error( 'endpoint_not_found', '接口不存在：' . implode( '/', $segments ), 404 );
@@ -207,6 +222,7 @@ final class Router {
 
 	/**
 	 * 类存在，但不满足 BaseApi 约束。
+	 * @return Response 404 非法接口响应
 	 */
 	private function invalidApi(): Response {
 		return Response::error( 'invalid_endpoint', '接口类必须继承 App\\Api\\BaseApi 且不能是抽象类', 500 );

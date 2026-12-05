@@ -22,17 +22,29 @@ final class Auth {
 	// 请求级状态：configure() 每请求重置，不跨请求残留。
 	private static ?AuthUser $current = null;
 
-	// 每请求注入 capabilities 的 meta_key 前缀；重置请求级登录用户。
+	/**
+	 * 每请求注入 capabilities 的 meta_key 前缀；重置请求级登录用户。
+	 * @param Config $config 应用配置
+	 * @return void 无返回值
+	 */
 	public static function configure( Config $config ): void {
 		static::$capabilitiesKey = $config->tablePrefix . 'capabilities';
 		static::$current         = null;
 	}
 
+	/**
+	 * @return ?AuthUser 请求级缓存的当前用户，未读取返回 null
+	 */
 	public static function currentUser(): ?AuthUser {
 		return static::$current;
 	}
 
-	// 校验明文密码与 WP 用户哈希（phpass / WP 6.8+ bcrypt / 普通 bcrypt）。
+	/**
+	 * 校验明文密码与 WP 用户哈希（phpass / WP 6.8+ bcrypt / 普通 bcrypt）。
+	 * @param string $password 明文密码
+	 * @param string $hash 存储的密码哈希
+	 * @return bool 密码与哈希是否匹配
+	 */
 	public static function verifyPassword( string $password, string $hash ): bool {
 		if ( strlen( $password ) > 4096 ) {
 			return false;
@@ -50,7 +62,13 @@ final class Auth {
 		return password_verify( $password, $hash );
 	}
 
-	// 登录：按用户名或邮箱查用户，校验密码后签发令牌；失败返回 null。
+	/**
+	 * 登录：按用户名或邮箱查用户，校验密码后签发令牌；失败返回 null。
+	 * @param Database $database 数据库连接
+	 * @param string $login 登录名或邮箱
+	 * @param string $password 明文密码
+	 * @return ?string 登录成功签发的令牌，凭据错误返回 null
+	 */
 	public static function login( Database $database, string $login, string $password ): ?string {
 		$user = $database->connection()->get(
 			'users',
@@ -73,7 +91,12 @@ final class Auth {
 		return Token::sign( (int) $user['ID'] );
 	}
 
-	// 解析请求令牌并读取身份；过期、伪造或用户不存在时返回 null。
+	/**
+	 * 解析请求令牌并读取身份；过期、伪造或用户不存在时返回 null。
+	 * @param Request $request 当前请求
+	 * @param Database $database 数据库连接
+	 * @return ?AuthUser 鉴权通过的用户，未登录或令牌无效返回 null
+	 */
 	public static function user( Request $request, Database $database ): ?AuthUser {
 		$claims = Token::claimsFromRequest( $request );
 		if ( $claims === null ) {
@@ -89,6 +112,11 @@ final class Auth {
 		return $user;
 	}
 
+	/**
+	 * @param Request $request 当前请求
+	 * @param Database $database 数据库连接
+	 * @return AuthUser 鉴权通过的用户，未登录抛 401
+	 */
 	public static function requireUser( Request $request, Database $database ): AuthUser {
 		$user = static::user( $request, $database );
 		if ( $user === null ) {
@@ -98,6 +126,11 @@ final class Auth {
 		return $user;
 	}
 
+	/**
+	 * @param Request $request 当前请求
+	 * @param Database $database 数据库连接
+	 * @return AuthUser 具备管理员角色的用户，否则抛 403
+	 */
 	public static function requireAdministrator( Request $request, Database $database ): AuthUser {
 		$user = static::requireUser( $request, $database );
 		if ( ! $user->hasRole( 'administrator' ) ) {
@@ -107,7 +140,12 @@ final class Auth {
 		return $user;
 	}
 
-	// 角色读取：wp_usermeta 中 prefix + capabilities 的序列化数组。
+	/**
+	 * 角色读取：wp_usermeta 中 prefix + capabilities 的序列化数组。
+	 * @param Database $database 数据库连接
+	 * @param int $userId 用户 ID
+	 * @return ?AuthUser 按 ID 查到的用户，不存在返回 null
+	 */
 	private static function loadUser( Database $database, int $userId ): ?AuthUser {
 		$meta = $database->connection()->get(
 			'usermeta',
@@ -136,7 +174,12 @@ final class Auth {
 		return new AuthUser( $userId, $roles );
 	}
 
-	// phpass 便携式哈希（WP 的 $P$ 格式），移植自 wp-includes/class-phpass.php。
+	/**
+	 * phpass 便携式哈希（WP 的 $P$ 格式），移植自 wp-includes/class-phpass.php。
+	 * @param string $password 明文密码
+	 * @param string $setting 哈希设置串
+	 * @return string 生成的 phpass 哈希字符串
+	 */
 	private static function phpassHash( string $password, string $setting ): string {
 		$itoa64 = './0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 		if ( strlen( $setting ) < 12 ) {
@@ -162,7 +205,12 @@ final class Auth {
 		return substr( $setting, 0, 12 ) . static::encode64( $hash, $itoa64 );
 	}
 
-	// phpass 的 6 位编码，固定处理 16 字节摘要。
+	/**
+	 * phpass 的 6 位编码，固定处理 16 字节摘要。
+	 * @param string $input 待编码字节
+	 * @param string $itoa64 编码字符集
+	 * @return string 编码后的字符串
+	 */
 	private static function encode64( string $input, string $itoa64 ): string {
 		$output = '';
 		$i      = 0;

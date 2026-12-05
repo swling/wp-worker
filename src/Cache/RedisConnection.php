@@ -37,6 +37,7 @@ final class RedisConnection {
 	 * 不同域名的键天然隔离。
 	 *
 	 * @param Config $config 当前请求的配置。
+	 * @return void 无返回值，切换配置时丢弃旧连接
 	 */
 	public static function configure( Config $config ): void {
 		static::$config   = $config;
@@ -80,6 +81,7 @@ final class RedisConnection {
 	/**
 	 * 丢弃当前标识的连接：读写失败时调用，下次 get() 会重建；
 	 * 其它 Redis 标识的连接不受影响。
+	 * @return void 无返回值，丢弃当前连接
 	 */
 	public static function drop(): void {
 		unset( static::$connections[ static::$identity ] );

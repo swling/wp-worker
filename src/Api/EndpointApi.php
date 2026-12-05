@@ -21,6 +21,10 @@ abstract class EndpointApi extends BaseApi {
 	 */
 	protected string $contentType = 'text/plain; charset=utf-8';
 
+	/**
+	 * @param mixed $data 响应数据
+	 * @return Response 由子类声明内容类型的原始响应
+	 */
 	#[\Override]
 	protected function respond( mixed $data ): Response {
 		if ( ! is_string( $data ) ) {

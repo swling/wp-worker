@@ -20,8 +20,10 @@ final class Request {
 	private readonly array $body;
 
 	/**
-	 * @param array<string, mixed> $query
-	 * @param array<string, mixed> $body
+	 * @param string $method 请求方法，大写
+	 * @param string $path 请求路径
+	 * @param array<string, mixed> $query 查询串参数
+	 * @param array<string, mixed> $body 请求体参数
 	 */
 	private function __construct( string $method, string $path, array $query, array $body ) {
 		$this->method = $method;
@@ -33,6 +35,7 @@ final class Request {
 	/**
 	 * 从 superglobal 构造请求：parse_url 只取路径，查询串由 $_GET 提供，
 	 * 请求体在构造时解析一次并缓存（php://input 只能读一次）。
+	 * @return static 由 superglobal 构造的请求快照
 	 */
 	public static function fromGlobals(): static {
 		$path = parse_url( $_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH );
@@ -45,10 +48,16 @@ final class Request {
 		);
 	}
 
+	/**
+	 * @return string 请求方法，大写
+	 */
 	public function method(): string {
 		return $this->method;
 	}
 
+	/**
+	 * @return string 请求路径
+	 */
 	public function path(): string {
 		return $this->path;
 	}
@@ -60,6 +69,8 @@ final class Request {
 
 	/**
 	 * 读取单个请求头：名称标准化为 HTTP_ 大写下划线形式，如 Authorization。
+	 * @param string $name 请求头名称，如 Authorization
+	 * @return ?string 请求头值，缺失或非标量返回 null
 	 */
 	public function header( string $name ): ?string {
 		$key = 'HTTP_' . strtoupper( str_replace( '-', '_', $name ) );
@@ -73,6 +84,7 @@ final class Request {
 	 *
 	 * 只有同时带 CF-RAY 才信任该头：未走 Cloudflare 时可伪造它绕过按 IP 计数。
 	 * 多 IP 取第一个，非法值回退 REMOTE_ADDR，都没有用 'cli' 保证键稳定。
+	 * @return string 客户端 IP，兼容 Cloudflare 反代
 	 */
 	public static function clientIp(): string {
 		$cfIp  = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['CF-Connecting-IP'] ?? null;
@@ -93,6 +105,9 @@ final class Request {
 
 	/**
 	 * 读取单个查询串参数：非标量值（如 ?id[]=1）回退默认值，避免数组进入业务层。
+	 * @param string $key 查询串键名
+	 * @param ?string $default 缺省值
+	 * @return ?string 标量查询参数，非标量返回 $default
 	 */
 	public function queryString( string $key, ?string $default = null ): ?string {
 		$value = $this->query[ $key ] ?? $default;
@@ -102,6 +117,9 @@ final class Request {
 
 	/**
 	 * 读取单个请求体字段：非标量值（嵌套数组等）回退默认值，避免数组进入业务层。
+	 * @param string $key 请求体字段名
+	 * @param ?string $default 缺省值
+	 * @return ?string 标量请求体字段，非标量返回 $default
 	 */
 	public function body( string $key, ?string $default = null ): ?string {
 		$value = $this->body[ $key ] ?? $default;
@@ -116,6 +134,7 @@ final class Request {
 	 * 缺失字段由各接口的 validate() 兜底）；表单格式 POST 由 PHP 解析进
 	 * $_POST，其它方法（PUT/DELETE）的表单体 PHP 不解析，手动 parse_str。
 	 *
+	 * @param string $method 请求方法
 	 * @return array<string, mixed>
 	 */
 	private static function parseBody( string $method ): array {

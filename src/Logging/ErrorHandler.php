@@ -25,6 +25,8 @@ final class ErrorHandler {
 
 	/**
 	 * 启动时安装：debug 决定 PHP 是否显示错误，非 debug 下一律关闭。
+	 * @param Config $config 应用配置
+	 * @return void 无返回值，仅在启动时安装一次
 	 */
 	public static function install( Config $config ): void {
 		ini_set( 'display_errors', $config->debug ? '1' : '0' );
@@ -36,7 +38,12 @@ final class ErrorHandler {
 	}
 
 	/**
+	 * @param int $severity 错误级别
+	 * @param string $message 错误描述
+	 * @param string $file 文件
+	 * @param int $line 行号
 	 * PHP warning / notice 等：被 @ 抑制的错误不记录，其余返回 true 交给 Logger 处理。
+	 * @return bool 是否交给 PHP 内置错误处理器继续处理
 	 */
 	public static function logPhpError( int $severity, string $message, string $file, int $line ): bool {
 		if ( ( error_reporting() & $severity ) === 0 ) {
@@ -50,6 +57,8 @@ final class ErrorHandler {
 
 	/**
 	 * 漏网的未捕获异常：已由 Application 捕获的异常不走这里，但仍需兜底。
+	 * @param Throwable $e 异常对象
+	 * @return void 无返回值
 	 */
 	public static function logException( Throwable $e ): void {
 		Logger::exception( $e );
@@ -57,6 +66,7 @@ final class ErrorHandler {
 
 	/**
 	 * 致命错误无法被 set_error_handler 捕获，只能在 shutdown 阶段补记。
+	 * @return void 无返回值，检测到致命错误时补记日志
 	 */
 	public static function checkForFatal(): void {
 		$error = error_get_last();

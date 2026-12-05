@@ -16,6 +16,8 @@ final class Cors {
 
 	/**
 	 * 请求入口的唯一决策点：预检返回 204 响应供调用方直接发送，其余返回 null 继续正常流程。
+	 * @param Request $request 当前请求
+	 * @return ?Response 预检响应，非预检请求返回 null
 	 */
 	public static function handle( Request $request ): ?Response {
 		if ( ! static::isPreflight( $request ) ) {
@@ -27,6 +29,8 @@ final class Cors {
 
 	/**
 	 * 是否是需要短路的预检请求：OPTIONS 且带 Origin 与预检方法头。
+	 * @param Request $request 当前请求
+	 * @return bool 是否为 CORS 预检请求
 	 */
 	private static function isPreflight( Request $request ): bool {
 		if ( $request->method() !== 'OPTIONS' ) {
@@ -41,6 +45,8 @@ final class Cors {
 
 	/**
 	 * 预检响应：204 空正文，回显浏览器要带的头和方法，不进入业务接口。
+	 * @param Request $request 当前请求
+	 * @return Response 204 预检响应
 	 */
 	private static function preflightResponse( Request $request ): Response {
 		$response = Response::raw( '', 'text/plain; charset=utf-8', 204 );
@@ -62,6 +68,9 @@ final class Cors {
 
 	/**
 	 * 给响应补跨域头；只有带 Origin 的请求才需要。
+	 * @param Request $request 当前请求
+	 * @param Response $response 待发送响应
+	 * @return Response 补上 CORS 响应头后的响应
 	 */
 	public static function apply( Request $request, Response $response ): Response {
 		if ( $request->header( 'Origin' ) === null ) {

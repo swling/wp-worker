@@ -82,6 +82,7 @@ final class Config {
 	 * 多域名各自绑定不同数据库时（映射写在 config.php 里，见该文件注释），
 	 * Application 按此标识决定是否复用已建立的连接，思路同 WP_CACHE_KEY_SALT
 	 * = md5($db . $table_prefix)：标识相同即同一份数据，复用即可。
+	 * @return string 数据库连接参数与表前缀的 md5 标识
 	 */
 	public function dbIdentity(): string {
 		return md5( $this->dbType . $this->dbHost . $this->dbPort . $this->dbName . $this->tablePrefix );
@@ -92,6 +93,7 @@ final class Config {
 	 *
 	 * 多域名共用同一 Redis 实例时标识相同，长连接跨域名复用；
 	 * 缓存键在每次调用时用当前请求的 redisPrefix 现拼，不同域名的键天然隔离。
+	 * @return string Redis 连接参数的 md5 标识，不含前缀
 	 */
 	public function redisIdentity(): string {
 		return md5(
@@ -104,6 +106,7 @@ final class Config {
 	 * 从配置数组构造配置对象。
 	 *
 	 * @param array<string, mixed> $config
+	 * @return static 由数组构造的配置实例
 	 * @throws InvalidArgumentException 必填项为空时中断启动。
 	 */
 	public static function fromArray( array $config ): static {
@@ -117,6 +120,7 @@ final class Config {
 	/**
 	 * 从项目根目录的 config.php 构造配置。
 	 *
+	 * @return static 由 config.php 构造的配置实例
 	 * @throws RuntimeException 配置文件缺失时中断启动。
 	 */
 	public static function fromFile(): static {
@@ -137,7 +141,10 @@ final class Config {
 	 * 读取字符串配置项：只接受标量，避免数组/对象破坏构造函数类型约束。
 	 * 默认值允许直接写 int（如 3600 * 24 * 30），调用处可读性更好。
 	 *
+	 * @param string $key 键名
+	 * @param string|int $default 缺省值
 	 * @param array<string, mixed> $values
+	 * @return string 取到的字符串值，缺省为 $default
 	 */
 	private static function stringValue( array $values, string $key, string|int $default ): string {
 		$value = $values[ $key ] ?? $default;

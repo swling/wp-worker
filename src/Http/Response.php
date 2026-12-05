@@ -27,8 +27,10 @@ final class Response {
 	private readonly ?string $body;
 
 	/**
-	 * @param array<string, mixed> $payload
-	 * @param array<string, string> $headers
+	 * @param int $status HTTP 状态码
+	 * @param array<string, mixed> $payload 响应信封字段
+	 * @param array<string, string> $headers 响应头
+	 * @param ?string $body 原始正文，仅 raw() 使用
 	 */
 	private function __construct( int $status, array $payload, array $headers, ?string $body = null ) {
 		$this->status  = $status;
@@ -39,6 +41,9 @@ final class Response {
 
 	/**
 	 * 构造成功响应：msg 固定为 success，业务数据放在 data。
+	 * @param mixed $data 响应数据
+	 * @param int $status HTTP 状态码
+	 * @return static 当前响应实例
 	 */
 	public static function json( mixed $data, int $status = 200 ): static {
 		return static::envelope( $status, $data, static::SUCCESS_MSG );
@@ -46,6 +51,10 @@ final class Response {
 
 	/**
 	 * 构造错误响应：data 为 null，msg 为错误提示，error 保留错误码与提示。
+	 * @param string $code 对外错误码
+	 * @param string $message 错误描述
+	 * @param int $status HTTP 状态码
+	 * @return static 当前响应实例
 	 */
 	public static function error( string $code, string $message, int $status ): static {
 		return static::envelope(
@@ -63,6 +72,10 @@ final class Response {
 	 * 构造原始正文响应：由调用方决定 Content-Type，适用于纯文本、XML、图片二进制等。
 	 *
 	 * 正文可以是字符串或二进制数据，不经过 JSON 编码，也不套 status/data/msg 信封。
+	 * @param string $body 响应正文
+	 * @param string $contentType 响应内容类型
+	 * @param int $status HTTP 状态码
+	 * @return static 当前响应实例
 	 */
 	public static function raw( string $body, string $contentType = 'text/plain; charset=utf-8', int $status = 200 ): static {
 		return new static( $status, array(), array( 'Content-Type' => $contentType ), $body );
@@ -71,7 +84,11 @@ final class Response {
 	/**
 	 * 组装统一 JSON 信封；JSON_THROW_ON_ERROR 让编码失败直接抛异常，由上层统一转 500。
 	 *
+	 * @param int $status
+	 * @param mixed $data
+	 * @param string $msg
 	 * @param array<string, string>|null $error
+	 * @return static 当前响应实例
 	 */
 	private static function envelope( int $status, mixed $data, string $msg, ?array $error = null ): static {
 		$payload = array(
@@ -93,6 +110,7 @@ final class Response {
 	 * 原始正文不能塞进 meta 字段，改以响应头输出，保证正文格式不被破坏。
 	 *
 	 * @param array<string, mixed> $meta
+	 * @return static 当前响应实例
 	 */
 	public function withMeta( array $meta ): static {
 		if ( $this->body !== null ) {
@@ -116,6 +134,9 @@ final class Response {
 
 	/**
 	 * 以不可变方式返回带新响应头的对象，避免修改已构造好的响应。
+	 * @param string $name 头名称
+	 * @param string $value 头值
+	 * @return static 当前响应实例
 	 */
 	public function withHeader( string $name, string $value ): static {
 		$headers          = $this->headers;
@@ -126,6 +147,7 @@ final class Response {
 
 	/**
 	 * 输出状态码、响应头与正文；worker 模式下每轮请求都会调用一次。
+	 * @return void 无返回值，直接输出正文并终止
 	 */
 	public function send(): void {
 		http_response_code( $this->status );

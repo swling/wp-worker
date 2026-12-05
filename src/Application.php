@@ -40,6 +40,9 @@ final class Application {
 	 */
 	private array $databases = array();
 
+	/**
+	 * @param Config $config 应用配置
+	 */
 	private function __construct( Config $config ) {
 		$this->config = $config;
 	}
@@ -47,6 +50,7 @@ final class Application {
 	/**
 	 * 启动期工厂：检查并读取 config.php，构造应用实例。
 	 *
+	 * @return static 应用实例，配置缺失时抛异常中断启动
 	 * @throws RuntimeException 配置文件缺失时中断启动。
 	 */
 	public static function create(): static {
@@ -59,6 +63,7 @@ final class Application {
 
 	/**
 	 * 当前 worker 进程累计处理的请求数；health 接口与 MAX_REQUESTS 判断共用。
+	 * @return int worker 启动以来累计处理的请求数
 	 */
 	public static function requestCount(): int {
 		return static::$requestCount;
@@ -66,6 +71,7 @@ final class Application {
 
 	/**
 	 * 单个请求入口：重读配置、分发路由、统一兜底异常并输出响应。
+	 * @return void 无返回值，直接输出响应
 	 */
 	public function handle(): void {
 		++static::$requestCount;
@@ -122,6 +128,8 @@ final class Application {
 	/**
 	 * 取得当前配置对应的 Database：同一数据库配置（dbIdentity 相同）复用
 	 * 已建立的连接，不同域名绑定不同数据库时各自持有连接。
+	 * @param Config $config 当前请求的配置
+	 * @return Database 当前配置对应的 Database，同 dbIdentity 复用连接
 	 */
 	private function databaseFor( Config $config ): Database {
 		$id = $config->dbIdentity();
@@ -132,6 +140,8 @@ final class Application {
 	/**
 	 * 汇总本次请求的耗时（毫秒）；debug 模式额外带上查询条数与具体 SQL。
 	 *
+	 * @param int $startedAt 请求开始时的 hrtime 纳秒
+	 * @param Database $database 当前请求的数据库连接
 	 * @return array<string, mixed>
 	 */
 	private function buildMeta( int $startedAt, Database $database ): array {

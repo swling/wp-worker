@@ -34,6 +34,11 @@ final class LoggedMedoo extends Medoo {
 	 *
 	 * 2013 Lost connection 可能发生在服务端已经执行之后，写操作重试存在重复执行风险，
 	 * 因此写操作的断连错误也原样抛出，由调用方按幂等策略处理。
+	 *
+	 * @param string $statement SQL 语句
+	 * @param array $map PDO 绑定参数
+	 * @param ?callable $callback 可选执行回调
+	 * @return ?PDOStatement 执行后的 PDOStatement，失败返回 null
 	 */
 	#[\Override]
 	public function exec( string $statement, array $map = array(), ?callable $callback = null ): ?PDOStatement {
@@ -62,6 +67,8 @@ final class LoggedMedoo extends Medoo {
 	 *
 	 * Medoo 读取一律生成 SELECT；INSERT / UPDATE / DELETE / DDL 等都不在这里放行，
 	 * 即使 UPDATE 看起来幂等，重试也可能重复触发触发器或时间戳更新。
+	 * @param string $statement SQL 语句
+	 * @return bool 是否为只读 SELECT
 	 */
 	private static function isReadOnly( string $statement ): bool {
 		return preg_match( '/\A\s*SELECT\b/i', $statement ) === 1;
@@ -69,6 +76,8 @@ final class LoggedMedoo extends Medoo {
 
 	/**
 	 * 判断是否为 MySQL 连接断开：驱动错误码 2006 / 2013，或典型错误消息。
+	 * @param PDOException $e 捕获到的 PDO 异常
+	 * @return bool 是否为断连错误 2006 / 2013
 	 */
 	private static function isConnectionLost( PDOException $e ): bool {
 		$info = $e->errorInfo;
@@ -89,6 +98,7 @@ final class LoggedMedoo extends Medoo {
 
 	/**
 	 * 清空已记录的查询，避免 worker 模式下累积上一轮请求的数据。
+	 * @return void 无返回值
 	 */
 	public function resetLog(): void {
 		$this->logs = array();
@@ -99,6 +109,7 @@ final class LoggedMedoo extends Medoo {
 	 *
 	 * 仅 debug 模式（logging 开启）下为完整条数；非 debug 模式 Medoo 只保留最后一条，
 	 * 此时该值不作为统计依据，buildMeta() 也不会读取它。
+	 * @return int 当前请求已执行的查询条数
 	 */
 	public function queryCount(): int {
 		return count( $this->logs );

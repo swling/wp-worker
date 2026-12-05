@@ -16,6 +16,7 @@ use Throwable;
  */
 final class Probe {
 	/**
+	 * @param Database $database 数据库连接
 	 * @return array{status: string, db: string, redis: string}
 	 */
 	public static function check( Database $database ): array {
@@ -31,6 +32,8 @@ final class Probe {
 
 	/**
 	 * 用最轻量的 SELECT 1 验证连接可用。
+	 * @param Database $database 数据库连接
+	 * @return string 数据库状态：ok 或 fail
 	 */
 	private static function database( Database $database ): string {
 		try {
@@ -43,6 +46,7 @@ final class Probe {
 
 	/**
 	 * Redis 未启用时按 disabled 处理；连接失败时丢弃连接以便下次重建。
+	 * @return string Redis 状态：ok / disabled / fail
 	 */
 	private static function redis(): string {
 		if ( ! RedisConnection::config()->redisEnabled ) {

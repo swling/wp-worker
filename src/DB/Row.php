@@ -48,6 +48,7 @@ abstract class Row {
 	/**
 	 * 按主键查单行。
 	 *
+	 * @param int $id 主键值
 	 * @return ?array<string, mixed> 命中为关联数组；未命中为 null。
 	 */
 	public function get( int $id ): ?array {
@@ -57,6 +58,8 @@ abstract class Row {
 	/**
 	 * 按单条件查单行。
 	 *
+	 * @param string $column 列名
+	 * @param mixed $value 列值
 	 * @return ?array<string, mixed> 命中为关联数组；未命中为 null。
 	 */
 	public function getBy( string $column, mixed $value ): ?array {
@@ -206,6 +209,7 @@ abstract class Row {
 
 	/**
 	 * @param array<string, mixed> $data
+	 * @return void 无返回值，缺少必填列时抛 InvalidArgumentException
 	 */
 	protected function assertRequired( array $data ): void {
 		foreach ( $this->required as $column ) {

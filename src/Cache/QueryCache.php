@@ -47,6 +47,7 @@ final class QueryCache {
 
 	/**
 	 * 每请求开始时重置命中统计；Redis 连接由 RedisConnection 持有，不在此重建。
+	 * @return void 无返回值，清空请求级命中统计
 	 */
 	public static function resetStats(): void {
 		static::$meta = array( 'cache' => 'none' );
@@ -135,6 +136,7 @@ final class QueryCache {
 	 *
 	 * 代际键不存在时按 0 处理，保证首次查询也能算出稳定的缓存键。
 	 *
+	 * @param Redis $redis
 	 * @param array<int, string> $tables 依赖的表名。
 	 * @return array<string, int> 代际键名 => 当前代际值。
 	 */
