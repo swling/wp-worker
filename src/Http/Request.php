@@ -6,7 +6,8 @@ namespace App\Http;
 /**
  * 当前 HTTP 请求的只读快照。
  *
- * 每个请求从 superglobal 重新构造，不跨请求复用；路径用于路由，业务参数统一从查询串读取。
+ * 每个请求从 superglobal 重新构造，不跨请求复用；路径用于路由，
+ * 业务参数从查询串或请求体读取。
  */
 final class Request {
 	private readonly string $method;
@@ -15,15 +16,23 @@ final class Request {
 	/** @var array<string, mixed> */
 	private readonly array $query;
 
-	/** @param array<string, mixed> $query */
-	private function __construct( string $method, string $path, array $query ) {
+	/** @var array<string, mixed> */
+	private readonly array $body;
+
+	/**
+	 * @param array<string, mixed> $query
+	 * @param array<string, mixed> $body
+	 */
+	private function __construct( string $method, string $path, array $query, array $body ) {
 		$this->method = $method;
 		$this->path   = $path;
 		$this->query  = $query;
+		$this->body   = $body;
 	}
 
 	/**
-	 * 从 superglobal 构造请求：parse_url 只取路径，查询串由 $_GET 提供。
+	 * 从 superglobal 构造请求：parse_url 只取路径，查询串由 $_GET 提供，
+	 * 请求体在构造时解析一次并缓存（php://input 只能读一次）。
 	 */
 	public static function fromGlobals(): static {
 		$path = parse_url( $_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH );
@@ -32,6 +41,7 @@ final class Request {
 			method: strtoupper( $_SERVER['REQUEST_METHOD'] ?? 'GET' ),
 			path:   is_string( $path ) && $path !== '' ? $path : '/',
 			query:  isset( $_GET ) && is_array( $_GET ) ? $_GET : array(),
+			body:   static::parseBody( strtoupper( $_SERVER['REQUEST_METHOD'] ?? 'GET' ) ),
 		);
 	}
 
@@ -55,5 +65,48 @@ final class Request {
 		$value = $this->query[ $key ] ?? $default;
 
 		return is_scalar( $value ) ? (string) $value : $default;
+	}
+
+	/**
+	 * 读取单个请求体字段：非标量值（嵌套数组等）回退默认值，避免数组进入业务层。
+	 */
+	public function body( string $key, ?string $default = null ): ?string {
+		$value = $this->body[ $key ] ?? $default;
+
+		return is_scalar( $value ) ? (string) $value : $default;
+	}
+
+	/**
+	 * 解析请求体，支持 JSON 与表单两种格式。
+	 *
+	 * Content-Type 含 json 时按 JSON 解码（解码失败或顶层非对象时按空处理，
+	 * 缺失字段由各接口的 validate() 兜底）；表单格式 POST 由 PHP 解析进
+	 * $_POST，其它方法（PUT/DELETE）的表单体 PHP 不解析，手动 parse_str。
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function parseBody( string $method ): array {
+		$contentType = strtolower( $_SERVER['CONTENT_TYPE'] ?? '' );
+
+		if ( str_contains( $contentType, 'json' ) ) {
+			$raw  = file_get_contents( 'php://input' );
+			$data = is_string( $raw ) && $raw !== '' ? json_decode( $raw, true ) : null;
+
+			return is_array( $data ) ? $data : array();
+		}
+
+		if ( $method === 'POST' ) {
+			return isset( $_POST ) && is_array( $_POST ) ? $_POST : array();
+		}
+
+		$raw = file_get_contents( 'php://input' );
+
+		if ( ! is_string( $raw ) || $raw === '' ) {
+			return array();
+		}
+
+		parse_str( $raw, $data );
+
+		return is_array( $data ) ? $data : array();
 	}
 }
