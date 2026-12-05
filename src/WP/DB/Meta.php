@@ -16,7 +16,8 @@ use function maybe_unserialize;
  * 行级 CRUD 沿用 Row 基类，本类只补 meta 的按对象读写入口。
  *
  * 子类只声明表名、主键、$object 与对象 ID 列名（usermeta 为 user_id，postmeta
- * 为 post_id）。
+ * 为 post_id）。wnd-frontend 在 user / post 两侧的 wnd_meta 都用关联数组存放
+ * 多组数据，写入子键的 setWndMeta() 也在这里统一实现。
  */
 abstract class Meta extends Row {
 	// 对象 ID 列名：usermeta 为 user_id，postmeta 为 post_id。
@@ -94,5 +95,76 @@ abstract class Meta extends Row {
 				'meta_key'      => $key,
 			)
 		);
+	}
+
+	/**
+	 * 读取 wnd_meta 数组中的一组数据（user / post 通用）。
+	 *
+	 * wnd_meta 行不存在或值不是数组时按空处理，子键不存在返回 null；需要 wnd
+	 * 插件的空串默认值语义时用 `?? ''`。要读整组数组仍用
+	 * getValue( $objectId, 'wnd_meta' )。
+	 *
+	 * @param int    $objectId 对象 ID（用户 ID / 文章 ID）。
+	 * @param string $key      wnd_meta 数组内的子键。
+	 * @return mixed 子键对应的值（已经序列化还原），不存在时为 null。
+	 */
+	public function getWndMeta( int $objectId, string $key ): mixed {
+		$wndMeta = $this->getValue( $objectId, 'wnd_meta' );
+
+		return is_array( $wndMeta ) ? ( $wndMeta[ $key ] ?? null ) : null;
+	}
+
+	/**
+	 * 删除 wnd_meta 数组中的一组数据（user / post 通用）。
+	 *
+	 * 子键不存在时不写库。删掉最后一个子键后数组为空，会删除整个 wnd_meta 行，
+	 * 与 wnd-frontend 的 delete_wnd_meta 行为一致，不留空数组行。
+	 *
+	 * @param int    $objectId 对象 ID（用户 ID / 文章 ID）。
+	 * @param string $key      wnd_meta 数组内的子键。
+	 * @return int 成功时为受影响行数；子键不存在、wnd_meta 值不是数组时为 0。
+	 */
+	public function deleteWndMeta( int $objectId, string $key ): int {
+		$wndMeta = $this->getValue( $objectId, 'wnd_meta' );
+		if ( ! is_array( $wndMeta ) ) {
+			return 0;
+		}
+		if ( ! array_key_exists( $key, $wndMeta ) ) {
+			return 0;
+		}
+
+		unset( $wndMeta[ $key ] );
+
+		if ( $wndMeta === array() ) {
+			return $this->deleteValue( $objectId, 'wnd_meta' );
+		}
+
+		return $this->setValue( $objectId, 'wnd_meta', $wndMeta );
+	}
+
+	/**
+	 * 写入 wnd_meta 数组中的一组数据（user / post 通用）。
+	 *
+	 * wnd_meta 是 wnd-frontend 的特殊 meta：单个 meta 行的值是一个关联数组，
+	 * 按子键存放多组数据（user 侧如 avatar_url / locale，post 侧如 file / sku）。
+	 * 本方法读取现有数组、合并指定子键后写回，保留同一数组里的其他数据；新值与
+	 * 旧值相同时不写库。
+	 *
+	 * @param int    $objectId 对象 ID（用户 ID / 文章 ID）。
+	 * @param string $key      wnd_meta 数组内的子键。
+	 * @param mixed  $value    值；数组与对象由 setValue() 负责序列化。
+	 * @return int 新写入时为 meta 主键；值未变时为 0。
+	 */
+	public function setWndMeta( int $objectId, string $key, mixed $value ): int {
+		$wndMeta = $this->getValue( $objectId, 'wnd_meta' );
+		$wndMeta = is_array( $wndMeta ) ? $wndMeta : array();
+
+		if ( ( $wndMeta[ $key ] ?? null ) === $value ) {
+			return 0;
+		}
+
+		$wndMeta[ $key ] = $value;
+
+		return $this->setValue( $objectId, 'wnd_meta', $wndMeta );
 	}
 }
