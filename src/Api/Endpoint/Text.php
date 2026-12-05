@@ -12,7 +12,7 @@ use App\Http\Request;
  * 响应类型为 text/plain，正文直接输出，不带 status / data / msg 信封。
  */
 final class Text extends EndpointApi {
-	protected string $contentType = 'text/plain; charset=utf-8';
+	protected string $contentType = 'text';
 
 	#[\Override]
 	protected function validate( Request $request ): array {

@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Http;
 
-use RuntimeException;
+use Exception;
 
 /**
  * 出站 HTTP 请求：统一 cURL 的选项设置与响应收集。
@@ -19,16 +19,16 @@ final class HttpClient {
 	 * @param string $url 请求地址
 	 * @param array{headers?: array<string, string>, body?: string, timeout?: int} $options 请求头、请求体与超时秒数（默认 5）
 	 * @return array{status: int, body: string, headers: array<int, string>} 状态码、正文与逐行响应头
-	 * @throws RuntimeException 无法初始化 cURL 或传输失败时抛出
+	 * @throws Exception 无法初始化 cURL 或传输失败时抛出
 	 */
-	public function request( string $method, string $url, array $options = array() ): array {
+	public static function request( string $method, string $url, array $options = array() ): array {
 		$headers         = $options['headers'] ?? array();
 		$body            = $options['body'] ?? '';
 		$timeout         = $options['timeout'] ?? 5;
 		$responseHeaders = array();
 		$ch              = curl_init( $url );
 		if ( $ch === false ) {
-			throw new RuntimeException( 'http_init_failed' );
+			throw new Exception( 'http_init_failed' );
 		}
 
 		$curlOptions = array(
@@ -59,7 +59,7 @@ final class HttpClient {
 		$status       = curl_getinfo( $ch, CURLINFO_HTTP_CODE );
 
 		if ( ! is_string( $responseBody ) ) {
-			throw new RuntimeException( 'http_request_failed' );
+			throw new Exception( 'http_request_failed' );
 		}
 
 		return array(
@@ -75,10 +75,10 @@ final class HttpClient {
 	 * @param string $url 请求地址
 	 * @param array{headers?: array<string, string>, timeout?: int} $options 请求头与超时秒数（默认 5）
 	 * @return array{status: int, body: string, headers: array<int, string>} 状态码、正文与逐行响应头
-	 * @throws RuntimeException 无法初始化 cURL 或传输失败时抛出
+	 * @throws Exception 无法初始化 cURL 或传输失败时抛出
 	 */
-	public function get( string $url, array $options = array() ): array {
-		return $this->request( 'GET', $url, $options );
+	public static function get( string $url, array $options = array() ): array {
+		return static::request( 'GET', $url, $options );
 	}
 
 	/**
@@ -87,9 +87,9 @@ final class HttpClient {
 	 * @param string $url 请求地址
 	 * @param array{headers?: array<string, string>, body?: string, timeout?: int} $options 请求头、请求体与超时秒数（默认 5）
 	 * @return array{status: int, body: string, headers: array<int, string>} 状态码、正文与逐行响应头
-	 * @throws RuntimeException 无法初始化 cURL 或传输失败时抛出
+	 * @throws Exception 无法初始化 cURL 或传输失败时抛出
 	 */
-	public function post( string $url, array $options = array() ): array {
-		return $this->request( 'POST', $url, $options );
+	public static function post( string $url, array $options = array() ): array {
+		return static::request( 'POST', $url, $options );
 	}
 }

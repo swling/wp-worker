@@ -12,7 +12,7 @@ use App\Http\Request;
  * 与 Text 的差别只有 $contentType 与正文内容，输出类型完全由子类决定。
  */
 final class Html extends EndpointApi {
-	protected string $contentType = 'text/html; charset=utf-8';
+	protected string $contentType = 'html';
 
 	#[\Override]
 	protected function validate( Request $request ): array {
