@@ -173,7 +173,7 @@ $where = ( new App\WP\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
 - 白名单键透传：`p`、`author`、`post__in`（逗号分隔转整数数组）、`orderby`、`order`、`offset`，以及三组查询参数。
 - `meta_query` / `tax_query` / `date_query` 可传 JSON 字符串，用于表达 relation、多条款、比较运算符等复杂结构。
 - 字符串 `true` / `false` 转成布尔值；白名单之外的键忽略，避免客户端任意键进入查询层。
-- `status` / `order` 走枚举校验，`page` / `per_page` 必须为正整数且 `per_page` 不超过 100；`post_type` 不设白名单，任意类型直接透传给查询类。
+- `status` 默认只允许 `publish`，外部可用 `wpapi_posts_public_statuses` filter 放行其他状态；`order` 走枚举校验，`page` / `per_page` 必须为正整数且 `per_page` 不超过 100；`post_type` 不设白名单，任意类型直接透传给查询类。
 
 形态或取值错误抛 `InvalidArgumentException`，由接口层统一转成 400（错误码 `invalid_query`）。字段值合规性（如 `orderby` 白名单）仍由查询类校验，接口层捕获同一类异常。
 

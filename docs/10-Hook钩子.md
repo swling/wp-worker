@@ -119,3 +119,4 @@ add_filter( 'wpapi_rate_limit_params', static function ( array $params, string $
 - 外部挂载点：项目根目录 `default-hooks.php`
 - 响应就绪 action：`src/Application.php` 的 `handle()`
 - 限流接入点：`src/Cache/RateLimiter.php` 的 `check()`；`src/Api/BaseApi.php` 传入接口类名
+- 公开可查询的 status：`src/WP/Query/PostsQueryVars.php` 的 `normalizeStatus()` 触发 `wpapi_posts_public_statuses`，默认值为 `array( 'publish' )`；回调接收并返回状态数组，可追加 `draft` 等状态

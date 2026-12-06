@@ -51,7 +51,7 @@ test( 'PostsQueryVars：短别名与布尔字符串', static function (): void {
 	assertSame(
 		array(
 			'post_type'              => 'page',
-			'post_status'            => 'draft',
+			'post_status'            => 'publish',
 			's'                      => 'Alpha',
 			'paged'                  => 2,
 			'posts_per_page'         => 5,
@@ -60,7 +60,7 @@ test( 'PostsQueryVars：短别名与布尔字符串', static function (): void {
 		),
 		PostsQueryVars::parse( array(
 			'type'                   => 'page',
-			'status'                 => 'draft',
+			'status'                 => 'publish',
 			'search'                 => 'Alpha',
 			'pages'                  => '2',
 			'number'                 => '5',
@@ -130,6 +130,22 @@ test( 'PostsQueryVars：搜索词 false 不被当成布尔开关', static functi
 	} finally {
 		remove_filter( 'wpapi_posts_public_meta', $allow );
 	}
+} );
+
+test( 'PostsQueryVars：status 默认仅 publish，filter 可放行其他状态', static function (): void {
+	assertSame( 'publish', PostsQueryVars::parse( array() )['post_status'] );
+	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryVars::parse( array( 'status' => 'draft' ) ) );
+
+	$allow = static fn ( array $statuses ): array => array( ...$statuses, 'draft' );
+	add_filter( 'wpapi_posts_public_statuses', $allow );
+
+	try {
+		assertSame( 'draft', PostsQueryVars::parse( array( 'status' => 'draft' ) )['post_status'] );
+	} finally {
+		remove_filter( 'wpapi_posts_public_statuses', $allow );
+	}
+
+	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryVars::parse( array( 'status' => 'draft' ) ) );
 } );
 
 test( 'PostsQueryVars：非法值抛异常', static function (): void {

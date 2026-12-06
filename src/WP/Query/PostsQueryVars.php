@@ -13,7 +13,8 @@ use InvalidArgumentException;
  * - 前缀：_post_ 映射 posts 字段，_meta_ 映射等值或 EXISTS 条款，_term_ 映射分类条款；
  * - 白名单键原样透传，让 date_query 等结构化参数可由调用方直接构造；
  * - 字符串 'true' / 'false' 转成布尔值；
- * - status / order / 分页做枚举与正整数校验，post_type 不设白名单。
+ * - status 默认只允许 publish，可由 filter 放行其他状态；order / 分页做枚举与正整数校验；
+ *   post_type 不设白名单。
  *
  * 白名单之外的键直接忽略：$_GET 由客户端控制，不能把任意键送进查询层。
  * 复杂结构（meta_query / tax_query / date_query）支持 JSON 字符串，便于真机测试。
@@ -85,7 +86,7 @@ final class PostsQueryVars {
 	private const LIST_KEYS = array( 'post__in', 'post__not_in' );
 
 	/** @var array<int, string> */
-	private const STATUSES = array( 'publish', 'draft', 'private', 'pending', 'future' );
+	private const DEFAULT_STATUSES = array( 'publish' );
 
 	/** @var array<int, string> */
 	private const ORDERS = array( 'ASC', 'DESC' );
@@ -358,7 +359,32 @@ final class PostsQueryVars {
 	}
 
 	/**
-	 * 状态必须在枚举内，默认 publish。
+	 * 允许查询的状态默认只有 publish，外部可通过 filter 放行其他状态。
+	 *
+	 * @return array<int, string> 允许的状态列表
+	 */
+	private static function allowedStatuses(): array {
+		$statuses = apply_filters( 'wpapi_posts_public_statuses', static::DEFAULT_STATUSES );
+
+		if ( ! is_array( $statuses ) ) {
+			return static::DEFAULT_STATUSES;
+		}
+
+		$allowed = array();
+
+		foreach ( $statuses as $status ) {
+			if ( ! is_string( $status ) ) {
+				continue;
+			}
+
+			$allowed[] = $status;
+		}
+
+		return $allowed;
+	}
+
+	/**
+	 * 状态必须在允许的列表中，默认 publish。
 	 *
 	 * @param array<string, mixed> $args 目标参数数组，按引用修改
 	 * @return void 无返回值
@@ -366,7 +392,7 @@ final class PostsQueryVars {
 	private static function normalizeStatus( array &$args ): void {
 		$status = (string) ( $args['post_status'] ?? 'publish' );
 
-		if ( ! in_array( $status, static::STATUSES, true ) ) {
+		if ( ! in_array( $status, static::allowedStatuses(), true ) ) {
 			throw new InvalidArgumentException( 'status 不在允许的范围内' );
 		}
 
