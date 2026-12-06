@@ -1,0 +1,614 @@
+<?php
+declare( strict_types=1 );
+
+use App\DB\LoggedMedoo;
+use App\WP\DB\Wpdb;
+use App\WP\Query\AbstractQuery;
+use App\WP\Query\DateQuery;
+use App\WP\Query\MetaQuery;
+use App\WP\Query\OrderQuery;
+use App\WP\Query\PostDataLoader;
+use App\WP\Query\PostsFieldQuery;
+use App\WP\Query\PostsQuery;
+use App\WP\Query\QueryBindings;
+
+/**
+ * posts 查询类测试：用 SQLite 内存库跑通真实 SQL，不依赖本机 MySQL。
+ *
+ * @return Wpdb
+ */
+function postsQueryFixture(): Wpdb {
+	$medoo = new LoggedMedoo(
+		array(
+			'type'     => 'sqlite',
+			'database' => ':memory:',
+			'prefix'   => 'wp_',
+			'logging'  => true,
+		)
+	);
+
+	$wpdb            = new Wpdb( $medoo, 'wp_', 'utf8mb4' );
+	$GLOBALS['wpdb'] = $wpdb;
+	wp_cache_flush_runtime();
+
+	$medoo->exec( 'CREATE TABLE wp_posts (
+		ID INTEGER PRIMARY KEY,
+		post_author INTEGER DEFAULT 0,
+		post_date TEXT DEFAULT "",
+		post_modified TEXT DEFAULT "",
+		post_title TEXT DEFAULT "",
+		post_content TEXT DEFAULT "",
+		post_name TEXT DEFAULT "",
+		post_status TEXT DEFAULT "publish",
+		post_type TEXT DEFAULT "post",
+		post_parent INTEGER DEFAULT 0,
+		menu_order INTEGER DEFAULT 0,
+		comment_count INTEGER DEFAULT 0
+	)' );
+	$medoo->exec( 'CREATE TABLE wp_terms ( term_id INTEGER PRIMARY KEY, name TEXT, slug TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_term_taxonomy (
+		term_taxonomy_id INTEGER PRIMARY KEY,
+		term_id INTEGER,
+		taxonomy TEXT,
+		parent INTEGER DEFAULT 0
+	)' );
+	$medoo->exec( 'CREATE TABLE wp_term_relationships (
+		object_id INTEGER,
+		term_taxonomy_id INTEGER,
+		PRIMARY KEY ( object_id, term_taxonomy_id )
+	)' );
+	$medoo->exec( 'CREATE TABLE wp_postmeta (
+		meta_id INTEGER PRIMARY KEY,
+		post_id INTEGER,
+		meta_key TEXT,
+		meta_value TEXT
+	)' );
+	$medoo->exec( 'CREATE TABLE wp_users (
+		ID INTEGER PRIMARY KEY,
+		user_login TEXT,
+		user_registered TEXT
+	)' );
+	$medoo->exec( 'CREATE TABLE wp_usermeta (
+		umeta_id INTEGER PRIMARY KEY,
+		user_id INTEGER,
+		meta_key TEXT,
+		meta_value TEXT
+	)' );
+	$medoo->exec( 'CREATE TABLE wp_comments (
+		comment_ID INTEGER PRIMARY KEY,
+		comment_post_ID INTEGER,
+		comment_author TEXT,
+		comment_date TEXT
+	)' );
+	$medoo->exec( 'CREATE TABLE wp_commentmeta (
+		meta_id INTEGER PRIMARY KEY,
+		comment_id INTEGER,
+		meta_key TEXT,
+		meta_value TEXT
+	)' );
+
+	$posts = array(
+		array( 'ID' => 1, 'post_title' => 'Alpha', 'post_author' => 2, 'post_name' => 'alpha', 'menu_order' => 3, 'post_date' => '2026-01-01 00:00:00', 'post_modified' => '2026-06-01 00:00:00' ),
+		array( 'ID' => 2, 'post_title' => 'Beta', 'post_author' => 3, 'post_name' => 'beta', 'menu_order' => 1, 'post_parent' => 1, 'post_date' => '2026-01-02 00:00:00', 'post_modified' => '2026-06-02 00:00:00' ),
+		array( 'ID' => 3, 'post_title' => 'Gamma', 'post_author' => 2, 'post_name' => 'gamma', 'menu_order' => 2, 'post_type' => 'page', 'post_date' => '2026-01-03 00:00:00', 'post_modified' => '2026-06-03 00:00:00' ),
+		array( 'ID' => 4, 'post_title' => 'Draft Alpha', 'post_author' => 3, 'post_name' => 'draft-alpha', 'post_status' => 'draft', 'menu_order' => 0, 'post_date' => '2026-01-04 00:00:00', 'post_modified' => '2026-06-04 00:00:00' ),
+		array( 'ID' => 5, 'post_title' => 'A_B% literal', 'post_author' => 4, 'post_name' => 'literal', 'menu_order' => 0, 'post_date' => '2026-01-05 00:00:00', 'post_modified' => '2026-06-05 00:00:00' ),
+	);
+
+	foreach ( $posts as $post ) {
+		$medoo->insert( 'posts', $post );
+	}
+
+	foreach ( array( 10 => 'news', 11 => 'featured', 12 => 'php' ) as $id => $slug ) {
+		$medoo->insert( 'terms', array( 'term_id' => $id, 'name' => $slug, 'slug' => $slug ) );
+	}
+
+	foreach ( array( 100 => array( 10, 'category' ), 101 => array( 11, 'category' ), 102 => array( 12, 'post_tag' ) ) as $id => $term ) {
+		$medoo->insert( 'term_taxonomy', array( 'term_taxonomy_id' => $id, 'term_id' => $term[0], 'taxonomy' => $term[1] ) );
+	}
+
+	foreach ( array( array( 1, 100 ), array( 1, 101 ), array( 2, 101 ), array( 3, 102 ), array( 4, 100 ) ) as $relation ) {
+		$medoo->insert( 'term_relationships', array( 'object_id' => $relation[0], 'term_taxonomy_id' => $relation[1] ) );
+	}
+
+	$metas = array(
+		array( 1, 'color', 'blue' ),
+		array( 1, 'price', '10' ),
+		array( 2, 'color', 'red' ),
+		array( 2, 'price', '20' ),
+		array( 3, 'color', 'blue' ),
+		array( 3, 'price', '30' ),
+		array( 4, 'color', 'green' ),
+	);
+
+	foreach ( $metas as $meta ) {
+		$medoo->insert( 'postmeta', array( 'post_id' => $meta[0], 'meta_key' => $meta[1], 'meta_value' => $meta[2] ) );
+	}
+
+	$users = array(
+		array( 'ID' => 7, 'user_login' => 'alice', 'user_registered' => '2026-03-01 00:00:00' ),
+		array( 'ID' => 8, 'user_login' => 'bob', 'user_registered' => '2026-02-02 00:00:00' ),
+		array( 'ID' => 9, 'user_login' => 'carol', 'user_registered' => '2026-04-01 00:00:00' ),
+	);
+
+	foreach ( $users as $user ) {
+		$medoo->insert( 'users', $user );
+	}
+
+	foreach ( array( array( 7, 'locale', 'zh_CN' ), array( 8, 'locale', 'zh_CN' ), array( 9, 'locale', 'en_US' ) ) as $meta ) {
+		$medoo->insert( 'usermeta', array( 'user_id' => $meta[0], 'meta_key' => $meta[1], 'meta_value' => $meta[2] ) );
+	}
+
+	$comments = array(
+		array( 'comment_ID' => 21, 'comment_post_ID' => 1, 'comment_author' => 'alice', 'comment_date' => '2026-05-01 00:00:00' ),
+		array( 'comment_ID' => 22, 'comment_post_ID' => 1, 'comment_author' => 'bob', 'comment_date' => '2026-05-02 00:00:00' ),
+		array( 'comment_ID' => 23, 'comment_post_ID' => 2, 'comment_author' => 'carol', 'comment_date' => '2026-05-03 00:00:00' ),
+	);
+
+	foreach ( $comments as $comment ) {
+		$medoo->insert( 'comments', $comment );
+	}
+
+	foreach ( array( array( 21, 'rating', '5' ), array( 22, 'rating', '3' ), array( 23, 'rating', '5' ) ) as $meta ) {
+		$medoo->insert( 'commentmeta', array( 'comment_id' => $meta[0], 'meta_key' => $meta[1], 'meta_value' => $meta[2] ) );
+	}
+
+	return $wpdb;
+}
+
+/**
+ * @return array<int, int>
+ */
+function postsQueryIds( array $rows ): array {
+	return array_map( 'intval', array_column( $rows, 'ID' ) );
+}
+
+test( '字段过滤：类型、状态、作者、父级、别名与主键', static function (): void {
+	postsQueryFixture();
+	$query = new PostsQuery();
+
+	assertSame( array( 5, 2, 1 ), postsQueryIds( $query->query() ), '默认只取已发布的 post' );
+	assertSame( array( 3 ), postsQueryIds( $query->query( array( 'post_type' => 'page' ) ) ) );
+	assertSame( array( 4 ), postsQueryIds( $query->query( array( 'post_status' => 'draft' ) ) ) );
+	assertSame( array( 1 ), postsQueryIds( $query->query( array( 'author' => 2 ) ) ) );
+	assertSame( array( 2 ), postsQueryIds( $query->query( array( 'post_parent' => 1 ) ) ) );
+	assertSame( array( 1 ), postsQueryIds( $query->query( array( 'name' => 'alpha' ) ) ) );
+	assertSame( array( 3 ), postsQueryIds( $query->query( array( 'p' => 3, 'post_type' => 'page' ) ) ) );
+	assertSame( array( 5, 1 ), postsQueryIds( $query->query( array( 'author' => array( 2, 4 ) ) ) ) );
+} );
+
+test( '字段过滤：包含排除、空数组与搜索通配符转义', static function (): void {
+	postsQueryFixture();
+	$query = new PostsQuery();
+
+	assertSame( array( 4, 1 ), postsQueryIds( $query->query( array( 'post__in' => array( 1, 3, 4 ), 'post_status' => array( 'publish', 'draft' ) ) ) ) );
+	assertSame( array( 5, 2 ), postsQueryIds( $query->query( array( 'post__not_in' => array( 1 ) ) ) ) );
+	assertSame( array(), postsQueryIds( $query->query( array( 'post__in' => array() ) ) ) );
+	assertSame( array( 1 ), postsQueryIds( $query->query( array( 'post_status' => 'publish', 's' => 'Alpha' ) ) ) );
+	assertSame( array( 4 ), postsQueryIds( $query->query( array( 's' => 'Alpha', 'post_status' => 'draft' ) ) ) );
+	assertSame( array( 5 ), postsQueryIds( $query->query( array( 's' => 'A_B%' ) ) ) );
+} );
+
+test( '排序与分页：orderby 白名单、paged、offset 与不限制条数', static function (): void {
+	postsQueryFixture();
+	$query = new PostsQuery();
+
+	assertSame( array( 5, 2, 1 ), postsQueryIds( $query->query( array( 'orderby' => 'menu_order', 'order' => 'asc' ) ) ) );
+	assertSame( array( 1, 2, 5 ), postsQueryIds( $query->query( array( 'order' => 'ASC' ) ) ) );
+	assertSame( array( 2 ), postsQueryIds( $query->query( array( 'posts_per_page' => 1, 'paged' => 2, 'order' => 'ASC' ) ) ) );
+	assertSame( array( 1, 2 ), postsQueryIds( $query->query( array( 'posts_per_page' => 2, 'offset' => 0, 'order' => 'ASC' ) ) ) );
+	assertSame( array( 1, 2, 5 ), postsQueryIds( $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC' ) ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'orderby' => 'ID; DROP TABLE wp_posts' ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'order' => 'sideways' ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'posts_per_page' => 0 ) ) );
+} );
+
+test( 'SQL 钩子：子句过滤与最终语句过滤都生效', static function (): void {
+	$wpdb  = postsQueryFixture();
+	$query = new PostsQuery();
+
+	$clauses = static function ( array $parts, array $args ): array {
+		if ( isset( $args['language'] ) ) {
+			$parts['where'] .= ' AND post_title = ' . $GLOBALS['wpdb']->prepare( '%s', $args['language'] );
+		}
+
+		return $parts;
+	};
+	$request = static fn ( string $sql, array $args ): string => $sql . ' /* captured */';
+
+	add_filter( 'wpapi_posts_clauses', $clauses, 10, 2 );
+	add_filter( 'wpapi_posts_request', $request, 10, 2 );
+
+	try {
+		assertSame( array( 2 ), postsQueryIds( $query->query( array( 'language' => 'Beta' ) ) ) );
+		assertTrue( str_contains( implode( "\n", array_column( $wpdb->queries, 0 ) ), '/* captured */' ) );
+	} finally {
+		remove_filter( 'wpapi_posts_clauses', $clauses, 10 );
+		remove_filter( 'wpapi_posts_request', $request, 10 );
+	}
+
+	assertSame( array( 5, 2, 1 ), postsQueryIds( $query->query() ) );
+} );
+
+test( '结果钩子：接收结果行与缓存参数并可改写返回值', static function (): void {
+	postsQueryFixture();
+	$query = new PostsQuery();
+
+	$seen    = array();
+	$results = static function ( array $rows, array $args ) use ( &$seen ): array {
+		$seen[] = array( $rows, $args );
+
+		return array_slice( $rows, 0, 1 );
+	};
+
+	add_filter( 'wpapi_posts_results', $results, 10, 2 );
+
+	try {
+		$rows = $query->query( array( 'post_type' => 'post' ) );
+		$query->query( array(
+			'cache_results'          => false,
+			'update_post_meta_cache' => false,
+			'update_post_term_cache' => false,
+		) );
+	} finally {
+		remove_filter( 'wpapi_posts_results', $results, 10 );
+	}
+
+	assertSame( 1, count( $rows ), '结果钩子返回值应成为最终查询结果' );
+	assertSame( 5, (int) $rows[0]['ID'] );
+	assertSame( 2, count( $seen ) );
+	assertSame( array( 5, 2, 1 ), array_map( 'intval', array_column( $seen[0][0], 'ID' ) ) );
+	assertTrue( $seen[0][1]['cache_results'] );
+	assertTrue( $seen[0][1]['update_post_meta_cache'] );
+	assertTrue( $seen[0][1]['update_post_term_cache'] );
+	assertFalse( $seen[1][1]['cache_results'] );
+	assertFalse( $seen[1][1]['update_post_meta_cache'] );
+	assertFalse( $seen[1][1]['update_post_term_cache'] );
+} );
+
+test( '批量预取：posts + meta + term 各一条 SQL，后续逐条读取不再查库', static function (): void {
+	$wpdb   = postsQueryFixture();
+	$query  = new PostsQuery();
+	$loader = new PostDataLoader();
+
+	$before = $wpdb->medoo()->queryCount();
+	$rows   = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC' ) );
+	$after  = $wpdb->medoo()->queryCount();
+
+	assertSame( array( 1, 2, 5 ), postsQueryIds( $rows ) );
+	assertSame( 3, $after - $before, 'posts、meta、term 各一条 SQL' );
+
+	$reads = $wpdb->medoo()->queryCount();
+
+	assertSame( 'blue', $loader->meta( 1, 'color' ) );
+	assertSame( array( '10' ), $loader->meta( 1, 'price', false ) );
+	assertSame( null, $loader->meta( 5, 'color' ) );
+	assertSame(
+		array( 'color' => array( 'blue' ), 'price' => array( '10' ) ),
+		$loader->meta( 1 )
+	);
+	assertSame( array( 10, 11 ), $loader->terms( 1, 'category' ) );
+	assertSame( array( 11 ), $loader->terms( 2, 'category' ) );
+	assertSame( array(), $loader->terms( 5, 'category' ) );
+	assertSame( array( 'category' => array( 10, 11 ) ), $loader->terms( 1 ) );
+	assertSame( $reads, $wpdb->medoo()->queryCount(), '预取命中后不再查库' );
+} );
+
+test( '预取开关：关闭后不额外查询，读取按 post 单查回填', static function (): void {
+	$wpdb   = postsQueryFixture();
+	$query  = new PostsQuery();
+	$loader = new PostDataLoader();
+
+	$before = $wpdb->medoo()->queryCount();
+	$query->query( array( 'posts_per_page' => -1, 'order' => 'ASC', 'cache_results' => false ) );
+	assertSame( $before + 1, $wpdb->medoo()->queryCount(), 'cache_results=false 只查 posts' );
+
+	assertSame( 'blue', $loader->meta( 1, 'color' ) );
+	assertSame( $before + 2, $wpdb->medoo()->queryCount(), '首次读 meta 单查一次' );
+	assertSame( 'blue', $loader->meta( 1, 'color' ) );
+	assertSame( array( 10, 11 ), $loader->terms( 1, 'category' ) );
+	assertSame( $before + 3, $wpdb->medoo()->queryCount(), 'meta 命中，首次读 term 单查一次' );
+
+	$query->query( array(
+		'posts_per_page'         => -1,
+		'order'                  => 'ASC',
+		'update_post_meta_cache' => false,
+		'update_post_term_cache' => false,
+	) );
+	assertSame( $before + 4, $wpdb->medoo()->queryCount(), '两个开关关闭时只查 posts' );
+} );
+
+test( '预取基于结果钩子改写后的行，forget 可丢弃请求内数据', static function (): void {
+	$wpdb   = postsQueryFixture();
+	$query  = new PostsQuery();
+	$loader = new PostDataLoader();
+
+	$onlySecond = static fn ( array $rows ): array => array_slice( $rows, 1, 1 );
+	add_filter( 'wpapi_posts_results', $onlySecond, 10, 1 );
+
+	try {
+		$rows = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC' ) );
+	} finally {
+		remove_filter( 'wpapi_posts_results', $onlySecond, 10 );
+	}
+
+	assertSame( array( 2 ), postsQueryIds( $rows ) );
+	$before = $wpdb->medoo()->queryCount();
+	assertSame( 'red', $loader->meta( 2, 'color' ) );
+	assertSame( $before, $wpdb->medoo()->queryCount(), '只有改写后的行被预取' );
+
+	$loader->forget( 2 );
+	assertSame( 'red', $loader->meta( 2, 'color' ) );
+	assertSame( $before + 1, $wpdb->medoo()->queryCount(), 'forget 后重新查库' );
+} );
+
+test( 'tax_query：IN / NOT IN / AND 与 relation 组合', static function (): void {
+	postsQueryFixture();
+	$query = new PostsQuery();
+
+	$news = array( array( 'taxonomy' => 'category', 'field' => 'term_id', 'terms' => array( 10 ) ) );
+
+	assertSame( array( 1 ), postsQueryIds( $query->query( array( 'tax_query' => $news ) ) ) );
+	assertSame( array( 5, 2 ), postsQueryIds( $query->query( array( 'tax_query' => array( array( 'taxonomy' => 'category', 'terms' => array( 10 ), 'operator' => 'NOT IN' ) ) ) ) ) );
+	assertSame(
+		array( 1 ),
+		postsQueryIds( $query->query( array( 'tax_query' => array( array( 'taxonomy' => 'category', 'terms' => array( 10, 11 ), 'operator' => 'AND' ) ) ) ) )
+	);
+	assertSame(
+		array( 1 ),
+		postsQueryIds( $query->query( array( 'tax_query' => array( array( 'taxonomy' => 'category', 'terms' => array( 10, 11 ), 'operator' => 'AND' ), array( 'taxonomy' => 'post_tag', 'terms' => array( 12 ), 'operator' => 'NOT IN' ) ) ) ) )
+	);
+	assertSame(
+		array( 5, 2, 1 ),
+		postsQueryIds( $query->query( array( 'tax_query' => array( 'relation' => 'OR', $news[0], array( 'taxonomy' => 'post_tag', 'terms' => array( 12 ), 'operator' => 'NOT IN' ) ) ) ) )
+	);
+	assertSame( array(), postsQueryIds( $query->query( array( 'tax_query' => array( array( 'taxonomy' => 'category', 'terms' => array() ) ) ) ) ) );
+} );
+
+test( 'tax_query：slug / term_taxonomy_id / EXISTS / NOT EXISTS', static function (): void {
+	postsQueryFixture();
+	$query = new PostsQuery();
+
+	assertSame( array( 1 ), postsQueryIds( $query->query( array( 'tax_query' => array( array( 'taxonomy' => 'category', 'field' => 'slug', 'terms' => array( 'news' ) ) ) ) ) ) );
+	assertSame( array( 1 ), postsQueryIds( $query->query( array( 'tax_query' => array( array( 'taxonomy' => 'category', 'field' => 'term_taxonomy_id', 'terms' => array( 100 ) ) ) ) ) ) );
+	assertSame( array( 2, 1 ), postsQueryIds( $query->query( array( 'tax_query' => array( array( 'taxonomy' => 'category', 'operator' => 'EXISTS' ) ) ) ) ) );
+	assertSame( array( 5 ), postsQueryIds( $query->query( array( 'tax_query' => array( array( 'taxonomy' => 'category', 'operator' => 'NOT EXISTS' ) ) ) ) ) );
+} );
+
+test( 'tax_query：非法参数抛异常', static function (): void {
+	postsQueryFixture();
+	$query = new PostsQuery();
+
+	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'tax_query' => array( 'relation' => 'XOR' ) ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'tax_query' => array( array( 'taxonomy' => 'category', 'field' => 'bad' ) ) ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'tax_query' => array( array( 'taxonomy' => 'category', 'operator' => 'LIKE' ) ) ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'tax_query' => array( array( 'taxonomy' => '' ) ) ) ) );
+} );
+
+test( 'meta_query：等值、IN、数值比较、LIKE 与存在性', static function (): void {
+	postsQueryFixture();
+	$query = new PostsQuery();
+
+	assertSame( array( 1 ), postsQueryIds( $query->query( array( 'meta_query' => array( array( 'key' => 'color', 'value' => 'blue' ) ) ) ) ) );
+	assertSame( array( 2, 1 ), postsQueryIds( $query->query( array( 'meta_query' => array( array( 'key' => 'color', 'value' => array( 'blue', 'red' ), 'compare' => 'IN' ) ) ) ) ) );
+	assertSame( array( 5, 1 ), postsQueryIds( $query->query( array( 'meta_query' => array( array( 'key' => 'color', 'value' => array( 'red' ), 'compare' => 'NOT IN' ) ) ) ) ) );
+	assertSame( array( 2 ), postsQueryIds( $query->query( array( 'meta_query' => array( array( 'key' => 'price', 'value' => 15, 'compare' => '>', 'type' => 'NUMERIC' ) ) ) ) ) );
+	assertSame( array(), postsQueryIds( $query->query( array( 'meta_query' => array( array( 'key' => 'price', 'value' => 100, 'compare' => '>', 'type' => 'NUMERIC' ) ) ) ) ) );
+	assertSame( array( 1 ), postsQueryIds( $query->query( array( 'meta_query' => array( array( 'key' => 'price', 'value' => 10.5, 'compare' => '<', 'type' => 'NUMERIC' ) ) ) ) ) );
+	assertSame( array( 2 ), postsQueryIds( $query->query( array( 'meta_query' => array( array( 'key' => 'price', 'value' => array( '10.5', '20' ), 'compare' => 'IN', 'type' => 'NUMERIC' ) ) ) ) ) );
+	assertSame( array( 1 ), postsQueryIds( $query->query( array( 'meta_query' => array( array( 'key' => 'color', 'value' => 'bl', 'compare' => 'LIKE' ) ) ) ) ) );
+	assertSame( array( 2 ), postsQueryIds( $query->query( array( 'meta_query' => array( array( 'key' => 'color', 'value' => 'bl', 'compare' => 'NOT LIKE' ) ) ) ) ) );
+
+	// MySQL 反斜杠需双写，ESCAPE 值必须经 PDO quote，不能写死 SQL 字面量。
+	$mysql = new class( 'sqlite::memory:' ) extends PDO {
+		#[\Override]
+		public function quote( string $string, int $type = PDO::PARAM_STR ): string|false {
+			return "'" . str_replace( '\\', '\\\\', $string ) . "'";
+		}
+	};
+	$wpdb            = $GLOBALS['wpdb'];
+	$original        = $wpdb->medoo()->pdo;
+	$wpdb->medoo()->pdo = $mysql;
+
+	try {
+		$field = new PostsFieldQuery( $wpdb );
+		assertTrue( str_contains( $field->build( array( 's' => 'Alpha' ) )[0], "ESCAPE '\\\\'" ) );
+
+		$meta = new MetaQuery( $wpdb, new QueryBindings( array(
+			'table'        => 'wp_posts',
+			'primaryKey'   => 'ID',
+			'metaTable'    => 'wp_postmeta',
+			'foreignKey'   => 'post_id',
+			'orderColumns' => array( 'post_date' ),
+			'dateColumns'  => array( 'post_date' ),
+		) ) );
+		$condition = $meta->build( array( array( 'key' => 'color', 'value' => 'bl', 'compare' => 'LIKE' ) ) );
+		assertTrue( str_contains( (string) $condition, "ESCAPE '\\\\'" ) );
+	} finally {
+		$wpdb->medoo()->pdo = $original;
+	}
+	assertSame( array( 2, 1 ), postsQueryIds( $query->query( array( 'meta_query' => array( array( 'key' => 'color', 'compare' => 'EXISTS' ) ) ) ) ) );
+	assertSame( array( 5 ), postsQueryIds( $query->query( array( 'meta_query' => array( array( 'key' => 'color', 'compare' => 'NOT EXISTS' ) ) ) ) ) );
+	assertSame(
+		array( 2, 1 ),
+		postsQueryIds( $query->query( array( 'meta_query' => array( 'relation' => 'OR', array( 'key' => 'color', 'value' => 'red' ), array( 'key' => 'price', 'value' => 10, 'type' => 'NUMERIC' ) ) ) ) )
+	);
+	assertSame( array(), postsQueryIds( $query->query( array( 'meta_query' => array( array( 'key' => 'color', 'value' => array(), 'compare' => 'IN' ) ) ) ) ) );
+} );
+
+test( 'date_query：日期部件、边界、column 与 relation', static function (): void {
+	postsQueryFixture();
+	$query = new PostsQuery();
+
+	assertSame( array( 5 ), postsQueryIds( $query->query( array( 'date_query' => array( array( 'after' => '2026-01-03 00:00:00' ) ) ) ) ) );
+	assertSame( array( 2, 1 ), postsQueryIds( $query->query( array( 'date_query' => array( array( 'before' => '2026-01-02 00:00:00' ) ) ) ) ) );
+	assertSame( array( 1 ), postsQueryIds( $query->query( array( 'date_query' => array( array( 'before' => '2026-01-02 00:00:00', 'inclusive' => false ) ) ) ) ) );
+	assertSame( array( 2 ), postsQueryIds( $query->query( array( 'date_query' => array( array( 'year' => 2026, 'month' => 1, 'day' => 2 ) ) ) ) ) );
+	assertSame( array( 5, 2, 1 ), postsQueryIds( $query->query( array( 'date_query' => array( array( 'year' => 2026, 'month' => 1 ) ) ) ) ) );
+	assertSame( array( 5, 1 ), postsQueryIds( $query->query( array( 'date_query' => array( 'relation' => 'OR', array( 'year' => 2026, 'month' => 1, 'day' => 1 ), array( 'year' => 2026, 'month' => 1, 'day' => 5 ) ) ) ) ) );
+	assertSame( array( 5, 2, 1 ), postsQueryIds( $query->query( array( 'date_query' => array( array( 'column' => 'post_modified', 'after' => '2026-06-01 00:00:00' ) ) ) ) ) );
+	assertSame( array(), postsQueryIds( $query->query( array( 'date_query' => array( array( 'after' => '2026-06-01 00:00:00' ) ) ) ) ) );
+	assertSame(
+		array( 2 ),
+		postsQueryIds( $query->query( array(
+			'meta_query' => array( array( 'key' => 'color', 'value' => 'red' ) ),
+			'tax_query'  => array( array( 'taxonomy' => 'category', 'field' => 'slug', 'terms' => array( 'featured' ) ) ),
+			'date_query' => array( array( 'year' => 2026, 'month' => 1, 'day' => 2 ) ),
+		) ) )
+	);
+} );
+
+test( 'meta_query / date_query：非法参数抛异常', static function (): void {
+	postsQueryFixture();
+	$query = new PostsQuery();
+
+	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'meta_query' => array( 'relation' => 'XOR' ) ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'meta_query' => array( array( 'key' => 'color', 'compare' => 'REGEXP' ) ) ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'meta_query' => array( array( 'key' => 'color', 'type' => 'BINARY' ) ) ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'meta_query' => array( array( 'compare' => 'EXISTS' ) ) ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'date_query' => array( 'relation' => 'XOR' ) ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'date_query' => array( array( 'column' => 'post_title' ) ) ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'date_query' => array( array( 'month' => 1 ) ) ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'date_query' => array( array() ) ) ) );
+} );
+
+test( '查询前置条件缺失抛 LogicException', static function (): void {
+	postsQueryFixture();
+	$wpdb = $GLOBALS['wpdb'];
+	unset( $GLOBALS['wpdb'] );
+
+	try {
+		assertThrows( LogicException::class, static fn () => new PostsQuery() );
+	} finally {
+		$GLOBALS['wpdb'] = $wpdb;
+	}
+} );
+
+test( '绑定传参：同一套条件类可用于 users 表', static function (): void {
+	$wpdb = postsQueryFixture();
+
+	$bindings = new QueryBindings( array(
+		'table'        => $wpdb->users,
+		'primaryKey'   => 'ID',
+		'metaTable'    => $wpdb->usermeta,
+		'foreignKey'   => 'user_id',
+		'orderColumns' => array( 'user_login', 'ID', 'user_registered' ),
+		'dateColumns'  => array( 'user_registered' ),
+	) );
+
+	$meta  = new MetaQuery( $wpdb, $bindings );
+	$order = new OrderQuery( $bindings );
+	$date  = new DateQuery( $wpdb, $bindings );
+
+	$metaWhere = $meta->build( array( array( 'key' => 'locale', 'value' => 'zh_CN' ) ) );
+	$dateWhere = $date->build( array( array( 'after' => '2026-01-15 00:00:00' ) ) );
+	$orderBy   = $order->build( array( 'orderby' => 'user_login', 'order' => 'ASC' ) );
+
+	assertTrue( str_contains( $metaWhere, 'pm.user_id = wp_users.ID' ) );
+	assertTrue( str_contains( $dateWhere, 'wp_users.user_registered >=' ) );
+
+	$sql = 'SELECT ' . $wpdb->users . '.ID FROM ' . $wpdb->users
+		. ' WHERE ' . $metaWhere . ' AND ' . $dateWhere . ' ORDER BY ' . $orderBy;
+
+	assertSame( array( 7, 8 ), array_map( 'intval', array_column( $wpdb->get_results( $sql, ARRAY_A ), 'ID' ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $order->build( array( 'orderby' => 'post_date' ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $date->build( array( array( 'column' => 'post_date', 'year' => 2026 ) ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => new QueryBindings( array() ) );
+} );
+
+test( '绑定传参：同一套条件类可用于 comments 表', static function (): void {
+	$wpdb = postsQueryFixture();
+
+	$bindings = new QueryBindings( array(
+		'table'        => $wpdb->comments,
+		'primaryKey'   => 'comment_ID',
+		'metaTable'    => $wpdb->commentmeta,
+		'foreignKey'   => 'comment_id',
+		'orderColumns' => array( 'comment_date', 'comment_ID', 'comment_author' ),
+		'dateColumns'  => array( 'comment_date' ),
+	) );
+
+	$meta  = new MetaQuery( $wpdb, $bindings );
+	$order = new OrderQuery( $bindings );
+	$date  = new DateQuery( $wpdb, $bindings );
+
+	$metaWhere = $meta->build( array( array( 'key' => 'rating', 'value' => 5, 'type' => 'NUMERIC' ) ) );
+	$dateWhere = $date->build( array( array( 'after' => '2026-05-02 00:00:00', 'inclusive' => false ) ) );
+	$orderBy   = $order->build( array( 'orderby' => 'comment_date', 'order' => 'DESC' ) );
+
+	assertTrue( str_contains( $metaWhere, 'pm.comment_id = wp_comments.comment_ID' ) );
+	assertTrue( str_contains( $dateWhere, 'wp_comments.comment_date >' ) );
+
+	$sql = 'SELECT ' . $wpdb->comments . '.comment_ID FROM ' . $wpdb->comments
+		. ' WHERE ' . $metaWhere . ' AND ' . $dateWhere . ' ORDER BY ' . $orderBy;
+
+	assertSame( array( 23 ), array_map( 'intval', array_column( $wpdb->get_results( $sql, ARRAY_A ), 'comment_ID' ) ) );
+} );
+
+test( 'AbstractQuery：另一份绑定直接复用分页、排序与三组钩子', static function (): void {
+	$wpdb = postsQueryFixture();
+
+	$query = new class extends AbstractQuery {
+		/** @var array<string, mixed> */
+		protected const DEFAULT_ARGS = array(
+			'order'          => 'ASC',
+			'posts_per_page' => 10,
+			'paged'          => 1,
+			'offset'         => null,
+		);
+
+		#[\Override]
+		protected function makeBindings( Wpdb $wpdb ): QueryBindings {
+			return new QueryBindings( array(
+				'table'        => $wpdb->users,
+				'primaryKey'   => 'ID',
+				'metaTable'    => $wpdb->usermeta,
+				'foreignKey'   => 'user_id',
+				'orderColumns' => array( 'user_login', 'ID' ),
+				'dateColumns'  => array( 'user_registered' ),
+			) );
+		}
+
+		#[\Override]
+		protected function hooks(): array {
+			return array(
+				'clauses' => 'wpapi_user_fixture_clauses',
+				'request' => 'wpapi_user_fixture_request',
+				'results' => 'wpapi_user_fixture_results',
+			);
+		}
+
+		#[\Override]
+		protected function where( array $args ): array {
+			return $this->commonWhere( $args );
+		}
+	};
+
+	$ids = static fn ( array $rows ): array => array_map( 'intval', array_column( $rows, 'ID' ) );
+
+	assertSame( array( 7, 8, 9 ), $ids( $query->query() ), '默认排序取绑定白名单首项' );
+	assertSame( array( 9 ), $ids( $query->query( array( 'posts_per_page' => 2, 'paged' => 2 ) ) ) );
+	assertSame(
+		array( 7, 8 ),
+		$ids( $query->query( array( 'meta_query' => array( array( 'key' => 'locale', 'value' => 'zh_CN' ) ) ) ) )
+	);
+
+	$clauses = static function ( array $parts, array $args ): array {
+		$glue           = $parts['where'] === '' ? '' : ' AND ';
+		$parts['where'] .= $glue . 'user_login = ' . $GLOBALS['wpdb']->prepare( '%s', $args['login'] );
+
+		return $parts;
+	};
+	$request = static fn ( string $sql, array $args ): string => $sql . ' /* fixture */';
+
+	add_filter( 'wpapi_user_fixture_clauses', $clauses, 10, 2 );
+	add_filter( 'wpapi_user_fixture_request', $request, 10, 2 );
+
+	try {
+		assertSame( array( 9 ), $ids( $query->query( array( 'login' => 'carol' ) ) ) );
+		assertTrue( str_contains( $wpdb->last_query, '/* fixture */' ) );
+	} finally {
+		remove_filter( 'wpapi_user_fixture_clauses', $clauses, 10 );
+		remove_filter( 'wpapi_user_fixture_request', $request, 10 );
+	}
+} );

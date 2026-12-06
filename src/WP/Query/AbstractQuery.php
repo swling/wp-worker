@@ -1,0 +1,211 @@
+<?php
+declare( strict_types=1 );
+
+namespace App\WP\Query;
+
+use App\WP\DB\Wpdb;
+use InvalidArgumentException;
+use LogicException;
+use function apply_filters;
+
+/**
+ * 查询编排基类：统一默认值合并、分页、SQL 拼装与钩子触发。
+ *
+ * 子类只提供对象绑定、钩子名与自己的 WHERE 条件；排序、meta_query、date_query
+ * 由基类统一处理，查询结果行执行后交给子类的 results 钩子。posts / users / comments
+ * 的编排类共用这份逻辑。
+ */
+abstract class AbstractQuery {
+	/** @var array<string, mixed> */
+	protected const DEFAULT_ARGS = array(
+		'order'          => 'DESC',
+		'posts_per_page' => 10,
+		'paged'          => 1,
+		'offset'         => null,
+	);
+
+	protected readonly Wpdb $wpdb;
+
+	protected readonly QueryBindings $bindings;
+
+	private readonly OrderQuery $order;
+
+	private readonly MetaQuery $meta;
+
+	private readonly DateQuery $date;
+
+	/**
+	 * 从 $GLOBALS['wpdb'] 取当前域名的连接，并构造子类提供的绑定。
+	 */
+	public function __construct() {
+		global $wpdb;
+
+		if ( ! $wpdb instanceof Wpdb ) {
+			throw new LogicException( '查询类需要 $GLOBALS[\'wpdb\'] 已初始化为 Wpdb 实例' );
+		}
+
+		$this->wpdb     = $wpdb;
+		$this->bindings = $this->makeBindings( $wpdb );
+		$this->order    = new OrderQuery( $this->bindings );
+		$this->meta     = new MetaQuery( $wpdb, $this->bindings );
+		$this->date     = new DateQuery( $wpdb, $this->bindings );
+	}
+
+	/**
+	 * 执行一次查询，返回结果行数组。
+	 *
+	 * @param array<string, mixed> $args 查询参数
+	 * @return array<int, array<string, mixed>> 查询结果；无匹配时为空数组
+	 */
+	public function query( array $args = array() ): array {
+		$args = array_merge( static::DEFAULT_ARGS, $args );
+
+		if ( ! isset( $args['orderby'] ) ) {
+			$args['orderby'] = $this->bindings->orderColumns[0];
+		}
+
+		$hooks   = $this->hooks();
+		$clauses = array(
+			'join'    => '',
+			'where'   => $this->whereString( $args ),
+			'groupby' => '',
+			'orderby' => $this->order->build( $args ),
+			'limit'   => $this->limit( $args ),
+		);
+
+		$clauses = apply_filters( $hooks['clauses'], $clauses, $args );
+		$sql     = $this->buildSql( $clauses );
+		$sql     = apply_filters( $hooks['request'], $sql, $args );
+		$rows    = $this->wpdb->get_results( $sql, ARRAY_A );
+
+		return apply_filters( $hooks['results'], $rows, $args );
+	}
+
+	/**
+	 * 由子类提供当前对象类型的绑定；只使用 $wpdb 与常量，不依赖子类实例属性。
+	 *
+	 * @param Wpdb $wpdb 当前域名的 $wpdb 兼容实例
+	 * @return QueryBindings 表名、主键、外键与字段白名单
+	 */
+	abstract protected function makeBindings( Wpdb $wpdb ): QueryBindings;
+
+	/**
+	 * 由子类提供两个 SQL 过滤器的标签。
+	 *
+	 * @return array{clauses: string, request: string, results: string} clauses / request / results 钩子名
+	 */
+	abstract protected function hooks(): array;
+
+	/**
+	 * 由子类收集字段与对象专属条件的 WHERE 片段。
+	 *
+	 * @param array<string, mixed> $args 已合并默认值的查询参数
+	 * @return array<int, string> 已转义的条件片段
+	 */
+	abstract protected function where( array $args ): array;
+
+	/**
+	 * meta_query / date_query 的公共 WHERE 片段。
+	 *
+	 * @param array<string, mixed> $args 已合并默认值的查询参数
+	 * @return array<int, string> 已转义的条件片段
+	 */
+	protected function commonWhere( array $args ): array {
+		$where = array();
+		$meta  = $this->meta->build( $args['meta_query'] ?? array() );
+		$date  = $this->date->build( $args['date_query'] ?? array() );
+
+		if ( $meta !== null ) {
+			$where[] = $meta;
+		}
+
+		if ( $date !== null ) {
+			$where[] = $date;
+		}
+
+		return $where;
+	}
+
+	/**
+	 * 把条件片段拼成 WHERE 子句字符串。
+	 *
+	 * @param array<string, mixed> $args 已合并默认值的查询参数
+	 * @return string WHERE 子句；无条件时为空字符串
+	 */
+	private function whereString( array $args ): string {
+		$where = $this->where( $args );
+
+		return $where === array() ? '' : implode( ' AND ', $where );
+	}
+
+	/**
+	 * 计算 LIMIT 片段；posts_per_page 为 -1 时不限制行数。
+	 *
+	 * @param array<string, mixed> $args 已合并默认值的查询参数
+	 * @return string LIMIT 片段，不分页时为空字符串
+	 */
+	protected function limit( array $args ): string {
+		$perPage = (int) $args['posts_per_page'];
+
+		if ( $perPage === -1 ) {
+			return '';
+		}
+
+		if ( $perPage < 1 ) {
+			throw new InvalidArgumentException( 'posts_per_page 必须为正整数或 -1' );
+		}
+
+		$offset = $args['offset'];
+
+		if ( $offset === null ) {
+			$paged = (int) $args['paged'];
+
+			if ( $paged < 1 ) {
+				throw new InvalidArgumentException( 'paged 必须为正整数' );
+			}
+
+			$offset = ( $paged - 1 ) * $perPage;
+		}
+
+		$offset = (int) $offset;
+
+		if ( $offset < 0 ) {
+			throw new InvalidArgumentException( 'offset 不能为负数' );
+		}
+
+		return 'LIMIT ' . $perPage . ' OFFSET ' . $offset;
+	}
+
+	/**
+	 * 按子句拼出完整 SELECT；子句顺序固定，钩子可替换任意片段。
+	 *
+	 * @param array<string, string> $clauses join / where / groupby / orderby / limit
+	 * @return string 完整 SELECT 语句
+	 */
+	protected function buildSql( array $clauses ): string {
+		$table = $this->bindings->table;
+		$sql   = 'SELECT ' . $table . '.* FROM ' . $table;
+
+		if ( $clauses['join'] !== '' ) {
+			$sql .= ' ' . $clauses['join'];
+		}
+
+		if ( $clauses['where'] !== '' ) {
+			$sql .= ' WHERE ' . $clauses['where'];
+		}
+
+		if ( $clauses['groupby'] !== '' ) {
+			$sql .= ' GROUP BY ' . $clauses['groupby'];
+		}
+
+		if ( $clauses['orderby'] !== '' ) {
+			$sql .= ' ORDER BY ' . $clauses['orderby'];
+		}
+
+		if ( $clauses['limit'] !== '' ) {
+			$sql .= ' ' . $clauses['limit'];
+		}
+
+		return $sql;
+	}
+}

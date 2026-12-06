@@ -10,7 +10,7 @@ use App\Cache\ObjectCache;
  * 供不加载 WordPress 核心的旧代码直接调用。仅在独立服务中使用：与 WordPress 核心
  * 同时加载会产生同名函数冲突。
  *
- * 本层没有独立的进程内缓存，$force 参数只保留签名，不影响读取结果。
+ * ObjectCache 自带请求内缓存，未启用 Redis 时仍可在同请求内复用；$force 用于跳过它直读 Redis。
  */
 
 /**
@@ -162,11 +162,13 @@ function wp_cache_flush(): bool {
 }
 
 /**
- * 清空进程内缓存；本层没有独立运行时缓存，返回成功即可。
+ * 清空请求内缓存，不影响 Redis 中的持久值。
  *
  * @return bool 恒为 true。
  */
 function wp_cache_flush_runtime(): bool {
+	ObjectCache::resetRuntime();
+
 	return true;
 }
 

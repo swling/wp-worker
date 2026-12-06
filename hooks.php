@@ -25,3 +25,40 @@ declare( strict_types=1 );
  *     // 只做上报等副作用，不修改响应。
  * }, 10, 2 );
  */
+
+/**
+ * 应用示例：搜索词只匹配文章标题，不匹配正文。
+ *
+ * PostsFieldQuery 默认在 title / content 两列做 LIKE。这里按同样的参数重建整段搜索条件，
+ * 把 where 里的原始片段精确替换为只查 title 的条件；第二参数为本次查询参数，需 acceptedArgs=2。
+ * 不用正则改已插值的 SQL，避免搜索词里含引号或 OR 时误伤。
+ */
+add_filter( 'wpapi_posts_clauses', static function ( array $clauses, array $args ): array {
+	$search = (string) ( $args['s'] ?? '' );
+
+	if ( $search === '' ) {
+		return $clauses;
+	}
+
+	$wpdb   = $GLOBALS['wpdb'];
+	$table  = $wpdb->posts;
+	$like   = '%' . $wpdb->esc_like( $search ) . '%';
+	$escape = '\\';
+
+	$original = $wpdb->prepare(
+		'( ' . $table . '.post_title LIKE %s ESCAPE %s OR ' . $table . '.post_content LIKE %s ESCAPE %s )',
+		array( $like, $escape, $like, $escape )
+	);
+	$titleOnly = $wpdb->prepare(
+		$table . '.post_title LIKE %s ESCAPE %s',
+		array( $like, $escape )
+	);
+
+	if ( $original === null || $titleOnly === null ) {
+		return $clauses;
+	}
+
+	$clauses['where'] = str_replace( $original, $titleOnly, $clauses['where'] );
+
+	return $clauses;
+}, 10, 2 );

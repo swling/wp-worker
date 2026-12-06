@@ -1,0 +1,226 @@
+# Posts 查询类
+
+`PostsQuery` 参考 WP_Query 做精简，直接查 WordPress posts 表，不加载 WP 核心。
+参数按职责分到独立类，新增一类条件只需在编排类里接入一次。
+
+## 1. 职责划分
+
+- `src/WP/Query/AbstractQuery.php`：编排基类，统一默认值合并、分页、SQL 拼装、钩子触发与 meta / date 条件收集。
+- `src/WP/Query/PostsQuery.php`：posts 默认参数、posts 字段条件、tax_query、绑定与钩子名。
+- `src/WP/Query/PostsFieldQuery.php`：posts 表字段条件，如类型、状态、作者、父子关系、包含排除、搜索。
+- `src/WP/Query/OrderQuery.php`：orderby / order，排序字段走白名单。
+- `src/WP/Query/TaxQuery.php`：tax_query 参数，生成分类关联条件。
+- `src/WP/Query/MetaQuery.php`：meta_query 参数，生成 meta 表关联条件。
+- `src/WP/Query/DateQuery.php`：date_query 参数，生成日期范围条件。
+- `src/WP/Query/QueryBindings.php`：表名、主键、外键与字段白名单，由调用方注入条件类。
+- `src/WP/Query/PostDataLoader.php`：结果集的 meta / term 批量预取与按 post_id 读取。
+- `src/WP/Query/PostsQueryVars.php`：GET 查询串到查询参数的转换器，见第 8 节。
+
+构造函数从 `$GLOBALS['wpdb']` 取当前域名连接，与 `Row` 一致；多域名下无需传参。
+
+## 2. 用法
+
+```php
+$query = new App\WP\Query\PostsQuery();
+$posts = $query->query( array(
+	'post_type'      => 'post',
+	'post_status'    => 'publish',
+	'author'         => 2,
+	'orderby'        => 'menu_order',
+	'order'          => 'ASC',
+	'posts_per_page' => 10,
+	'paged'          => 1,
+) );
+```
+
+返回 `ARRAY_A` 行数组，无匹配时为空数组；不返回总数，需要分页总数字段请另做统计。
+
+字段参数：`p`、`post_parent`、`author`、`post__in`、`post__not_in` 接受整数或整数数组；
+`post_type`、`post_status`、`post_name`、`name` 接受字符串或字符串数组；`s` 对标题和正文做 LIKE 匹配，通配符会被转义。
+
+排序参数：`orderby` 支持 `ID`、`post_date`、`post_modified`、`post_title`、`menu_order`、`comment_count`、`post_author`、`rand`；`order` 只接受 `ASC` / `DESC`。
+
+分页参数：`posts_per_page` 默认 10，设为 -1 表示不限制行数；`paged` 从 1 起；传 `offset` 时忽略 `paged`。默认按 `post_date DESC` 排序。
+
+字段不在这个清单里时直接抛 `InvalidArgumentException`，不静默忽略，避免拼出错误条件。
+
+## 3. SQL 与结果钩子
+
+三个过滤器都在查询执行阶段触发，第二个参数是本次查询参数，回调需要 `acceptedArgs=2`。
+
+- `wpapi_posts_clauses`：过滤 `array( join, where, groupby, orderby, limit )`，每个值都是 SQL 片段字符串。
+- `wpapi_posts_request`：过滤拼好的 SELECT 全文，可追加优化提示或改写整条语句。
+- `wpapi_posts_results`：查询执行后过滤结果行，供调用方按 ID 批量预热自定义统计。
+
+`cache_results`、`update_post_meta_cache`、`update_post_term_cache` 默认 `true`。结果钩子执行后，`PostsQuery` 按这三个开关对最终返回的行批量预取 meta / term，做法见第 10 节。`cache_results=false` 只跳过预取，不会跳过结果钩子。
+
+在 `hooks.php` 中追加自定义过滤条件：
+
+```php
+add_filter( 'wpapi_posts_clauses', static function ( array $clauses, array $args ): array {
+	if ( isset( $args['language'] ) ) {
+		$clauses['where'] .= ' AND post_language = ' . $GLOBALS['wpdb']->prepare( '%s', $args['language'] );
+	}
+
+	return $clauses;
+}, 10, 2 );
+```
+
+自定义参数不会进入字段条件，但会原样传给钩子，调用方自行决定含义。走接口的查询串若需传入自定义参数，必须先在 `PostsQueryVars` 的白名单里登记，否则会被转换器忽略。
+
+根目录 `hooks.php` 有一个真实生效的例子：把 `wpapi_posts_clauses` 收到的搜索片段替换为只匹配 `post_title` 的条件，从而让搜索词忽略正文。它按 `args['s']` 用同一套 `esc_like` + `prepare` 重建整段条件再做精确替换，不用正则改已插值的 SQL，避免搜索词含引号或 `OR` 时被误伤。回归用例见 `tests/13-HookSqlTest.php`。
+
+## 4. tax_query
+
+`TaxQuery` 只生成 WHERE 条件，用 EXISTS 子查询关联 `term_relationships` / `term_taxonomy` / `terms`，不会因多分类产生重复 posts 行。
+
+支持的键：
+
+- `relation`：`AND`（默认）或 `OR`，连接多个条款。
+- `taxonomy`：必填，分类法名。
+- `field`：`term_id`（默认）、`term_taxonomy_id`、`slug`、`name`。
+- `terms`：单个值或值数组；`IN` / `NOT IN` / `AND` 必填。
+- `operator`：`IN`（默认）、`NOT IN`、`AND`、`EXISTS`、`NOT EXISTS`。
+
+```php
+$posts = $query->query( array(
+	'tax_query' => array(
+		'relation' => 'AND',
+		array( 'taxonomy' => 'category', 'field' => 'slug', 'terms' => array( 'news' ) ),
+		array( 'taxonomy' => 'post_tag', 'operator' => 'NOT EXISTS' ),
+	),
+) );
+```
+
+`AND` 运算表示同一个 post 必须同时命中每个 term；空 `terms` 的 `IN` / `AND` 返回空结果，`NOT IN` 不产生限制。层级关系（`include_children`）不在精简范围内，需要包含子项时由调用方先展开 `terms`。
+
+## 5. meta_query
+
+`MetaQuery` 用 EXISTS 子查询查 meta 表，不会因多条 meta 产生重复主表行。
+
+- `relation`：`AND`（默认）或 `OR`，连接多个条款。
+- `key`：必填，meta_key。
+- `value`：比较值；`IN` / `NOT IN` 传数组，其余传标量，`EXISTS` / `NOT EXISTS` 不需要。
+- `compare`：默认 `=`，支持 `=`、`!=`、`>`、`>=`、`<`、`<=`、`LIKE`、`NOT LIKE`、`IN`、`NOT IN`、`EXISTS`、`NOT EXISTS`。
+- `type`：默认 `CHAR`，`NUMERIC` 按数值转换后比较，支持小数。
+
+```php
+$posts = $query->query( array(
+	'meta_query' => array(
+		'relation' => 'AND',
+		array( 'key' => 'color', 'value' => array( 'blue', 'red' ), 'compare' => 'IN' ),
+		array( 'key' => 'price', 'value' => 100, 'compare' => '<', 'type' => 'NUMERIC' ),
+	),
+) );
+```
+
+条款不嵌套；`LIKE` 自动转义通配符，空 `IN` 返回空结果，空 `NOT IN` 不产生限制。`NOT IN` 表示没有任何 meta 命中列表，与 WP 的 JOIN 写法（存在某条 meta 不命中）不同；`EXISTS` 即使传了 value 也只判断 meta_key 存在。
+
+## 6. date_query
+
+`DateQuery` 把日期部件转成半开区间，用带表前缀的范围条件比较，对日期列索引友好。
+
+- `relation`：`AND`（默认）或 `OR`，连接多个条款。
+- `column`：`post_date`（默认）或 `post_modified`。
+- `year` / `month` / `day` / `hour` / `minute` / `second`：整数，使用部件时必须给 `year`，未给的更小单位从最小值起算。
+- `after` / `before`：完整 `YYYY-MM-DD HH:MM:SS` 字符串，按字符串顺序比较。
+- `inclusive`：默认 `true`，决定 `after` / `before` 是否包含边界。
+
+```php
+$posts = $query->query( array(
+	'date_query' => array(
+		array( 'year' => 2026, 'month' => 12 ),
+		array( 'after' => '2026-12-01 00:00:00' ),
+	),
+) );
+```
+
+同一条款内的部件与边界按 `AND` 合并；不支持周、星期、相对日期与嵌套条款。
+
+## 7. 复用到 users / comments
+
+`MetaQuery` / `OrderQuery` / `DateQuery` 不绑定具体对象类型，表、主键、外键与字段白名单由 `QueryBindings` 传入。
+`PostsQuery` 已注入 posts 绑定；查 comments 时传另一份即可，条件类不用改：
+
+```php
+$bindings = new App\WP\Query\QueryBindings( array(
+	'table'        => $wpdb->comments,
+	'primaryKey'   => 'comment_ID',
+	'metaTable'    => $wpdb->commentmeta,
+	'foreignKey'   => 'comment_id',
+	'orderColumns' => array( 'comment_date', 'comment_ID', 'comment_author' ),
+	'dateColumns'  => array( 'comment_date' ),
+) );
+
+$where = ( new App\WP\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
+	array( 'key' => 'rating', 'value' => 5, 'type' => 'NUMERIC' ),
+) );
+```
+
+`orderby` 与 `column` 的默认值为各自白名单的第一项；传 posts 字段给 users / comments 绑定会抛 `InvalidArgumentException`。
+`PostsFieldQuery` 与 `TaxQuery` 仍绑定 posts，不在复用范围内。
+
+`UsersQuery` / `CommentsQuery` 以后继承 `AbstractQuery`，各自只需提供 `makeBindings()`、`hooks()` 与 `where()`：前者返回该表的绑定，后者声明 `wpapi_users_*` / `wpapi_comments_*` 钩子，最后收集自己的字段条件。分页、排序、SQL 拼装与公共条件不用重写。
+
+## 8. GET 参数转换
+
+`src/WP/Query/PostsQueryVars.php` 把 HTTP 查询串转成 `PostsQuery` 参数，参数形态转换与合规校验都在这里完成，接口层不再重复校验；不查库、不判权限。转换规则参考 Wnd 的 `parse_query_vars`：
+
+- 短别名：`type`→`post_type`、`status`→`post_status`、`search`→`s`、`pages` / `page`→`paged`、`number` / `per_page`→`posts_per_page`。
+- 前缀：`_post_{field}` 映射 posts 字段，`_meta_{key}` 映射等值或存在性条款（值 `exists` / `not_exists` 转 `EXISTS` / `NOT EXISTS`），`_term_{taxonomy}` 映射分类条款（数字按 `term_id`，否则按 `slug`）。
+- 白名单键透传：`p`、`author`、`post__in`（逗号分隔转整数数组）、`orderby`、`order`、`offset`，以及三组查询参数。
+- `meta_query` / `tax_query` / `date_query` 可传 JSON 字符串，用于表达 relation、多条款、比较运算符等复杂结构。
+- 字符串 `true` / `false` 转成布尔值；白名单之外的键忽略，避免客户端任意键进入查询层。
+- `status` / `order` 走枚举校验，`page` / `per_page` 必须为正整数且 `per_page` 不超过 100；`post_type` 不设白名单，任意类型直接透传给查询类。
+
+形态或取值错误抛 `InvalidArgumentException`，由接口层统一转成 400（错误码 `invalid_query`）。字段值合规性（如 `orderby` 白名单）仍由查询类校验，接口层捕获同一类异常。
+
+## 9. 接口接入
+
+`GET /api/query/posts` 已接入：`validate()` 只调转换器，`query()` 调 `PostsQuery` 并给结果行挂上关联数据。对外返回 `items` / `has_more` / `page` / `per_page`，其中 `items` 每行在 posts 字段之外附带 `meta` 与 `terms`：
+
+```json
+{"ID": 1, "post_title": "Alpha", "meta": {"color": ["blue"]}, "terms": {"category": [10, 11]}}
+```
+
+`meta` 是 `meta_key => 值列表`，`terms` 是 `taxonomy => term_id 列表`。多取一条判断 `has_more`，显式传 `offset` 避免翻页偏移被放大。列表缓存依赖 posts / postmeta / term 相关表。
+
+真机示例：
+
+```text
+GET /api/query/posts?status=publish&search=Alpha&number=10
+GET /api/query/posts?_meta_color=blue&_term_category=news
+GET /api/query/posts?date_query=[{"after":"2026-01-01 00:00:00"}]
+```
+
+JSON 参数需 URL 编码；调试时看响应 `meta.sql` 可确认实际 SQL 与批量预取效果。
+
+## 10. meta / term 批量预取
+
+批量查出 posts 后逐条读 meta / term 会形成 N+1。`PostsQuery` 在结果钩子返回后调用 `PostDataLoader::prime()`：一条 `IN` 查询取回整批 meta，一条联表查询取回整批 term，按 `post_id` 分组写进 `ObjectCache` 的请求内 store。100 个 ID 为一块，分批查询。
+
+数据只写请求内 store，不写 Redis；不加载 Redis 时也生效，由 `Application::handle()` 每请求清空。键名与 WP 的 `post_meta` / `{taxonomy}_relationships` 不同，避免与旧读取端互相干扰。
+
+消费端按 post_id 读取，未命中时单查一次并回填，不会重复查库：
+
+```php
+$loader = new App\WP\Query\PostDataLoader();
+$color  = $loader->meta( $postId, 'color' );
+$all    = $loader->meta( $postId );
+$terms  = $loader->terms( $postId, 'category' );
+```
+
+`meta()` 的第三个参数为 `false` 时返回该键的全部值，`true`（默认）只返回首个；`terms()` 返回 `term_id` 列表。写入或删除 meta / term 后调用 `$loader->forget( $postId )` 丢弃请求内数据，避免同请求内读到旧值。
+
+接口输出通过 `PostsQuery::attachMetaAndTerms()` 调用 `PostDataLoader::attach()` 挂上 `meta` / `terms`；`query()` 仍返回原始 posts 行，查询类语义不变。
+
+不读取 meta / term 的接口可把 `update_post_meta_cache` / `update_post_term_cache` 传 `false`，省掉这两条预取 SQL；`cache_results=false` 会一起关掉。关掉开关后读取端会按 post 单查回填，接口输出仍包含 `meta` / `terms`，只是失去批量预取的收益。
+
+## 11. 异常与日志
+
+参数错误抛 `InvalidArgumentException`，前置条件不满足抛 `LogicException`。查询类不抛 `HttpException`；未捕获时由 `Application` 记入 `exception.log` 并返回 500，接口层需要 400 时自行捕获并转换。
+
+## 12. 代码位置与测试
+
+实现位于 `src/WP/Query/`，钩子标签的接入点在 `PostsQuery::query()`。
+回归测试 `tests/09-PostsQueryTest.php` 用 SQLite 内存库验证字段条件、排序分页、三组钩子，tax_query / meta_query / date_query 各运算符，批量预取的 SQL 条数与开关，以及用 users / comments 绑定复用条件类；`tests/10-PostsQueryVarsTest.php` 覆盖转换器规则与 posts 接口端到端查询。运行方式见 `docs/00-文档导航.md`。

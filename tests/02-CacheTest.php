@@ -2,6 +2,7 @@
 declare( strict_types=1 );
 
 use App\Cache\GenerationKeys;
+use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
 use App\Cache\RedisConnection;
 use App\Config;
@@ -140,4 +141,25 @@ test( 'Redis 建连失败时直接查库', function (): void {
 	$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', array(), 300, $loader );
 	assertSame( 'unavailable', QueryCache::meta()['cache'] );
 	assertSame( 1, $calls );
+} );
+
+test( '对象缓存：未启用 Redis 时同请求内复用，flush_runtime 只清请求内缓存', function (): void {
+	$values                     = fixtureConfig();
+	$values['redis']['enabled'] = false;
+	useConfig( Config::fromArray( $values ) );
+	RedisConnection::drop();
+	ObjectCache::resetRuntime();
+
+	assertSame( false, wp_cache_get( 'views', 'stats', false, $found ) );
+	assertFalse( $found );
+	assertTrue( wp_cache_set( 'views', 12, 'stats', 0 ) );
+	assertSame( 12, wp_cache_get( 'views', 'stats', false, $found ) );
+	assertTrue( $found );
+
+	assertTrue( wp_cache_flush_runtime() );
+	assertSame( false, wp_cache_get( 'views', 'stats', false, $found ) );
+	assertFalse( $found );
+
+	useConfig( cacheFixture() );
+	RedisConnection::drop();
 } );

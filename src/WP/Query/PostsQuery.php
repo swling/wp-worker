@@ -1,0 +1,141 @@
+<?php
+declare( strict_types=1 );
+
+namespace App\WP\Query;
+
+use App\WP\DB\Wpdb;
+
+/**
+ * posts 查询编排类：参考 WP_Query 精简而来。
+ *
+ * 只保留 posts 专属部分：默认参数、posts 字段条件、tax_query、绑定与钩子名。
+ * 分页、SQL 拼装、排序、meta_query / date_query 由 AbstractQuery 统一处理。
+ *
+ * 扩展点（回调第二个参数均为本次查询参数，需 acceptedArgs=2）：
+ * - wpapi_posts_clauses：过滤 array( join, where, groupby, orderby, limit )；
+ * - wpapi_posts_request：过滤最终 SQL 全文；
+ * - wpapi_posts_results：过滤结果行，供调用方按 ID 批量预热自定义统计；
+ *   结果钩子返回后本类再按开关预取 meta / term，预热的是最终返回的行。
+ */
+final class PostsQuery extends AbstractQuery {
+	/** @var array<string, mixed> */
+	protected const DEFAULT_ARGS = array(
+		'post_type'              => 'post',
+		'post_status'            => 'publish',
+		'cache_results'          => true,
+		'update_post_meta_cache' => true,
+		'update_post_term_cache' => true,
+		'order'                  => 'DESC',
+		'posts_per_page'         => 10,
+		'paged'                  => 1,
+		'offset'                 => null,
+	);
+
+	/** @var array<int, string> */
+	private const ORDER_COLUMNS = array(
+		'post_date',
+		'post_modified',
+		'post_title',
+		'menu_order',
+		'comment_count',
+		'post_author',
+		'ID',
+	);
+
+	/** @var array<int, string> */
+	private const DATE_COLUMNS = array( 'post_date', 'post_modified' );
+
+	private readonly PostsFieldQuery $fields;
+
+	private readonly TaxQuery $tax;
+
+	private readonly PostDataLoader $loader;
+
+	/**
+	 * 从 $GLOBALS['wpdb'] 取当前域名的连接，与 Row 的取连接方式一致。
+	 */
+	public function __construct() {
+		parent::__construct();
+
+		$this->fields = new PostsFieldQuery( $this->wpdb );
+		$this->tax    = new TaxQuery( $this->wpdb );
+		$this->loader = new PostDataLoader();
+	}
+
+	/**
+	 * 查询结果经结果钩子改写后，按缓存开关预取这批 post 的 meta / term。
+	 *
+	 * @param array<string, mixed> $args 查询参数。
+	 * @return array<int, array<string, mixed>> 最终查询结果行。
+	 */
+	#[\Override]
+	public function query( array $args = array() ): array {
+		$args = array_merge( static::DEFAULT_ARGS, $args );
+		$rows = parent::query( $args );
+		$this->loader->prime( $rows, $args );
+
+		return $rows;
+	}
+
+	/**
+	 * 给已经查出的结果行挂上 meta / term，供接口输出。
+	 *
+	 * 与 query() 分开，保留查询类返回原始 posts 行的语义；调用方决定是否附带关联数据。
+	 *
+	 * @param array<int, array<string, mixed>> $rows query() 的返回行。
+	 * @return array<int, array<string, mixed>> 附加 meta / terms 的结果行。
+	 */
+	public function attachMetaAndTerms( array $rows ): array {
+		return $this->loader->attach( $rows );
+	}
+
+	/**
+	 * posts 表名、主键、meta 外键与字段白名单。
+	 *
+	 * @param Wpdb $wpdb 当前域名的 $wpdb 兼容实例
+	 * @return QueryBindings 查询绑定
+	 */
+	#[\Override]
+	protected function makeBindings( Wpdb $wpdb ): QueryBindings {
+		return new QueryBindings( array(
+			'table'        => $wpdb->posts,
+			'primaryKey'   => 'ID',
+			'metaTable'    => $wpdb->postmeta,
+			'foreignKey'   => 'post_id',
+			'orderColumns' => static::ORDER_COLUMNS,
+			'dateColumns'  => static::DATE_COLUMNS,
+		) );
+	}
+
+	/**
+	 * posts 查询的 SQL 与结果过滤器标签。
+	 *
+	 * @return array{clauses: string, request: string, results: string} 三个钩子名
+	 */
+	#[\Override]
+	protected function hooks(): array {
+		return array(
+			'clauses' => 'wpapi_posts_clauses',
+			'request' => 'wpapi_posts_request',
+			'results' => 'wpapi_posts_results',
+		);
+	}
+
+	/**
+	 * 收集 posts 字段、tax_query 与公共的 meta_query / date_query 条件。
+	 *
+	 * @param array<string, mixed> $args 已合并默认值的查询参数
+	 * @return array<int, string> 已转义的条件片段
+	 */
+	#[\Override]
+	protected function where( array $args ): array {
+		$where = $this->fields->build( $args );
+		$tax   = $this->tax->build( $args['tax_query'] ?? array() );
+
+		if ( $tax !== null ) {
+			$where[] = $tax;
+		}
+
+		return array_merge( $where, $this->commonWhere( $args ) );
+	}
+}

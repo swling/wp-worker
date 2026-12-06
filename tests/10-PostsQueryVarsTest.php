@@ -1,0 +1,220 @@
+<?php
+declare( strict_types=1 );
+
+use App\Config;
+use App\DB\Database;
+use App\Http\Request;
+use App\Router;
+use App\WP\Query\PostsQueryVars;
+
+/**
+ * 执行 Posts 接口并取回响应信封；Redis 关闭以绕过 QueryCache。
+ *
+ * @param array<string, mixed> $query 查询串参数
+ * @return array<string, mixed> 解码后的响应
+ */
+function postsApiResponse( array $query ): array {
+	$config = Config::fromArray( array(
+		'db'    => array(
+			'type'     => 'mysql',
+			'host'     => '127.0.0.1',
+			'database' => 'db_a',
+			'username' => 'test_user',
+			'password' => 'test_password',
+			'charset'  => 'utf8mb4',
+			'prefix'   => 'wp_',
+		),
+		'app'   => array(),
+		'redis' => array( 'enabled' => false ),
+	) );
+	useConfig( $config );
+
+	$_GET                      = $query;
+	$_SERVER['REQUEST_URI']    = '/api/query/posts';
+	$_SERVER['REQUEST_METHOD'] = 'GET';
+
+	$request  = Request::fromGlobals();
+	$response = ( new Router( new Database( $config ) ) )->dispatch( $request );
+
+	$level = error_reporting( 0 );
+	ob_start();
+	$response->send();
+	$body = ob_get_clean();
+	error_reporting( $level );
+
+	$decoded = json_decode( (string) $body, true );
+
+	return is_array( $decoded ) ? $decoded : array();
+}
+
+test( 'PostsQueryVars：短别名与布尔字符串', static function (): void {
+	assertSame(
+		array(
+			'post_type'              => 'page',
+			'post_status'            => 'draft',
+			's'                      => 'Alpha',
+			'paged'                  => 2,
+			'posts_per_page'         => 5,
+			'update_post_term_cache' => false,
+			'order'                  => 'DESC',
+		),
+		PostsQueryVars::parse( array(
+			'type'                   => 'page',
+			'status'                 => 'draft',
+			'search'                 => 'Alpha',
+			'pages'                  => '2',
+			'number'                 => '5',
+			'update_post_term_cache' => 'false',
+		) )
+	);
+} );
+
+test( 'PostsQueryVars：_meta_ / _term_ / _post_ 前缀', static function (): void {
+	$args = PostsQueryVars::parse( array(
+		'_meta_color'    => 'blue',
+		'_meta_price'    => 'exists',
+		'_meta_extra'    => 'not_exists',
+		'_term_category' => 'news',
+		'_term_brand'    => '10',
+		'_post_author'   => '2',
+		'_post_post__in' => '1,2,3',
+		'_post_unknown'  => 'ignored',
+	) );
+
+	assertSame( array( 'key' => 'color', 'value' => 'blue', 'compare' => '=' ), $args['meta_query'][0] );
+	assertSame( array( 'key' => 'price', 'compare' => 'EXISTS' ), $args['meta_query'][1] );
+	assertSame( array( 'key' => 'extra', 'compare' => 'NOT EXISTS' ), $args['meta_query'][2] );
+	assertSame( array( 'taxonomy' => 'category', 'field' => 'slug', 'terms' => 'news' ), $args['tax_query'][0] );
+	assertSame( array( 'taxonomy' => 'brand', 'field' => 'term_id', 'terms' => '10' ), $args['tax_query'][1] );
+	assertSame( '2', $args['author'] );
+	assertSame( array( 1, 2, 3 ), $args['post__in'] );
+	assertFalse( array_key_exists( 'unknown', $args ) );
+} );
+
+test( 'PostsQueryVars：白名单与 JSON 结构化参数', static function (): void {
+	$metaQuery  = array( array( 'key' => 'price', 'value' => 10.5, 'compare' => '>', 'type' => 'NUMERIC' ) );
+	$taxQuery   = array( 'relation' => 'OR', array( 'taxonomy' => 'category', 'terms' => array( 10 ) ) );
+	$dateQuery  = array( array( 'year' => 2026, 'month' => 1 ) );
+	$extra      = 'ignored';
+
+	$args = PostsQueryVars::parse( array(
+		'meta_query'    => json_encode( $metaQuery ),
+		'tax_query'     => json_encode( $taxQuery ),
+		'date_query'    => json_encode( $dateQuery ),
+		'orderby'       => 'menu_order',
+		'post__not_in'  => '4,5',
+		'unknown_param' => $extra,
+	) );
+
+	assertSame( $metaQuery, $args['meta_query'] );
+	assertSame( $taxQuery, $args['tax_query'] );
+	assertSame( $dateQuery, $args['date_query'] );
+	assertSame( 'menu_order', $args['orderby'] );
+	assertSame( array( 4, 5 ), $args['post__not_in'] );
+	assertFalse( array_key_exists( 'unknown_param', $args ) );
+} );
+
+test( 'PostsQueryVars：搜索词 false 不被当成布尔开关', static function (): void {
+	postsQueryFixture();
+
+	$false = postsApiResponse( array( 'search' => 'false' ) );
+	assertSame( 200, $false['status'] );
+	assertSame( array(), $false['data']['items'] );
+
+	$cacheOff = postsApiResponse( array( 'post__in' => '1', 'update_post_meta_cache' => 'false' ) );
+	assertSame( array( 'color' => array( 'blue' ), 'price' => array( '10' ) ), $cacheOff['data']['items'][0]['meta'] );
+} );
+
+test( 'PostsQueryVars：非法值抛异常', static function (): void {
+	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryVars::parse( array( 'meta_query' => 'not json' ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryVars::parse( array( 'post__in' => '1,a' ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryVars::parse( array( 'date_query' => 123 ) ) );
+} );
+
+test( 'Posts 接口：基础列表与分页 has_more', static function (): void {
+	postsQueryFixture();
+
+	$first  = postsApiResponse( array( 'per_page' => '2', 'page' => '1' ) );
+	$second = postsApiResponse( array( 'per_page' => '2', 'page' => '2' ) );
+
+	assertSame( 200, $first['status'] );
+	assertSame( array( 5, 2 ), array_column( $first['data']['items'], 'ID' ) );
+	assertTrue( $first['data']['has_more'] );
+	assertSame( 1, $first['data']['page'] );
+	assertSame( 2, $first['data']['per_page'] );
+	assertSame( array( 1 ), array_column( $second['data']['items'], 'ID' ) );
+	assertFalse( $second['data']['has_more'] );
+} );
+
+test( 'Posts 接口：别名、搜索与 meta/tax 组合查询', static function (): void {
+	postsQueryFixture();
+
+	$search = postsApiResponse( array( 'search' => 'Alpha' ) );
+	assertSame( array( 1 ), array_column( $search['data']['items'], 'ID' ) );
+
+	$combined = postsApiResponse( array( '_meta_color' => 'blue', '_term_category' => 'news' ) );
+	assertSame( array( 1 ), array_column( $combined['data']['items'], 'ID' ) );
+
+	$json = postsApiResponse( array(
+		'tax_query'  => json_encode( array( array( 'taxonomy' => 'category', 'field' => 'slug', 'terms' => array( 'featured' ) ) ) ),
+		'date_query' => json_encode( array( array( 'after' => '2026-01-02 00:00:00' ) ) ),
+	) );
+	assertSame( array( 2 ), array_column( $json['data']['items'], 'ID' ) );
+} );
+
+test( 'Posts 接口：非法参数返回 400', static function (): void {
+	postsQueryFixture();
+
+	$badQuery = postsApiResponse( array( 'meta_query' => 'not json' ) );
+	assertSame( 400, $badQuery['status'] );
+	assertSame( 'invalid_query', $badQuery['error']['code'] );
+
+	$badStatus = postsApiResponse( array( 'status' => 'unknown' ) );
+	assertSame( 400, $badStatus['status'] );
+	assertSame( 'invalid_query', $badStatus['error']['code'] );
+
+	$badPage = postsApiResponse( array( 'page' => '0' ) );
+	assertSame( 400, $badPage['status'] );
+	assertSame( 'invalid_query', $badPage['error']['code'] );
+
+	$badOrderby = postsApiResponse( array( 'orderby' => 'post_title; DROP TABLE' ) );
+	assertSame( 400, $badOrderby['status'] );
+	assertSame( 'invalid_query', $badOrderby['error']['code'] );
+} );
+
+test( 'Posts 接口：搜索自定义 post_type 不受白名单限制', static function (): void {
+	$wpdb = postsQueryFixture();
+
+	$wpdb->medoo()->insert( 'posts', array(
+		'ID'          => 6,
+		'post_title'  => 'Custom Topic Alpha',
+		'post_type'   => 'topic',
+		'post_status' => 'publish',
+		'post_date'   => '2026-01-06 00:00:00',
+	) );
+
+	$response = postsApiResponse( array( 'post_type' => 'topic', 'search' => 'Alpha' ) );
+
+	assertSame( 200, $response['status'] );
+	assertSame( array( 6 ), array_column( $response['data']['items'], 'ID' ) );
+} );
+
+test( 'Posts 接口：输出每行附带 meta 与 terms', static function (): void {
+	postsQueryFixture();
+
+	$response = postsApiResponse( array( 'post__in' => '1' ) );
+	$item     = $response['data']['items'][0];
+
+	assertSame( array( 'color' => array( 'blue' ), 'price' => array( '10' ) ), $item['meta'] );
+	assertSame( array( 'category' => array( 10, 11 ) ), $item['terms'] );
+
+	$noCache = postsApiResponse( array(
+		'post__in'               => '1',
+		'cache_results'          => 'false',
+		'update_post_meta_cache' => 'false',
+		'update_post_term_cache' => 'false',
+	) );
+
+	assertSame( $item['meta'], $noCache['data']['items'][0]['meta'] );
+	assertSame( $item['terms'], $noCache['data']['items'][0]['terms'] );
+} );

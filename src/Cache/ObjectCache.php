@@ -16,6 +16,7 @@ use RedisException;
  * 请求内缓存：$runtime 以完整 Redis 键名为键、解码后的值为值，命中不再往返 Redis；
  * set / delete 同步更新它，保证同一请求内立即可见。Application::handle() 每请求调用
  * resetRuntime() 清空，worker 下不跨请求残留。$force 为 true 时绕过它直读 Redis。
+ * setRuntime() / getRuntime() 只访问这份请求内数组，供批量预取使用，不碰 Redis。
  *
  * 键格式：前缀 + obj: + group + : + key，group / key 均做 rawurlencode，避免分隔符冲突。
  * 值格式：整数直接存十进制字符串，其余存 s:serialize(任意值)；整数裸存便于 incr / decr
@@ -38,6 +39,33 @@ final class ObjectCache {
 	 */
 	public static function resetRuntime(): void {
 		static::$runtime = array();
+	}
+
+	/**
+	 * 只写请求内缓存，不访问 Redis：供批量预取把结果留在当前请求。
+	 *
+	 * @param int|string $key   缓存键。
+	 * @param string     $group 缓存组。
+	 * @param mixed      $data  缓存值。
+	 * @return void 无返回值。
+	 */
+	public static function setRuntime( int|string $key, string $group, mixed $data ): void {
+		static::$runtime[ static::key( $key, $group ) ] = $data;
+	}
+
+	/**
+	 * 只读请求内缓存，不访问 Redis：$found 区分未命中与存了 false。
+	 *
+	 * @param int|string $key   缓存键。
+	 * @param string     $group 缓存组。
+	 * @param ?bool      $found 是否命中，由调用方按引用传入。
+	 * @return mixed 缓存值；未命中返回 false。
+	 */
+	public static function getRuntime( int|string $key, string $group, ?bool &$found ): mixed {
+		$name  = static::key( $key, $group );
+		$found = array_key_exists( $name, static::$runtime );
+
+		return $found ? static::$runtime[ $name ] : false;
 	}
 
 	/**

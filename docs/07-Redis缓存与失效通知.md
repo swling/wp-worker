@@ -117,7 +117,9 @@ require '/path/to/wp-worker/bootstrap.php';
 
 `wp_cache_*` 系列函数由 `ObjectCache` 提供请求内缓存：同一请求内重复读同一个键只往返 Redis 一次，`set` / `delete` 同步更新，读己之写立即可见。`Application::handle()` 每请求调用 `ObjectCache::resetRuntime()` 清空，worker 下不跨请求残留。
 
-`wp_cache_get()` 的 `$force` 传 `true` 可跳过请求内缓存直读 Redis 并刷新它；批量读 `wp_cache_get_multiple()` 不绕过。Redis 不可用时退化为只读写请求内缓存，不抛异常。
+`wp_cache_get()` 的 `$force` 传 `true` 可跳过请求内缓存直读 Redis 并刷新它；批量读 `wp_cache_get_multiple()` 不绕过。Redis 不可用时退化为只读写请求内缓存，不抛异常；`wp_cache_flush_runtime()` 只清请求内缓存，不删除 Redis 中的持久值。
+
+`ObjectCache::setRuntime()` / `getRuntime()` 只读写请求内数组，完全不访问 Redis，供 `PostDataLoader` 批量预取 meta / term 使用；生命周期与 `wp_cache_*` 的 runtime 相同。
 
 `QueryCache::$meta` 仍是静态属性：Application 不持有 QueryCache 实例，只能靠静态入口读写 `meta.cache`，由每请求 `resetStats()` 重置。当前同步 worker 下不会串请求；若改为协程 / 异步 worker，必须改成请求级实例状态。
 
