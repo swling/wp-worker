@@ -4,13 +4,14 @@ declare( strict_types=1 );
 namespace App\DB;
 
 use InvalidArgumentException;
+use Medoo\Medoo;
 use function apply_filters;
 use function do_action;
 
 /**
  * 单表 CRUD 基类：统一 Medoo 操作，并在读写前后挂 filter / action。
  *
- * 参考 wnd-frontend 的 Wnd\WPDB\WPDB_Row，但按本项目约定调整：
+ * 实现约定：
  * - 表名不含前缀，Medoo 按当前连接的 prefix 自动补，多域名各走自己的库；
  * - 不做行级缓存，读缓存由 QueryApi 按表代际统一处理，主键单条查询直接查库；
  * - 写操作用 Medoo 的条件数组一次执行，不为逐行触发钩子反复查询。
@@ -99,6 +100,44 @@ abstract class Row {
 	}
 
 	/**
+	 * 按指定字段的 ID 数组一次查出多行，替代逐条单条件查询。
+	 *
+	 * 空值被过滤，ID 去重后只发一条 IN 查询；本层没有行级缓存，不做结果回填。
+	 * 默认按主键倒序；options 可指定返回列与排序方向，供需要正序或收窄列的调用方复用。
+	 *
+	 * @param string $field 字段名
+	 * @param array<int, mixed> $ids ID 数组
+	 * @param array<string, mixed> $options columns 列白名单（默认全部列）、order 排序方向 ASC / DESC（默认 DESC）
+	 * @return array<int, array<string, mixed>> 命中的行数组；空数组表示没有有效 ID 或未命中。
+	 * @throws InvalidArgumentException order 不是 ASC / DESC，或 columns 不是数组。
+	 */
+	public function queryByFieldIds( string $field, array $ids, array $options = array() ): array {
+		$ids = array_values( array_unique( array_filter( $ids ) ) );
+		if ( $ids === array() ) {
+			return array();
+		}
+
+		$columns = $options['columns'] ?? null;
+		$order   = strtoupper( (string) ( $options['order'] ?? 'DESC' ) );
+
+		if ( $columns !== null && ! is_array( $columns ) ) {
+			throw new InvalidArgumentException( 'queryByFieldIds 的 columns 必须是数组' );
+		}
+
+		if ( $order !== 'ASC' && $order !== 'DESC' ) {
+			throw new InvalidArgumentException( 'queryByFieldIds 的 order 只能是 ASC 或 DESC' );
+		}
+
+		return $this->select(
+			array(
+				$field  => $ids,
+				'ORDER' => array( $this->primaryKey => $order ),
+			),
+			$columns
+		);
+	}
+
+	/**
 	 * 统计匹配行数。
 	 *
 	 * @param array<string, mixed> $where
@@ -177,6 +216,44 @@ abstract class Row {
 	}
 
 	/**
+	 * 对多个字段做原子加减，limits 中的下限条件参与 SQL 一起执行。
+	 *
+	 * @param array<string, mixed> $where 更新条件
+	 * @param array<string, float> $data 列名到增量的映射
+	 * @param array<string, float> $limits 列名到下限的映射，数据库保证检查与扣减原子化
+	 * @return int 受影响行数；0 表示条件未命中或下限不满足
+	 * @throws InvalidArgumentException 列名不合法。
+	 */
+	public function incMultiple( array $where, array $data, array $limits = array() ): int {
+		if ( $where === array() || $data === array() ) {
+			return 0;
+		}
+
+		$updates = array();
+		foreach ( $data as $column => $value ) {
+			$this->assertColumnName( (string) $column );
+			$updates[ $column ] = Medoo::raw( '<' . $column . '> + ' . sprintf( '%.3f', (float) $value ) );
+		}
+
+		foreach ( $limits as $column => $value ) {
+			$this->assertColumnName( (string) $column );
+			$where[ $column . '[>=]' ] = (float) $value;
+		}
+
+		do_action( "wpapi_before_{$this->object}_update", $data, $where );
+		$statement = $this->db->update( $this->table, $updates, $where );
+		if ( $statement === null ) {
+			return 0;
+		}
+
+		$affected = $statement->rowCount();
+		if ( $affected > 0 ) {
+			do_action( "wpapi_after_{$this->object}_updated", $where, $data, $affected );
+		}
+		return $affected;
+	}
+
+	/**
 	 * 按条件删除，返回受影响行数。where 为空时拒绝执行，避免误删全表。
 	 *
 	 * 批量删除只触发一次 after action；需要在钩子中拿到每一行的场景请由子类覆盖。
@@ -216,6 +293,27 @@ abstract class Row {
 			if ( ! isset( $data[ $column ] ) ) {
 				throw new InvalidArgumentException( "缺少必填字段：{$column}" );
 			}
+		}
+	}
+
+	/**
+	 * 原 SQL 拼接里的列名在这里校验，避免把外部输入拼进算术表达式。
+	 *
+	 * @param string $column 列名
+	 * @return bool 是否为简单列名
+	 */
+	private function isColumnName( string $column ): bool {
+		return preg_match( '/^[A-Za-z_][A-Za-z0-9_]*$/', $column ) === 1;
+	}
+
+	/**
+	 * @param string $column 列名
+	 * @return void 列名不合法时抛 InvalidArgumentException
+	 * @throws InvalidArgumentException 列名不是简单标识符。
+	 */
+	private function assertColumnName( string $column ): void {
+		if ( ! $this->isColumnName( $column ) ) {
+			throw new InvalidArgumentException( "非法列名：{$column}" );
 		}
 	}
 }

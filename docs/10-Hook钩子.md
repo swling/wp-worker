@@ -21,7 +21,7 @@ WordPress 官方把钩子的区别概括为：
 
 常驻 worker 里进程和注册表都跨请求复用，因此比 WordPress 的单请求模型多三条约束：
 
-1. 注册只在启动期完成。`hooks.php` 由 `bootstrap.php` 加载；首个请求进入
+1. 注册只在启动期完成。`default-hooks.php` 由 `bootstrap.php` 加载；首个请求进入
    `Application::handle()` 时注册表锁定，之后调用 `add_*` / `remove_*` 会抛
    `LogicException`。要按域名或请求区分行为，请在回调里判断传入的 `Request`，
    不要在请求里临时注册再注销。
@@ -32,7 +32,7 @@ WordPress 官方把钩子的区别概括为：
    兜底；action 回调抛异常只写 `exception.log`，其余回调继续执行，不中断本次请求。
    这样外部指标上报之类的副作用出错时不会把正常响应变成 500。
 
-修改 `hooks.php` 或核心 PHP 文件后需要重启 worker，常驻进程不会自动重载。
+修改 `default-hooks.php` 或核心 PHP 文件后需要重启 worker，常驻进程不会自动重载。
 
 ## 3. 挂载点与加载顺序
 
@@ -40,9 +40,9 @@ WordPress 官方把钩子的区别概括为：
 
 1. 注册 `App\` 命名空间自动加载。
 2. 引入 `src/Function/hook.php`，定义六个全局函数。
-3. 项目根目录存在 `hooks.php` 时引入它，挂载代码在这里调用 `add_filter()` 或 `add_action()`。
+3. 项目根目录存在 `default-hooks.php` 时引入它，挂载代码在这里调用 `add_filter()` 或 `add_action()`。
 
-`hooks.php` 是唯一的外部挂载点，文件缺失时跳过加载，不会导致启动失败。
+`default-hooks.php` 是唯一的外部挂载点，文件缺失时跳过加载，不会导致启动失败。
 文件里预置了注释示例，取消注释即可生效；定制代码只改这个文件，不改接口类。
 
 ## 4. 函数签名
@@ -95,7 +95,7 @@ add_action( 'wpapi_response_ready', static function ( App\Http\Request $request,
 - `max` 设为 0 或负数表示不限流；`window` 小于 1 时按 1 秒处理。
 - 过滤器在方法检测之后、Redis 可用性判断之前执行，因此能按类名关闭或放宽限流。
 
-在 `hooks.php` 中只放宽登录接口：
+在 `default-hooks.php` 中只放宽登录接口：
 
 ```php
 add_filter( 'wpapi_rate_limit_params', static function ( array $params, string $class ): array {
@@ -116,6 +116,6 @@ add_filter( 'wpapi_rate_limit_params', static function ( array $params, string $
 
 - 注册表实现：`src/Hook/Registry.php`
 - 全局函数：`src/Function/hook.php`
-- 外部挂载点：项目根目录 `hooks.php`
+- 外部挂载点：项目根目录 `default-hooks.php`
 - 响应就绪 action：`src/Application.php` 的 `handle()`
 - 限流接入点：`src/Cache/RateLimiter.php` 的 `check()`；`src/Api/BaseApi.php` 传入接口类名

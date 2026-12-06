@@ -1,0 +1,79 @@
+# Hooks 清单
+
+本文列出项目里所有现成的 action 与 filter，供两件事使用：改动前先查有没有现成的钩子可直接挂载，不必改核心代码；开发功能时按第 4 节的方法预想该在哪些点留扩展位。
+
+钩子的机制、注册约束、函数签名见 `docs/10-Hook钩子.md`，本文只列清单与用途。全部定制代码写在根目录 `default-hooks.php`，请求开始后不能再注册。
+
+## 1. 数据访问层（Row）
+
+`src/DB/Row.php` 的读写方法在固定节点挂钩子，标签里的 `{object}` 由子类的 `$object` 决定。当前取值：
+
+auth、user、option、post、user_meta、post_meta。
+
+读取：
+
+- `wpapi_{object}_get_data`（filter）：`find()` / `get()` / `getBy()` 查库前触发，值为 `null`。回调返回非 null 即短路查询、直接作为结果返回；`acceptedArgs=2` 可再收 `$where` 条件数组。
+- `wpapi_{object}_insert_data`（filter）：`insert()` 写库前过滤待插入的关联数组，返回空数组则取消写入。
+- `wpapi_{object}_update_data`（filter）：`update()` 写库前过滤 `$data`，`acceptedArgs=2` 可再收 `$where`；返回空数组则取消更新。
+
+写入与删除的 action：
+
+- `wpapi_before_{object}_insert`：`insert()` 必填校验后、写库前，参数 `$data`。
+- `wpapi_after_{object}_inserted`：`insert()` 写库成功后，参数 `$id`、`$data`（`acceptedArgs=2`）。
+- `wpapi_before_{object}_update`：`update()` 与 `incMultiple()` 写库前，参数 `$data`、`$where`（`acceptedArgs=2`）。
+- `wpapi_after_{object}_updated`：两者写库后受影响行数大于 0 时触发，参数 `$where`、`$data`、`$affected`（`acceptedArgs=3`）。批量删除以外的批量更新只触发一次。
+- `wpapi_before_{object}_delete`：`delete()` 写库前，参数 `$where`。
+- `wpapi_after_{object}_deleted`：`delete()` 写库后受影响行数大于 0 时触发，参数 `$where`、`$affected`（`acceptedArgs=2`）。
+
+`incMultiple()` 走的是 update 那对 action，`$data` 是列名到增量的映射，不是最终 SQL。
+
+## 2. 查询层（AbstractQuery）
+
+`src/WP/Query/AbstractQuery.php` 的 `query()` 在三个点挂 filter，两个子类各有自己的标签，回调第二个参数都是本次查询参数 `array $args`，需 `acceptedArgs=2`。
+
+posts 三个：`wpapi_posts_clauses`、`wpapi_posts_request`、`wpapi_posts_results`。
+users 三个：`wpapi_users_clauses`、`wpapi_users_request`、`wpapi_users_results`。
+
+三个点的作用相同：
+
+- `{object}_clauses`：过滤 `array( join, where, groupby, orderby, limit )`，拼 SQL 前改条件。
+- `{object}_request`：过滤拼好的完整 SELECT 语句，执行前改 SQL。
+- `{object}_results`：过滤查出的结果行；结果钩子返回后才由查询类预取 meta / term，所以这里拿到的是最终行。
+
+`default-hooks.php` 已挂载一个实际用例：`wpapi_posts_clauses` 把搜索条件从标题加正文改成只匹配标题，做法是按参数重建条件片段做精确替换，不对插值后的 SQL 用正则。
+
+## 3. 接口输出层（meta 白名单）
+
+meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪些 meta_key 对外输出：
+
+- `wpapi_posts_public_meta`（filter）：由 `PostDataLoader` 构造 `MetaDataLoader` 时注入，值为 `array()`。回调返回允许公开的 meta_key 数组，如 `array( 'color', 'price' )`。
+- `wpapi_users_public_meta`（filter）：由 `UserDataLoader` 构造 `MetaDataLoader` 时注入，用法同上，如 `array( 'locale' )`。
+
+回调只取非空字符串作为键，其余忽略；返回空数组即不输出任何 meta。过滤发生在 `MetaDataLoader::meta()` 读取处，只影响对外输出，底层查询与内部读取不受限。每个 `MetaDataLoader` 实例只触发一次回调，结果在请求内复用。terms 不属于 meta，不受白名单影响。
+
+## 4. 横切项
+
+- `wpapi_rate_limit_params`（filter）：`src/Cache/RateLimiter.php` 调用，值为 `array( max, window )`，`acceptedArgs=2` 再收接口完整类名 `$apiClass`。可按时类名分派放宽或关闭限流，`max<=0` 不限流，`window<1` 按 1 秒。详见 `docs/09-运维横切项.md`。
+- `wpapi_response_ready`（action）：`src/Application.php` 响应已组装、尚未发送时触发，参数 `Request`、`Response`（`acceptedArgs=2`）。只做上报之类副作用，改响应请用 filter 或直接改接口。预检请求短路时不触发。详见 `docs/10-Hook钩子.md` 第 5 节。
+
+查询缓存另有 `Invalidator` 的对外失效方法，不是钩子，见 `docs/07-Redis缓存与失效通知.md`。
+
+## 5. 开发功能时如何预想扩展点
+
+新增一个类或一条流程时，按下面的顺序判断要不要留钩子，只留真实会被用到的点，不为假想需求预埋：
+
+1. 这段数据出门前，外部是否有理由改写或替换？有就留 filter，值作为第一个参数传进去。典型是写库前的 `$data`、返回前的结果行、发出前的响应。
+2. 这段数据是否默认不该公开、由部署方决定放行哪些？留一个白名单 filter，默认空不放行。典型是含隐私的 meta 字段。
+3. 这个动作发生前后，外部是否可能要据此做副作用？有就留 action，把上下文作为参数传进去。典型是写入成功后通知、响应就绪后上报。
+4. 判断谁来决定：能用一个值表达就用 filter 让它返回新值；只是"发生了一件事"就用 action，不要为了拿返回值滥用 action。
+5. 需要多个参数时，在注册处显式声明 `acceptedArgs`，别让回调靠猜；参数顺序一旦发布就不要改。
+6. 对照本文前几节，同类的点直接复用现有标签，不要为新接口另起一套命名。数据访问层用 `{object}` 规则，查询层沿用 `{object}_clauses / request / results` 三段式。
+
+## 6. 代码位置
+
+- 清单对应的触发点：`src/DB/Row.php`、`src/WP/Query/AbstractQuery.php`、`src/Cache/RateLimiter.php`、`src/Application.php`
+- meta 白名单触发点：`src/WP/Query/MetaDataLoader.php` 的 `publicMetaKeys()`，filter 名由 `PostDataLoader` / `UserDataLoader` 构造时以 `filter` 选项传入。
+- 查询层标签声明：`src/WP/Query/PostsQuery.php`、`src/WP/Query/UsersQuery.php` 的 `hooks()`
+- 数据访问层 `{object}` 取值：`src/WP/DB/` 各子类的 `$object`
+- 机制与约束：`docs/10-Hook钩子.md`
+- 唯一挂载点：`default-hooks.php`

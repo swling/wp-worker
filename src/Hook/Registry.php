@@ -125,7 +125,7 @@ final class Registry {
 	}
 
 	/**
-	 * 首个请求开始时锁定注册：worker 模式下 hooks.php 只在启动期加载，
+	 * 首个请求开始时锁定注册：worker 模式下 default-hooks.php 只在启动期加载，
 	 * 请求里注册会让回调泄漏到后续请求。
 	 * @return void 无返回值，锁定后不可再注册或移除
 	 */
@@ -138,7 +138,7 @@ final class Registry {
 	 */
 	private static function assertUnlocked(): void {
 		if ( static::$locked ) {
-			throw new LogicException( '钩子只能在请求处理开始前注册；worker 模式下请写在根目录 hooks.php。' );
+			throw new LogicException( '钩子只能在请求处理开始前注册；worker 模式下请写在根目录 default-hooks.php。' );
 		}
 	}
 

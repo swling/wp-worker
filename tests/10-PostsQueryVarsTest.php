@@ -115,14 +115,21 @@ test( 'PostsQueryVars：白名单与 JSON 结构化参数', static function (): 
 } );
 
 test( 'PostsQueryVars：搜索词 false 不被当成布尔开关', static function (): void {
-	postsQueryFixture();
+	$allow = static fn (): array => array( 'color', 'price' );
+	add_filter( 'wpapi_posts_public_meta', $allow );
 
-	$false = postsApiResponse( array( 'search' => 'false' ) );
-	assertSame( 200, $false['status'] );
-	assertSame( array(), $false['data']['items'] );
+	try {
+		postsQueryFixture();
 
-	$cacheOff = postsApiResponse( array( 'post__in' => '1', 'update_post_meta_cache' => 'false' ) );
-	assertSame( array( 'color' => array( 'blue' ), 'price' => array( '10' ) ), $cacheOff['data']['items'][0]['meta'] );
+		$false = postsApiResponse( array( 'search' => 'false' ) );
+		assertSame( 200, $false['status'] );
+		assertSame( array(), $false['data']['items'] );
+
+		$cacheOff = postsApiResponse( array( 'post__in' => '1', 'update_post_meta_cache' => 'false' ) );
+		assertSame( array( 'color' => array( 'blue' ), 'price' => array( '10' ) ), $cacheOff['data']['items'][0]['meta'] );
+	} finally {
+		remove_filter( 'wpapi_posts_public_meta', $allow );
+	}
 } );
 
 test( 'PostsQueryVars：非法值抛异常', static function (): void {
@@ -199,22 +206,36 @@ test( 'Posts 接口：搜索自定义 post_type 不受白名单限制', static f
 	assertSame( array( 6 ), array_column( $response['data']['items'], 'ID' ) );
 } );
 
-test( 'Posts 接口：输出每行附带 meta 与 terms', static function (): void {
+test( 'Posts 接口：默认不公开 meta，terms 仍输出', static function (): void {
 	postsQueryFixture();
 
-	$response = postsApiResponse( array( 'post__in' => '1' ) );
-	$item     = $response['data']['items'][0];
+	$item = postsApiResponse( array( 'post__in' => '1' ) )['data']['items'][0];
 
-	assertSame( array( 'color' => array( 'blue' ), 'price' => array( '10' ) ), $item['meta'] );
+	assertSame( array(), $item['meta'] );
 	assertSame( array( 'category' => array( 10, 11 ) ), $item['terms'] );
+} );
 
-	$noCache = postsApiResponse( array(
-		'post__in'               => '1',
-		'cache_results'          => 'false',
-		'update_post_meta_cache' => 'false',
-		'update_post_term_cache' => 'false',
-	) );
+test( 'Posts 接口：白名单决定公开哪些 meta，缓存开关不影响输出', static function (): void {
+	$allow = static fn (): array => array( 'color' );
+	add_filter( 'wpapi_posts_public_meta', $allow );
 
-	assertSame( $item['meta'], $noCache['data']['items'][0]['meta'] );
-	assertSame( $item['terms'], $noCache['data']['items'][0]['terms'] );
+	try {
+		postsQueryFixture();
+
+		$item = postsApiResponse( array( 'post__in' => '1' ) )['data']['items'][0];
+		assertSame( array( 'color' => array( 'blue' ) ), $item['meta'] );
+		assertSame( array( 'category' => array( 10, 11 ) ), $item['terms'] );
+
+		$noCache = postsApiResponse( array(
+			'post__in'               => '1',
+			'cache_results'          => 'false',
+			'update_post_meta_cache' => 'false',
+			'update_post_term_cache' => 'false',
+		) );
+
+		assertSame( $item['meta'], $noCache['data']['items'][0]['meta'] );
+		assertSame( $item['terms'], $noCache['data']['items'][0]['terms'] );
+	} finally {
+		remove_filter( 'wpapi_posts_public_meta', $allow );
+	}
 } );

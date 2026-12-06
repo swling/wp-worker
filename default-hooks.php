@@ -62,3 +62,12 @@ add_filter( 'wpapi_posts_clauses', static function ( array $clauses, array $args
 
 	return $clauses;
 }, 10, 2 );
+
+/**
+ * 应用示例：接口输出时只公开指定 meta，其余一律不对外输出。
+ *
+ * 回调第一个参数是上一轮过滤器的白名单（默认为空数组），这里直接返回要公开的键。
+ * user 侧放行 description 与 wnd_meta，post 侧只放行 wnd_meta。
+ */
+add_filter( 'wpapi_users_public_meta', static fn ( array $keys ): array => array( 'description', 'wnd_meta' ) );
+add_filter( 'wpapi_posts_public_meta', static fn ( array $keys ): array => array( 'wnd_meta' ) );

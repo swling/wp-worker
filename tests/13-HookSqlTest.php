@@ -4,10 +4,10 @@ declare( strict_types=1 );
 use App\WP\Query\PostsQuery;
 
 /**
- * 验证根目录 hooks.php 的 wpapi_posts_clauses filter 在真实查询链路中生效：
+ * 验证根目录 default-hooks.php 的 wpapi_posts_clauses filter 在真实查询链路中生效：
  * 搜索条件被改为只匹配 post_title，不再匹配 post_content。
  */
-test( 'hooks.php：搜索 filter 通过 clauses 钩子生效', static function (): void {
+test( 'default-hooks.php：搜索 filter 通过 clauses 钩子生效', static function (): void {
 	$wpdb  = postsQueryFixture();
 	$medoo = $wpdb->medoo();
 	$medoo->insert( 'posts', array(

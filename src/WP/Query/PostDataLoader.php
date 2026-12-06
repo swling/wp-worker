@@ -4,32 +4,30 @@ declare( strict_types=1 );
 namespace App\WP\Query;
 
 use App\Cache\ObjectCache;
+use App\WP\DB\PostMeta;
 use App\WP\DB\Wpdb;
 use LogicException;
-
-use function maybe_unserialize;
 
 /**
  * posts 结果集的 meta / term 批量预取与读取。
  *
- * 批量查 posts 后逐条读 meta / term 会形成 N+1；本类用一条 IN 查询取回整批数据，
- * 按 post_id 分组写进 ObjectCache 的请求内 store。只读写 runtime，不写 Redis：
- * 数据在单次请求内有效，由 Application::handle() 每请求 resetRuntime() 清空。
- * 读取未命中时按 post_id 单查一次并回填，避免半缓存造成后续重复查询。
+ * meta 的批量预取、请求内缓存与白名单收窄统一交给 MetaDataLoader；term 的链路
+ * 因涉及三表联表（Row 单表基类覆盖不了）留在本类。两者共用同一套请求内缓存模式：
+ * 只读写 runtime，不写 Redis，数据在单次请求内有效，由 Application::handle()
+ * 每请求 resetRuntime() 清空；读取未命中时按 post_id 单查一次并回填。
  */
 final class PostDataLoader {
-	/** 请求内缓存组名，避开 WP 的 post_meta / {$taxonomy}_relationships 键格式。 */
-	private const META_GROUP = 'wpapi_post_meta';
-
-	private const TERM_GROUP = 'wpapi_post_terms';
-
 	/** 单条 IN 查询的 ID 上限。 */
 	private const CHUNK_SIZE = 100;
 
+	private const TERM_GROUP = 'wpapi_post_terms';
+
 	private readonly Wpdb $wpdb;
 
+	private readonly MetaDataLoader $metaLoader;
+
 	/**
-	 * 从 $GLOBALS['wpdb'] 取当前域名的连接，与 Row 的取连接方式一致。
+	 * 从 $GLOBALS['wpdb'] 取当前域名的连接：meta 走 Row 封装，term 联表仍需裸写。
 	 */
 	public function __construct() {
 		global $wpdb;
@@ -38,7 +36,12 @@ final class PostDataLoader {
 			throw new LogicException( 'PostDataLoader 需要 $GLOBALS[\'wpdb\'] 已初始化为 Wpdb 实例' );
 		}
 
-		$this->wpdb = $wpdb;
+		$this->wpdb       = $wpdb;
+		$this->metaLoader = new MetaDataLoader( new PostMeta(), array(
+			'field'       => 'post_id',
+			'cache_group' => 'wpapi_post_meta',
+			'filter'      => 'wpapi_posts_public_meta',
+		) );
 	}
 
 	/**
@@ -68,35 +71,12 @@ final class PostDataLoader {
 		}
 
 		if ( ! empty( $args['update_post_meta_cache'] ) ) {
-			$this->primeMeta( $ids );
+			$this->metaLoader->prime( $ids );
 		}
 
 		if ( ! empty( $args['update_post_term_cache'] ) ) {
 			$this->primeTerms( $ids );
 		}
-	}
-
-	/**
-	 * 读取一个 post 的 meta；未预取时单查一次并回填。
-	 *
-	 * $key 为 null 返回整组映射 meta_key => 值列表；指定键时 $single 决定
-	 * 返回首个值还是值列表。未命中的键返回 null 或空数组，可据此判断「不存在」。
-	 *
-	 * @param int      $postId 文章 ID。
-	 * @param ?string  $key    meta 键；null 表示读取全部。
-	 * @param bool     $single 指定键时是否只返回首个值。
-	 * @return mixed 整组映射、单个值或值列表。
-	 */
-	public function meta( int $postId, ?string $key = null, bool $single = true ): mixed {
-		$all = $this->loadMeta( $postId );
-
-		if ( $key === null ) {
-			return $all;
-		}
-
-		$values = $all[ $key ] ?? array();
-
-		return $single ? ( $values[0] ?? null ) : $values;
 	}
 
 	/**
@@ -119,18 +99,7 @@ final class PostDataLoader {
 	}
 
 	/**
-	 * 写入或删除 meta / term 后丢弃该 post 的请求内数据，避免同请求内读到旧值。
-	 *
-	 * @param int $postId 文章 ID。
-	 * @return void 无返回值。
-	 */
-	public function forget( int $postId ): void {
-		ObjectCache::delete( $postId, static::META_GROUP );
-		ObjectCache::delete( $postId, static::TERM_GROUP );
-	}
-
-	/**
-	 * 给结果行挂上 meta / term，供接口直接输出。
+	 * 给结果行挂上公开 meta / term，供接口直接输出。
 	 *
 	 * 默认开关下 prime() 已把数据放进请求内 store，这里只读内存；若调用方关闭了
 	 * 预热开关，读取会按 post 单查并回填，输出契约不随缓存开关变化。
@@ -151,29 +120,13 @@ final class PostDataLoader {
 				continue;
 			}
 
-			$row['meta']  = $this->meta( $id );
+			$row['meta']  = $this->metaLoader->meta( $id );
 			$row['terms'] = $this->terms( $id );
 		}
 
 		unset( $row );
 
 		return $rows;
-	}
-
-	/**
-	 * 批量写入 meta 请求内缓存，无 meta 的 post 也写入空数组占位。
-	 *
-	 * @param array<int, int> $ids 文章 ID 列表。
-	 * @return void 无返回值。
-	 */
-	private function primeMeta( array $ids ): void {
-		foreach ( array_chunk( $ids, static::CHUNK_SIZE ) as $chunk ) {
-			$grouped = $this->loadMetaRows( $chunk );
-
-			foreach ( $chunk as $id ) {
-				ObjectCache::setRuntime( $id, static::META_GROUP, $grouped[ $id ] ?? array() );
-			}
-		}
 	}
 
 	/**
@@ -190,26 +143,6 @@ final class PostDataLoader {
 				ObjectCache::setRuntime( $id, static::TERM_GROUP, $grouped[ $id ] ?? array() );
 			}
 		}
-	}
-
-	/**
-	 * 读取单个 post 的整组 meta，未命中时查库并回填。
-	 *
-	 * @param int $postId 文章 ID。
-	 * @return array<string, array<int, mixed>> meta_key => 值列表。
-	 */
-	private function loadMeta( int $postId ): array {
-		$found = false;
-		$data  = ObjectCache::getRuntime( $postId, static::META_GROUP, $found );
-
-		if ( $found ) {
-			return is_array( $data ) ? $data : array();
-		}
-
-		$data = $this->loadMetaRows( array( $postId ) )[ $postId ] ?? array();
-		ObjectCache::setRuntime( $postId, static::META_GROUP, $data );
-
-		return $data;
 	}
 
 	/**
@@ -230,30 +163,6 @@ final class PostDataLoader {
 		ObjectCache::setRuntime( $postId, static::TERM_GROUP, $data );
 
 		return $data;
-	}
-
-	/**
-	 * 一条 IN 查询取回指定 post 的全部 meta，按 post_id 与 meta_key 分组。
-	 *
-	 * @param array<int, int> $ids 文章 ID 列表。
-	 * @return array<int, array<string, array<int, mixed>>> post_id => meta_key => 值列表。
-	 */
-	private function loadMetaRows( array $ids ): array {
-		$sql = 'SELECT post_id, meta_key, meta_value FROM ' . $this->wpdb->postmeta
-			. ' WHERE post_id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')'
-			. ' ORDER BY meta_id';
-
-		$rows = $this->wpdb->get_results( $this->wpdb->prepare( $sql, $ids ), ARRAY_A );
-
-		$grouped = array();
-
-		foreach ( $rows as $row ) {
-			$postId = (int) $row['post_id'];
-			$key    = (string) $row['meta_key'];
-			$grouped[ $postId ][ $key ][] = maybe_unserialize( $row['meta_value'] );
-		}
-
-		return $grouped;
 	}
 
 	/**

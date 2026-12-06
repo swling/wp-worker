@@ -8,8 +8,9 @@ use App\WP\DB\Wpdb;
 /**
  * posts 查询编排类：参考 WP_Query 精简而来。
  *
- * 只保留 posts 专属部分：默认参数、posts 字段条件、tax_query、绑定与钩子名。
+ * 只保留 posts 专属部分：默认参数、posts 字段条件、tax_query、绑定、钩子名与输出列白名单。
  * 分页、SQL 拼装、排序、meta_query / date_query 由 AbstractQuery 统一处理。
+ * 输出列在 selectColumns() 收窄，排除 post_password / post_content_filtered 等不宜外泄的列。
  *
  * 扩展点（回调第二个参数均为本次查询参数，需 acceptedArgs=2）：
  * - wpapi_posts_clauses：过滤 array( join, where, groupby, orderby, limit )；
@@ -44,6 +45,27 @@ final class PostsQuery extends AbstractQuery {
 
 	/** @var array<int, string> */
 	private const DATE_COLUMNS = array( 'post_date', 'post_modified' );
+
+	/** @var array<int, string> */
+	private const OUTPUT_COLUMNS = array(
+		'ID',
+		'post_author',
+		'post_date',
+		'post_date_gmt',
+		'post_title',
+		'post_content',
+		'post_excerpt',
+		'post_status',
+		'post_name',
+		'post_parent',
+		'guid',
+		'menu_order',
+		'post_type',
+		'post_mime_type',
+		'comment_count',
+		'post_modified',
+		'post_modified_gmt',
+	);
 
 	private readonly PostsFieldQuery $fields;
 
@@ -87,6 +109,19 @@ final class PostsQuery extends AbstractQuery {
 	 */
 	public function attachMetaAndTerms( array $rows ): array {
 		return $this->loader->attach( $rows );
+	}
+
+	/**
+	 * 输出列收窄到白名单，排除 post_password 等不宜外泄的列。
+	 *
+	 * @return string SELECT 与 FROM 之间的列表达式
+	 */
+	#[\Override]
+	protected function selectColumns(): string {
+		$table   = $this->bindings->table;
+		$columns = array_map( static fn ( string $column ): string => $table . '.' . $column, static::OUTPUT_COLUMNS );
+
+		return implode( ', ', $columns );
 	}
 
 	/**

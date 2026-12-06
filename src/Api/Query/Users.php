@@ -1,0 +1,87 @@
+<?php
+declare( strict_types=1 );
+
+namespace App\Api\Query;
+
+use App\Api\QueryApi;
+use App\Http\HttpException;
+use App\Http\Request;
+use App\WP\Query\UsersQuery;
+use App\WP\Query\UsersQueryVars;
+use InvalidArgumentException;
+
+/**
+ * GET /api/query/users
+ *
+ * 用户列表：查询串经 UsersQueryVars 转成 WP_User_Query 风格参数，交给 UsersQuery 执行。
+ * items 每行附带 meta；对外仍返回 has_more / page / per_page，多取一条判断 has_more。
+ * 输出列在查询层收窄到白名单，不含 user_pass 等敏感字段。
+ */
+final class Users extends QueryApi {
+	/**
+	 * 列表查询依赖 users 与筛选条件涉及的 usermeta 表，任一表代际变化即失效缓存。
+	 *
+	 * @return array<int, string>
+	 */
+	#[\Override]
+	protected function cacheTables(): array {
+		return array( 'users', 'usermeta' );
+	}
+
+	/**
+	 * 参数转换与校验由 UsersQueryVars 完成，这里只把非法形态转成 400。
+	 *
+	 * @return array<string, mixed>
+	 */
+	#[\Override]
+	protected function validate( Request $request ): array {
+		try {
+			$args = UsersQueryVars::parse( $request->query() );
+		} catch ( InvalidArgumentException $e ) {
+			throw HttpException::badRequest( 'invalid_query', $e->getMessage() );
+		}
+
+		return array(
+			'args'     => $args,
+			'page'     => $args['paged'],
+			'per_page' => $args['posts_per_page'],
+		);
+	}
+
+	/**
+	 * 执行一次 UsersQuery；查询参数错误由查询类抛出后转成 400。
+	 *
+	 * @param array<string, mixed> $input
+	 * @return array<string, mixed>
+	 */
+	#[\Override]
+	protected function query( array $input ): array {
+		$args = $input['args'];
+
+		// 显式给 offset，避免多取一条后 UsersQuery 按放大过的 per_page 计算翻页偏移。
+		$args['posts_per_page'] = $input['per_page'] + 1;
+		$args['offset']         = ( $input['page'] - 1 ) * $input['per_page'];
+
+		try {
+			$query = new UsersQuery();
+			$rows  = $query->query( $args );
+		} catch ( InvalidArgumentException $e ) {
+			throw HttpException::badRequest( 'invalid_query', $e->getMessage() );
+		}
+
+		$hasMore = count( $rows ) > $input['per_page'];
+
+		if ( $hasMore ) {
+			array_pop( $rows );
+		}
+
+		$rows = $query->attachMeta( $rows );
+
+		return array(
+			'items'    => $rows,
+			'has_more' => $hasMore,
+			'page'     => $input['page'],
+			'per_page' => $input['per_page'],
+		);
+	}
+}

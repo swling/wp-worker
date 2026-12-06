@@ -177,6 +177,15 @@ abstract class AbstractQuery {
 	}
 
 	/**
+	 * SELECT 的输出列；默认取全表列，含敏感列的表在子类收窄为白名单。
+	 *
+	 * @return string SELECT 与 FROM 之间的列表达式
+	 */
+	protected function selectColumns(): string {
+		return $this->bindings->table . '.*';
+	}
+
+	/**
 	 * 按子句拼出完整 SELECT；子句顺序固定，钩子可替换任意片段。
 	 *
 	 * @param array<string, string> $clauses join / where / groupby / orderby / limit
@@ -184,7 +193,7 @@ abstract class AbstractQuery {
 	 */
 	protected function buildSql( array $clauses ): string {
 		$table = $this->bindings->table;
-		$sql   = 'SELECT ' . $table . '.* FROM ' . $table;
+		$sql   = 'SELECT ' . $this->selectColumns() . ' FROM ' . $table;
 
 		if ( $clauses['join'] !== '' ) {
 			$sql .= ' ' . $clauses['join'];

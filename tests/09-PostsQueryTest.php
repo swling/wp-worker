@@ -35,14 +35,25 @@ function postsQueryFixture(): Wpdb {
 		ID INTEGER PRIMARY KEY,
 		post_author INTEGER DEFAULT 0,
 		post_date TEXT DEFAULT "",
-		post_modified TEXT DEFAULT "",
-		post_title TEXT DEFAULT "",
+		post_date_gmt TEXT DEFAULT "",
 		post_content TEXT DEFAULT "",
-		post_name TEXT DEFAULT "",
+		post_title TEXT DEFAULT "",
+		post_excerpt TEXT DEFAULT "",
 		post_status TEXT DEFAULT "publish",
-		post_type TEXT DEFAULT "post",
+		comment_status TEXT DEFAULT "open",
+		ping_status TEXT DEFAULT "open",
+		post_password TEXT DEFAULT "",
+		post_name TEXT DEFAULT "",
+		to_ping TEXT DEFAULT "",
+		pinged TEXT DEFAULT "",
+		post_modified TEXT DEFAULT "",
+		post_modified_gmt TEXT DEFAULT "",
+		post_content_filtered TEXT DEFAULT "",
 		post_parent INTEGER DEFAULT 0,
+		guid TEXT DEFAULT "",
 		menu_order INTEGER DEFAULT 0,
+		post_type TEXT DEFAULT "post",
+		post_mime_type TEXT DEFAULT "",
 		comment_count INTEGER DEFAULT 0
 	)' );
 	$medoo->exec( 'CREATE TABLE wp_terms ( term_id INTEGER PRIMARY KEY, name TEXT, slug TEXT )' );
@@ -88,7 +99,7 @@ function postsQueryFixture(): Wpdb {
 	)' );
 
 	$posts = array(
-		array( 'ID' => 1, 'post_title' => 'Alpha', 'post_author' => 2, 'post_name' => 'alpha', 'menu_order' => 3, 'post_date' => '2026-01-01 00:00:00', 'post_modified' => '2026-06-01 00:00:00' ),
+		array( 'ID' => 1, 'post_title' => 'Alpha', 'post_author' => 2, 'post_name' => 'alpha', 'menu_order' => 3, 'post_date' => '2026-01-01 00:00:00', 'post_modified' => '2026-06-01 00:00:00', 'post_password' => 'secret_hash', 'to_ping' => 'https://ping.example.com', 'post_content_filtered' => 'raw' ),
 		array( 'ID' => 2, 'post_title' => 'Beta', 'post_author' => 3, 'post_name' => 'beta', 'menu_order' => 1, 'post_parent' => 1, 'post_date' => '2026-01-02 00:00:00', 'post_modified' => '2026-06-02 00:00:00' ),
 		array( 'ID' => 3, 'post_title' => 'Gamma', 'post_author' => 2, 'post_name' => 'gamma', 'menu_order' => 2, 'post_type' => 'page', 'post_date' => '2026-01-03 00:00:00', 'post_modified' => '2026-06-03 00:00:00' ),
 		array( 'ID' => 4, 'post_title' => 'Draft Alpha', 'post_author' => 3, 'post_name' => 'draft-alpha', 'post_status' => 'draft', 'menu_order' => 0, 'post_date' => '2026-01-04 00:00:00', 'post_modified' => '2026-06-04 00:00:00' ),
@@ -203,6 +214,19 @@ test( '排序与分页：orderby 白名单、paged、offset 与不限制条数',
 	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'posts_per_page' => 0 ) ) );
 } );
 
+test( 'PostsQuery：输出列收窄，不含敏感字段', static function (): void {
+	$wpdb = postsQueryFixture();
+	$rows = ( new PostsQuery() )->query( array( 'p' => 1 ) );
+
+	assertSame( array( 1 ), postsQueryIds( $rows ) );
+	assertFalse( array_key_exists( 'post_password', $rows[0] ) );
+	assertFalse( array_key_exists( 'post_content_filtered', $rows[0] ) );
+	assertFalse( array_key_exists( 'to_ping', $rows[0] ) );
+	assertFalse( array_key_exists( 'pinged', $rows[0] ) );
+	assertSame( 'Alpha', $rows[0]['post_title'] );
+	assertSame( 'secret_hash', $wpdb->medoo()->get( 'posts', 'post_password', array( 'ID' => 1 ) ) );
+} );
+
 test( 'SQL 钩子：子句过滤与最终语句过滤都生效', static function (): void {
 	$wpdb  = postsQueryFixture();
 	$query = new PostsQuery();
@@ -267,79 +291,93 @@ test( '结果钩子：接收结果行与缓存参数并可改写返回值', stat
 } );
 
 test( '批量预取：posts + meta + term 各一条 SQL，后续逐条读取不再查库', static function (): void {
-	$wpdb   = postsQueryFixture();
-	$query  = new PostsQuery();
-	$loader = new PostDataLoader();
+	$allow = static fn (): array => array( 'color', 'price' );
+	add_filter( 'wpapi_posts_public_meta', $allow );
 
-	$before = $wpdb->medoo()->queryCount();
-	$rows   = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC' ) );
-	$after  = $wpdb->medoo()->queryCount();
+	try {
+		$wpdb   = postsQueryFixture();
+		$query  = new PostsQuery();
+		$loader = new PostDataLoader();
 
-	assertSame( array( 1, 2, 5 ), postsQueryIds( $rows ) );
-	assertSame( 3, $after - $before, 'posts、meta、term 各一条 SQL' );
+		$before = $wpdb->medoo()->queryCount();
+		$rows   = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC' ) );
+		$after  = $wpdb->medoo()->queryCount();
 
-	$reads = $wpdb->medoo()->queryCount();
+		assertSame( array( 1, 2, 5 ), postsQueryIds( $rows ) );
+		assertSame( 3, $after - $before, 'posts、meta、term 各一条 SQL' );
 
-	assertSame( 'blue', $loader->meta( 1, 'color' ) );
-	assertSame( array( '10' ), $loader->meta( 1, 'price', false ) );
-	assertSame( null, $loader->meta( 5, 'color' ) );
-	assertSame(
-		array( 'color' => array( 'blue' ), 'price' => array( '10' ) ),
-		$loader->meta( 1 )
-	);
-	assertSame( array( 10, 11 ), $loader->terms( 1, 'category' ) );
-	assertSame( array( 11 ), $loader->terms( 2, 'category' ) );
-	assertSame( array(), $loader->terms( 5, 'category' ) );
-	assertSame( array( 'category' => array( 10, 11 ) ), $loader->terms( 1 ) );
-	assertSame( $reads, $wpdb->medoo()->queryCount(), '预取命中后不再查库' );
+		$reads    = $wpdb->medoo()->queryCount();
+		$attached = $loader->attach( $rows );
+
+		assertSame( array( 'color' => array( 'blue' ), 'price' => array( '10' ) ), $attached[0]['meta'] );
+		assertSame( array( 'color' => array( 'red' ), 'price' => array( '20' ) ), $attached[1]['meta'] );
+		assertSame( array(), $attached[2]['meta'], 'post 5 无 meta' );
+		assertSame( array( 10, 11 ), $loader->terms( 1, 'category' ) );
+		assertSame( array( 11 ), $loader->terms( 2, 'category' ) );
+		assertSame( array(), $loader->terms( 5, 'category' ) );
+		assertSame( array( 'category' => array( 10, 11 ) ), $loader->terms( 1 ) );
+		assertSame( $reads, $wpdb->medoo()->queryCount(), '预取命中后不再查库' );
+	} finally {
+		remove_filter( 'wpapi_posts_public_meta', $allow );
+	}
 } );
 
 test( '预取开关：关闭后不额外查询，读取按 post 单查回填', static function (): void {
-	$wpdb   = postsQueryFixture();
-	$query  = new PostsQuery();
-	$loader = new PostDataLoader();
-
-	$before = $wpdb->medoo()->queryCount();
-	$query->query( array( 'posts_per_page' => -1, 'order' => 'ASC', 'cache_results' => false ) );
-	assertSame( $before + 1, $wpdb->medoo()->queryCount(), 'cache_results=false 只查 posts' );
-
-	assertSame( 'blue', $loader->meta( 1, 'color' ) );
-	assertSame( $before + 2, $wpdb->medoo()->queryCount(), '首次读 meta 单查一次' );
-	assertSame( 'blue', $loader->meta( 1, 'color' ) );
-	assertSame( array( 10, 11 ), $loader->terms( 1, 'category' ) );
-	assertSame( $before + 3, $wpdb->medoo()->queryCount(), 'meta 命中，首次读 term 单查一次' );
-
-	$query->query( array(
-		'posts_per_page'         => -1,
-		'order'                  => 'ASC',
-		'update_post_meta_cache' => false,
-		'update_post_term_cache' => false,
-	) );
-	assertSame( $before + 4, $wpdb->medoo()->queryCount(), '两个开关关闭时只查 posts' );
-} );
-
-test( '预取基于结果钩子改写后的行，forget 可丢弃请求内数据', static function (): void {
-	$wpdb   = postsQueryFixture();
-	$query  = new PostsQuery();
-	$loader = new PostDataLoader();
-
-	$onlySecond = static fn ( array $rows ): array => array_slice( $rows, 1, 1 );
-	add_filter( 'wpapi_posts_results', $onlySecond, 10, 1 );
+	$allow = static fn (): array => array( 'color' );
+	add_filter( 'wpapi_posts_public_meta', $allow );
 
 	try {
-		$rows = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC' ) );
+		$wpdb   = postsQueryFixture();
+		$query  = new PostsQuery();
+		$loader = new PostDataLoader();
+
+		$before = $wpdb->medoo()->queryCount();
+		$query->query( array( 'posts_per_page' => -1, 'order' => 'ASC', 'cache_results' => false ) );
+		assertSame( $before + 1, $wpdb->medoo()->queryCount(), 'cache_results=false 只查 posts' );
+
+		$attached = $loader->attach( array( array( 'ID' => 1 ) ) );
+		assertSame( $before + 3, $wpdb->medoo()->queryCount(), 'meta、term 各单查一次' );
+		assertSame( array( 'color' => array( 'blue' ) ), $attached[0]['meta'] );
+		assertSame( array( 10, 11 ), $attached[0]['terms']['category'] );
+
+		$query->query( array(
+			'posts_per_page'         => -1,
+			'order'                  => 'ASC',
+			'update_post_meta_cache' => false,
+			'update_post_term_cache' => false,
+		) );
+		assertSame( $before + 4, $wpdb->medoo()->queryCount(), '两个开关关闭时只查 posts' );
 	} finally {
-		remove_filter( 'wpapi_posts_results', $onlySecond, 10 );
+		remove_filter( 'wpapi_posts_public_meta', $allow );
 	}
+} );
 
-	assertSame( array( 2 ), postsQueryIds( $rows ) );
-	$before = $wpdb->medoo()->queryCount();
-	assertSame( 'red', $loader->meta( 2, 'color' ) );
-	assertSame( $before, $wpdb->medoo()->queryCount(), '只有改写后的行被预取' );
+test( '预取基于结果钩子改写后的行', static function (): void {
+	$allow = static fn (): array => array( 'color' );
+	add_filter( 'wpapi_posts_public_meta', $allow );
 
-	$loader->forget( 2 );
-	assertSame( 'red', $loader->meta( 2, 'color' ) );
-	assertSame( $before + 1, $wpdb->medoo()->queryCount(), 'forget 后重新查库' );
+	try {
+		$wpdb   = postsQueryFixture();
+		$query  = new PostsQuery();
+		$loader = new PostDataLoader();
+
+		$onlySecond = static fn ( array $rows ): array => array_slice( $rows, 1, 1 );
+		add_filter( 'wpapi_posts_results', $onlySecond, 10, 1 );
+
+		try {
+			$rows = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC' ) );
+		} finally {
+			remove_filter( 'wpapi_posts_results', $onlySecond, 10 );
+		}
+
+		assertSame( array( 2 ), postsQueryIds( $rows ) );
+		$before   = $wpdb->medoo()->queryCount();
+		$attached = $loader->attach( $rows );
+		assertSame( array( 'color' => array( 'red' ) ), $attached[0]['meta'] );
+		assertSame( $before, $wpdb->medoo()->queryCount(), '只有改写后的行被预取' );
+	} finally {
+		remove_filter( 'wpapi_posts_public_meta', $allow );
+	}
 } );
 
 test( 'tax_query：IN / NOT IN / AND 与 relation 组合', static function (): void {

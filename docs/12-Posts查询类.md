@@ -6,14 +6,14 @@
 ## 1. 职责划分
 
 - `src/WP/Query/AbstractQuery.php`：编排基类，统一默认值合并、分页、SQL 拼装、钩子触发与 meta / date 条件收集。
-- `src/WP/Query/PostsQuery.php`：posts 默认参数、posts 字段条件、tax_query、绑定与钩子名。
+- `src/WP/Query/PostsQuery.php`：posts 默认参数、posts 字段条件、tax_query、绑定、钩子名与输出列白名单。
 - `src/WP/Query/PostsFieldQuery.php`：posts 表字段条件，如类型、状态、作者、父子关系、包含排除、搜索。
 - `src/WP/Query/OrderQuery.php`：orderby / order，排序字段走白名单。
 - `src/WP/Query/TaxQuery.php`：tax_query 参数，生成分类关联条件。
 - `src/WP/Query/MetaQuery.php`：meta_query 参数，生成 meta 表关联条件。
 - `src/WP/Query/DateQuery.php`：date_query 参数，生成日期范围条件。
 - `src/WP/Query/QueryBindings.php`：表名、主键、外键与字段白名单，由调用方注入条件类。
-- `src/WP/Query/PostDataLoader.php`：结果集的 meta / term 批量预取与按 post_id 读取。
+- `src/WP/Query/PostDataLoader.php`：结果集的 meta / term 批量预取与按 post_id 读取；meta 部分委托 `MetaDataLoader`，term 联表查询留在本类。
 - `src/WP/Query/PostsQueryVars.php`：GET 查询串到查询参数的转换器，见第 8 节。
 
 构造函数从 `$GLOBALS['wpdb']` 取当前域名连接，与 `Row` 一致；多域名下无需传参。
@@ -35,6 +35,8 @@ $posts = $query->query( array(
 
 返回 `ARRAY_A` 行数组，无匹配时为空数组；不返回总数，需要分页总数字段请另做统计。
 
+输出列收窄在 `PostsQuery::selectColumns()`：只 SELECT ID、post_author、post_date、post_date_gmt、post_title、post_content、post_excerpt、post_status、post_name、post_parent、guid、menu_order、post_type、post_mime_type、comment_count、post_modified、post_modified_gmt，与 `GET /api/query/post` 的字段白名单一致。`post_password`、`post_content_filtered`、`to_ping`、`pinged` 不落地到结果行；`AbstractQuery::selectColumns()` 默认仍是 `表.*`，其他表按需覆盖。
+
 字段参数：`p`、`post_parent`、`author`、`post__in`、`post__not_in` 接受整数或整数数组；
 `post_type`、`post_status`、`post_name`、`name` 接受字符串或字符串数组；`s` 对标题和正文做 LIKE 匹配，通配符会被转义。
 
@@ -54,7 +56,7 @@ $posts = $query->query( array(
 
 `cache_results`、`update_post_meta_cache`、`update_post_term_cache` 默认 `true`。结果钩子执行后，`PostsQuery` 按这三个开关对最终返回的行批量预取 meta / term，做法见第 10 节。`cache_results=false` 只跳过预取，不会跳过结果钩子。
 
-在 `hooks.php` 中追加自定义过滤条件：
+在 `default-hooks.php` 中追加自定义过滤条件：
 
 ```php
 add_filter( 'wpapi_posts_clauses', static function ( array $clauses, array $args ): array {
@@ -68,7 +70,7 @@ add_filter( 'wpapi_posts_clauses', static function ( array $clauses, array $args
 
 自定义参数不会进入字段条件，但会原样传给钩子，调用方自行决定含义。走接口的查询串若需传入自定义参数，必须先在 `PostsQueryVars` 的白名单里登记，否则会被转换器忽略。
 
-根目录 `hooks.php` 有一个真实生效的例子：把 `wpapi_posts_clauses` 收到的搜索片段替换为只匹配 `post_title` 的条件，从而让搜索词忽略正文。它按 `args['s']` 用同一套 `esc_like` + `prepare` 重建整段条件再做精确替换，不用正则改已插值的 SQL，避免搜索词含引号或 `OR` 时被误伤。回归用例见 `tests/13-HookSqlTest.php`。
+根目录 `default-hooks.php` 有一个真实生效的例子：把 `wpapi_posts_clauses` 收到的搜索片段替换为只匹配 `post_title` 的条件，从而让搜索词忽略正文。它按 `args['s']` 用同一套 `esc_like` + `prepare` 重建整段条件再做精确替换，不用正则改已插值的 SQL，避免搜索词含引号或 `OR` 时被误伤。回归用例见 `tests/13-HookSqlTest.php`。
 
 ## 4. tax_query
 
@@ -160,7 +162,7 @@ $where = ( new App\WP\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
 `orderby` 与 `column` 的默认值为各自白名单的第一项；传 posts 字段给 users / comments 绑定会抛 `InvalidArgumentException`。
 `PostsFieldQuery` 与 `TaxQuery` 仍绑定 posts，不在复用范围内。
 
-`UsersQuery` / `CommentsQuery` 以后继承 `AbstractQuery`，各自只需提供 `makeBindings()`、`hooks()` 与 `where()`：前者返回该表的绑定，后者声明 `wpapi_users_*` / `wpapi_comments_*` 钩子，最后收集自己的字段条件。分页、排序、SQL 拼装与公共条件不用重写。
+`UsersQuery` 已继承 `AbstractQuery` 并接入接口，见 `docs/13-Users查询类.md`。新增这类查询只需提供 `makeBindings()`、`hooks()` 与 `where()`：前者返回该表的绑定，后者声明 `wpapi_users_*` / `wpapi_comments_*` 钩子，最后收集自己的字段条件。分页、排序、SQL 拼装与公共条件不用重写。输出含敏感列时再覆盖 `selectColumns()` 收窄列。
 
 ## 8. GET 参数转换
 
@@ -183,7 +185,7 @@ $where = ( new App\WP\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
 {"ID": 1, "post_title": "Alpha", "meta": {"color": ["blue"]}, "terms": {"category": [10, 11]}}
 ```
 
-`meta` 是 `meta_key => 值列表`，`terms` 是 `taxonomy => term_id 列表`。多取一条判断 `has_more`，显式传 `offset` 避免翻页偏移被放大。列表缓存依赖 posts / postmeta / term 相关表。
+`meta` 是 `meta_key => 值列表`，默认不公开任何键，由白名单 filter 决定输出哪些，见第 10 节；`terms` 是 `taxonomy => term_id 列表`，始终输出。多取一条判断 `has_more`，显式传 `offset` 避免翻页偏移被放大。列表缓存依赖 posts / postmeta / term 相关表。
 
 真机示例：
 
@@ -201,20 +203,13 @@ JSON 参数需 URL 编码；调试时看响应 `meta.sql` 可确认实际 SQL �
 
 数据只写请求内 store，不写 Redis；不加载 Redis 时也生效，由 `Application::handle()` 每请求清空。键名与 WP 的 `post_meta` / `{taxonomy}_relationships` 不同，避免与旧读取端互相干扰。
 
-消费端按 post_id 读取，未命中时单查一次并回填，不会重复查库：
-
-```php
-$loader = new App\WP\Query\PostDataLoader();
-$color  = $loader->meta( $postId, 'color' );
-$all    = $loader->meta( $postId );
-$terms  = $loader->terms( $postId, 'category' );
-```
-
-`meta()` 的第三个参数为 `false` 时返回该键的全部值，`true`（默认）只返回首个；`terms()` 返回 `term_id` 列表。写入或删除 meta / term 后调用 `$loader->forget( $postId )` 丢弃请求内数据，避免同请求内读到旧值。
+loader 对外只有两个方法：`prime()` 按开关批量预取，`attach()` 给结果行挂上 `meta` / `terms`。meta 与 term 的读取、未命中回填都在 loader 内部完成，不暴露单条读取入口。
 
 接口输出通过 `PostsQuery::attachMetaAndTerms()` 调用 `PostDataLoader::attach()` 挂上 `meta` / `terms`；`query()` 仍返回原始 posts 行，查询类语义不变。
 
-不读取 meta / term 的接口可把 `update_post_meta_cache` / `update_post_term_cache` 传 `false`，省掉这两条预取 SQL；`cache_results=false` 会一起关掉。关掉开关后读取端会按 post 单查回填，接口输出仍包含 `meta` / `terms`，只是失去批量预取的收益。
+postmeta 默认一个都不对外公开。要放行某些键，在 `default-hooks.php` 注册 `wpapi_posts_public_meta` filter 返回 meta_key 数组，如 `array( 'color' )`。过滤发生在 `meta()` 读取处，只影响对外输出，内部读取仍可读全部 meta；白名单为空时 `meta` 为空数组。`terms` 不属于 meta，不受这个 filter 影响，始终输出。详见 `docs/14-Hooks清单.md` 第 3 节。
+
+不读取 meta / term 的接口可把 `update_post_meta_cache` / `update_post_term_cache` 传 `false`，省掉这两条预取 SQL；`cache_results=false` 会一起关掉。关掉开关后读取端会按 post 单查回填，`meta` / `terms` 仍按上面的规则输出，只是失去批量预取的收益。
 
 ## 11. 异常与日志
 

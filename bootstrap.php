@@ -34,6 +34,6 @@ require_once __DIR__ . '/src/Function/meta.php';
 
 // 外部挂载点：先加载函数层，挂载代码才能直接调用 add_filter()。
 // 文件缺失时跳过，避免部署时漏带定制代码导致启动失败。
-if ( is_file( __DIR__ . '/hooks.php' ) ) {
-	require_once __DIR__ . '/hooks.php';
+if ( is_file( __DIR__ . '/default-hooks.php' ) ) {
+	require_once __DIR__ . '/default-hooks.php';
 }
