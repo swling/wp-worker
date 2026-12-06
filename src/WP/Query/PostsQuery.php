@@ -80,7 +80,7 @@ final class PostsQuery extends AbstractQuery {
 		parent::__construct();
 
 		$this->fields = new PostsFieldQuery( $this->wpdb );
-		$this->tax    = new TaxQuery( $this->wpdb );
+		$this->tax    = new TaxQuery( $this->wpdb, $this->bindings );
 		$this->loader = new PostDataLoader();
 	}
 
@@ -157,20 +157,30 @@ final class PostsQuery extends AbstractQuery {
 	}
 
 	/**
-	 * 收集 posts 字段、tax_query 与公共的 meta_query / date_query 条件。
+	 * 收集 posts 字段与公共的 meta_query / date_query 条件。
 	 *
 	 * @param array<string, mixed> $args 已合并默认值的查询参数
 	 * @return array<int, string> 已转义的条件片段
 	 */
 	#[\Override]
 	protected function where( array $args ): array {
-		$where = $this->fields->build( $args );
-		$tax   = $this->tax->build( $args['tax_query'] ?? array() );
+		return array_merge( $this->fields->build( $args ), $this->commonWhere( $args ) );
+	}
 
-		if ( $tax !== null ) {
-			$where[] = $tax;
+	/**
+	 * tax_query 的 JOIN / WHERE / GROUP BY 片段。
+	 *
+	 * @param array<string, mixed> $args 已合并默认值的查询参数
+	 * @return array{join: string, where: string, groupby: string} 附加到主查询的片段
+	 */
+	#[\Override]
+	protected function objectClauses( array $args ): array {
+		$tax = $this->tax->build( $args['tax_query'] ?? array() );
+
+		if ( $tax === null ) {
+			return array( 'join' => '', 'where' => '', 'groupby' => '' );
 		}
 
-		return array_merge( $where, $this->commonWhere( $args ) );
+		return $tax;
 	}
 }

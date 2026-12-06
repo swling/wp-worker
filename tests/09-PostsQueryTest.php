@@ -413,6 +413,59 @@ test( 'tax_query：slug / term_taxonomy_id / EXISTS / NOT EXISTS', static functi
 	assertSame( array( 5 ), postsQueryIds( $query->query( array( 'tax_query' => array( array( 'taxonomy' => 'category', 'operator' => 'NOT EXISTS' ) ) ) ) ) );
 } );
 
+test( 'tax_query：IN 走 term_taxonomy_id 索引与 GROUP BY', static function (): void {
+	postsQueryFixture();
+	$sql     = '';
+	$capture = static function ( string $captured ) use ( &$sql ): string {
+		$sql = $captured;
+
+		return $captured;
+	};
+
+	add_filter( 'wpapi_posts_request', $capture );
+
+	try {
+		$rows = ( new PostsQuery() )->query( array(
+			'tax_query' => array( array( 'taxonomy' => 'category', 'terms' => array( 10 ) ) ),
+		) );
+	} finally {
+		remove_filter( 'wpapi_posts_request', $capture );
+	}
+
+	assertSame( array( 1 ), postsQueryIds( $rows ) );
+	assertTrue( str_contains( $sql, 'LEFT JOIN wp_term_relationships ON wp_posts.ID = wp_term_relationships.object_id' ), $sql );
+	assertTrue( str_contains( $sql, 'wp_term_relationships.term_taxonomy_id IN (100)' ), $sql );
+	assertTrue( str_contains( $sql, 'GROUP BY wp_posts.ID' ), $sql );
+	assertFalse( str_contains( $sql, 'EXISTS' ), $sql );
+} );
+
+test( 'tax_query：多个 IN 条款使用不同别名', static function (): void {
+	postsQueryFixture();
+	$sql     = '';
+	$capture = static function ( string $captured ) use ( &$sql ): string {
+		$sql = $captured;
+
+		return $captured;
+	};
+
+	add_filter( 'wpapi_posts_request', $capture );
+
+	try {
+		$rows = ( new PostsQuery() )->query( array(
+			'tax_query' => array(
+				array( 'taxonomy' => 'category', 'terms' => array( 10 ) ),
+				array( 'taxonomy' => 'category', 'terms' => array( 11 ) ),
+			),
+		) );
+	} finally {
+		remove_filter( 'wpapi_posts_request', $capture );
+	}
+
+	assertSame( array( 1 ), postsQueryIds( $rows ) );
+	assertTrue( str_contains( $sql, 'LEFT JOIN wp_term_relationships AS tt1 ON wp_posts.ID = tt1.object_id' ), $sql );
+	assertTrue( str_contains( $sql, 'tt1.term_taxonomy_id IN (101)' ), $sql );
+} );
+
 test( 'tax_query：非法参数抛异常', static function (): void {
 	postsQueryFixture();
 	$query = new PostsQuery();

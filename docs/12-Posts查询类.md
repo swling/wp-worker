@@ -74,7 +74,7 @@ add_filter( 'wpapi_posts_clauses', static function ( array $clauses, array $args
 
 ## 4. tax_query
 
-`TaxQuery` 只生成 WHERE 条件，用 EXISTS 子查询关联 `term_relationships` / `term_taxonomy` / `terms`，不会因多分类产生重复 posts 行。
+`TaxQuery` 生成 JOIN / WHERE / GROUP BY 片段。`IN` 按 WP_Query 的方式先把 terms 按 taxonomy 解析成 `term_taxonomy_id`，再 `LEFT JOIN term_relationships` 用索引列过滤，最后按 `wp_posts.ID` 分组去重；这样由关联表驱动查询，避免每行 posts 都跑一遍相关子查询。`NOT IN` / `AND` 用子查询排除或计数，`EXISTS` / `NOT EXISTS` 仍用关联子查询判有无。
 
 支持的键：
 
@@ -162,7 +162,7 @@ $where = ( new App\WP\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
 `orderby` 与 `column` 的默认值为各自白名单的第一项；传 posts 字段给 users / comments 绑定会抛 `InvalidArgumentException`。
 `PostsFieldQuery` 与 `TaxQuery` 仍绑定 posts，不在复用范围内。
 
-`UsersQuery` 已继承 `AbstractQuery` 并接入接口，见 `docs/13-Users查询类.md`。新增这类查询只需提供 `makeBindings()`、`hooks()` 与 `where()`：前者返回该表的绑定，后者声明 `wpapi_users_*` / `wpapi_comments_*` 钩子，最后收集自己的字段条件。分页、排序、SQL 拼装与公共条件不用重写。输出含敏感列时再覆盖 `selectColumns()` 收窄列。
+`UsersQuery` 已继承 `AbstractQuery` 并接入接口，见 `docs/13-Users查询类.md`。新增这类查询只需提供 `makeBindings()`、`hooks()` 与 `where()`：前者返回该表的绑定，后者声明 `wpapi_users_*` / `wpapi_comments_*` 钩子，最后收集自己的字段条件。分页、排序、SQL 拼装与公共条件不用重写。输出含敏感列时再覆盖 `selectColumns()` 收窄列；需要追加表关联时再覆盖 `objectClauses()` 提供 JOIN / WHERE / GROUP BY。
 
 ## 8. GET 参数转换
 

@@ -64,11 +64,18 @@ abstract class AbstractQuery {
 			$args['orderby'] = $this->bindings->orderColumns[0];
 		}
 
+		$extra   = $this->objectClauses( $args );
+		$where   = $this->whereString( $args );
+
+		if ( $extra['where'] !== '' ) {
+			$where = $where === '' ? $extra['where'] : $where . ' AND ' . $extra['where'];
+		}
+
 		$hooks   = $this->hooks();
 		$clauses = array(
-			'join'    => '',
-			'where'   => $this->whereString( $args ),
-			'groupby' => '',
+			'join'    => $extra['join'],
+			'where'   => $where,
+			'groupby' => $extra['groupby'],
 			'orderby' => $this->order->build( $args ),
 			'limit'   => $this->limit( $args ),
 		);
@@ -103,6 +110,16 @@ abstract class AbstractQuery {
 	 * @return array<int, string> 已转义的条件片段
 	 */
 	abstract protected function where( array $args ): array;
+
+	/**
+	 * 对象专属的 JOIN / WHERE / GROUP BY 片段；默认没有附加片段。
+	 *
+	 * @param array<string, mixed> $args 已合并默认值的查询参数
+	 * @return array{join: string, where: string, groupby: string} 附加到主查询的片段
+	 */
+	protected function objectClauses( array $args ): array {
+		return array( 'join' => '', 'where' => '', 'groupby' => '' );
+	}
 
 	/**
 	 * meta_query / date_query 的公共 WHERE 片段。

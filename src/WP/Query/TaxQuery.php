@@ -7,14 +7,16 @@ use App\WP\DB\Wpdb;
 use InvalidArgumentException;
 
 /**
- * tax_query 参数：独立生成分类相关的 WHERE 条件，不修改主查询的字段与排序逻辑。
+ * tax_query 参数：生成分类相关的 JOIN / WHERE / GROUP BY 片段。
  *
  * 精简范围：支持 relation、taxonomy、field、terms、operator；
  * field 支持 term_id / term_taxonomy_id / slug / name，operator 支持 IN / NOT IN /
  * AND / EXISTS / NOT EXISTS。层级关系（include_children）不在本类范围内，
  * 需要包含子项时由调用方自行展开 terms。
  *
- * 每个条款用 EXISTS 子查询表达，避免 JOIN 造成 posts 行重复，也省掉 GROUP BY。
+ * IN 按 WP_Query 的方式生成：先把 terms 解析成 term_taxonomy_id，再 LEFT JOIN
+ * term_relationships 用索引列过滤，最后按主键分组去重。其余 operator 仍用子查询，
+ * 不产生重复行。
  */
 final class TaxQuery {
 	/** @var array<int, string> */
@@ -28,23 +30,31 @@ final class TaxQuery {
 
 	private readonly Wpdb $wpdb;
 
+	private readonly QueryBindings $bindings;
+
+	private int $aliasIndex = 0;
+
 	/**
-	 * @param Wpdb $wpdb 当前域名的 $wpdb 兼容实例，用于取表名与转义值
+	 * @param Wpdb          $wpdb     当前域名的 $wpdb 兼容实例，用于取表名与转义值
+	 * @param QueryBindings $bindings 主表及主键绑定，用于拼 JOIN 与 GROUP BY
 	 */
-	public function __construct( Wpdb $wpdb ) {
-		$this->wpdb = $wpdb;
+	public function __construct( Wpdb $wpdb, QueryBindings $bindings ) {
+		$this->wpdb     = $wpdb;
+		$this->bindings = $bindings;
 	}
 
 	/**
-	 * 把 tax_query 参数变成一个 WHERE 条件；参数为空时返回 null。
+	 * 把 tax_query 参数变成 SQL 片段；参数为空时返回 null。
 	 *
 	 * @param array<string, mixed> $taxQuery WP_Query 风格的 tax_query
-	 * @return ?string 已转义的条件片段，无有效条款时为 null
+	 * @return ?array{join: string, where: string, groupby: string} 已转义的 JOIN / WHERE / GROUP BY，无有效条款时为 null
 	 */
-	public function build( array $taxQuery ): ?string {
+	public function build( array $taxQuery ): ?array {
 		if ( $taxQuery === array() ) {
 			return null;
 		}
+
+		$this->aliasIndex = 0;
 
 		$relation = strtoupper( (string) ( $taxQuery['relation'] ?? 'AND' ) );
 
@@ -52,7 +62,9 @@ final class TaxQuery {
 			throw new InvalidArgumentException( 'tax_query 的 relation 只能是 AND 或 OR' );
 		}
 
-		$conditions = array();
+		$joins       = array();
+		$conditions  = array();
+		$sharedAlias = null;
 
 		foreach ( $taxQuery as $key => $clause ) {
 			if ( $key === 'relation' ) {
@@ -63,23 +75,43 @@ final class TaxQuery {
 				throw new InvalidArgumentException( 'tax_query 的条款必须是数组' );
 			}
 
-			$conditions[] = $this->buildClause( $clause );
+			$built = $this->buildClause( $clause, $relation, $sharedAlias );
+
+			if ( $built['join'] !== '' ) {
+				$joins[] = $built['join'];
+			}
+
+			if ( $built['where'] !== '' ) {
+				$conditions[] = $built['where'];
+			}
 		}
 
 		if ( $conditions === array() ) {
 			return null;
 		}
 
-		return '( ' . implode( ' ' . $relation . ' ', $conditions ) . ' )';
+		$where = $conditions[0];
+
+		if ( count( $conditions ) > 1 ) {
+			$where = '( ' . implode( ' ' . $relation . ' ', $conditions ) . ' )';
+		}
+
+		return array(
+			'join'    => implode( ' ', array_unique( $joins ) ),
+			'where'   => $where,
+			'groupby' => $joins === array() ? '' : $this->bindings->table . '.' . $this->bindings->primaryKey,
+		);
 	}
 
 	/**
-	 * 生成单个条款的条件。
+	 * 生成单个条款的 SQL 片段。
 	 *
-	 * @param array<string, mixed> $clause 单个 tax_query 条款
-	 * @return string 已转义的条件片段
+	 * @param array<string, mixed> $clause      单个 tax_query 条款
+	 * @param string               $relation    条款间关系，AND 或 OR
+	 * @param ?string              $sharedAlias OR 关系下可共用的 term_relationships 别名，按引用更新
+	 * @return array{join: string, where: string} 该条款的 JOIN 与 WHERE 片段
 	 */
-	private function buildClause( array $clause ): string {
+	private function buildClause( array $clause, string $relation, ?string &$sharedAlias ): array {
 		$taxonomy = $clause['taxonomy'] ?? '';
 
 		if ( ! is_string( $taxonomy ) ) {
@@ -109,98 +141,191 @@ final class TaxQuery {
 		$terms = $clause['terms'] ?? array();
 		$terms = is_array( $terms ) ? array_values( $terms ) : array( $terms );
 
-		if ( $operator === 'EXISTS' ) {
-			return 'EXISTS ( ' . $this->subquery( $taxonomy, $field, array() ) . ' )';
+		if ( $operator === 'EXISTS' || $operator === 'NOT EXISTS' ) {
+			$prefix = $operator === 'NOT EXISTS' ? 'NOT EXISTS ( ' : 'EXISTS ( ';
+
+			return array( 'join' => '', 'where' => $prefix . $this->existsSubquery( $taxonomy ) . ' )' );
 		}
 
-		if ( $operator === 'NOT EXISTS' ) {
-			return 'NOT EXISTS ( ' . $this->subquery( $taxonomy, $field, array() ) . ' )';
+		foreach ( $terms as $term ) {
+			if ( ! is_scalar( $term ) ) {
+				throw new InvalidArgumentException( 'tax_query 的 terms 必须是标量数组' );
+			}
 		}
 
 		if ( $terms === array() ) {
-			return $operator === 'NOT IN' ? '1 = 1' : '1 = 0';
+			$where = $operator === 'IN' ? '1 = 0' : '1 = 1';
+
+			return array( 'join' => '', 'where' => $where );
 		}
 
-		if ( $operator === 'AND' ) {
-			return $this->andCondition( $taxonomy, $field, $terms );
+		if ( $operator === 'IN' ) {
+			return $this->inClause( $taxonomy, $field, $terms, $relation, $sharedAlias );
 		}
 
-		$subquery = $this->subquery( $taxonomy, $field, $terms );
+		$ids = $this->resolveTermTaxonomyIds( $taxonomy, $field, $terms );
 
-		return $operator === 'NOT IN' ? 'NOT EXISTS ( ' . $subquery . ' )' : 'EXISTS ( ' . $subquery . ' )';
+		if ( $operator === 'NOT IN' ) {
+			return $this->notInClause( $ids );
+		}
+
+		return $this->andClause( $ids, count( array_unique( $terms ) ) );
 	}
 
 	/**
-	 * AND 运算：每个 term 各要求一条 EXISTS 子查询。
+	 * IN 条款：用 term_taxonomy_id 索引列关联，JOIN 产生的重复行由 GROUP BY 去掉。
 	 *
-	 * @param string              $taxonomy 分类法名
-	 * @param string              $field    匹配字段
-	 * @param array<int, mixed>   $terms    待匹配项
-	 * @return string 已转义的条件片段
+	 * @param string              $taxonomy    分类法名
+	 * @param string              $field       匹配字段
+	 * @param array<int, mixed>   $terms       待匹配项
+	 * @param string              $relation    条款间关系，AND 或 OR
+	 * @param ?string             $sharedAlias OR 关系下可共用的别名，按引用更新
+	 * @return array{join: string, where: string} 该条款的 JOIN 与 WHERE 片段
 	 */
-	private function andCondition( string $taxonomy, string $field, array $terms ): string {
-		$conditions = array();
+	private function inClause( string $taxonomy, string $field, array $terms, string $relation, ?string &$sharedAlias ): array {
+		$ids = $this->resolveTermTaxonomyIds( $taxonomy, $field, $terms );
 
-		foreach ( $terms as $term ) {
-			$conditions[] = 'EXISTS ( ' . $this->subquery( $taxonomy, $field, array( $term ) ) . ' )';
+		if ( $ids === array() ) {
+			return array( 'join' => '', 'where' => '1 = 0' );
 		}
 
-		return '( ' . implode( ' AND ', $conditions ) . ' )';
+		$alias = null;
+
+		if ( $relation === 'OR' ) {
+			$alias = $sharedAlias;
+		}
+
+		if ( $alias === null ) {
+			$alias = $this->nextAlias();
+
+			if ( $relation === 'OR' ) {
+				$sharedAlias = $alias;
+			}
+		}
+
+		$join = 'LEFT JOIN ' . $this->wpdb->term_relationships;
+
+		if ( $alias !== $this->wpdb->term_relationships ) {
+			$join .= ' AS ' . $alias;
+		}
+
+		$join .= ' ON ' . $this->bindings->table . '.' . $this->bindings->primaryKey . ' = ' . $alias . '.object_id';
+
+		return array(
+			'join'  => $join,
+			'where' => $alias . '.term_taxonomy_id IN (' . implode( ', ', $ids ) . ')',
+		);
 	}
 
 	/**
-	 * 生成一条关联表子查询，外层 posts 行通过 object_id 关联。
+	 * NOT IN 条款：用未关联的子查询排除命中对象。
 	 *
-	 * @param string              $taxonomy 分类法名
-	 * @param string              $field    匹配字段
-	 * @param array<int, mixed>   $terms    待匹配项；空数组表示只按 taxonomy 匹配
+	 * @param array<int, int> $ids 已解析的 term_taxonomy_id 列表
+	 * @return array{join: string, where: string} 该条款的 JOIN 与 WHERE 片段
+	 */
+	private function notInClause( array $ids ): array {
+		if ( $ids === array() ) {
+			return array( 'join' => '', 'where' => '1 = 1' );
+		}
+
+		$where = $this->bindings->table . '.' . $this->bindings->primaryKey . ' NOT IN ('
+			. ' SELECT object_id FROM ' . $this->wpdb->term_relationships
+			. ' WHERE term_taxonomy_id IN (' . implode( ', ', $ids ) . ') )';
+
+		return array( 'join' => '', 'where' => $where );
+	}
+
+	/**
+	 * AND 条款：对象命中的 term_taxonomy_id 数量必须等于请求的 term 数。
+	 *
+	 * @param array<int, int> $ids      已解析的 term_taxonomy_id 列表
+	 * @param int             $expected 请求中的 term 数量
+	 * @return array{join: string, where: string} 该条款的 JOIN 与 WHERE 片段
+	 */
+	private function andClause( array $ids, int $expected ): array {
+		if ( $ids === array() ) {
+			return array( 'join' => '', 'where' => '1 = 0' );
+		}
+
+		$where = '( SELECT COUNT(1) FROM ' . $this->wpdb->term_relationships
+			. ' WHERE object_id = ' . $this->bindings->table . '.' . $this->bindings->primaryKey
+			. ' AND term_taxonomy_id IN (' . implode( ', ', $ids ) . ') ) = ' . $expected;
+
+		return array( 'join' => '', 'where' => $where );
+	}
+
+	/**
+	 * EXISTS / NOT EXISTS 条款使用的子查询，只按 taxonomy 判断有无关联项。
+	 *
+	 * @param string $taxonomy 分类法名
 	 * @return string 已转义的 SELECT 子查询
 	 */
-	private function subquery( string $taxonomy, string $field, array $terms ): string {
+	private function existsSubquery( string $taxonomy ): string {
 		$sql = 'SELECT 1 FROM ' . $this->wpdb->term_relationships . ' tr'
-			. ' INNER JOIN ' . $this->wpdb->term_taxonomy . ' tt ON tt.term_taxonomy_id = tr.term_taxonomy_id';
+			. ' INNER JOIN ' . $this->wpdb->term_taxonomy . ' tt ON tt.term_taxonomy_id = tr.term_taxonomy_id'
+			. ' WHERE tr.object_id = ' . $this->bindings->table . '.' . $this->bindings->primaryKey
+			. ' AND tt.taxonomy = %s';
 
-		if ( in_array( $field, array( 'slug', 'name' ), true ) ) {
+		return $this->wpdb->prepare( $sql, array( $taxonomy ) ) ?? '';
+	}
+
+	/**
+	 * 按 taxonomy 把各种 field 的 terms 解析成 term_taxonomy_id。
+	 *
+	 * @param string            $taxonomy 分类法名
+	 * @param string            $field    匹配字段
+	 * @param array<int, mixed> $terms    待匹配项
+	 * @return array<int, int> 已去重的 term_taxonomy_id 列表
+	 */
+	private function resolveTermTaxonomyIds( string $taxonomy, string $field, array $terms ): array {
+		$numeric = in_array( $field, array( 'term_id', 'term_taxonomy_id' ), true );
+		$values  = $numeric ? array_map( 'intval', $terms ) : array_map( 'strval', $terms );
+		$holders = implode( ', ', array_fill( 0, count( $values ), $numeric ? '%d' : '%s' ) );
+
+		$sql = 'SELECT tt.term_taxonomy_id FROM ' . $this->wpdb->term_taxonomy . ' tt';
+
+		if ( $field === 'slug' || $field === 'name' ) {
 			$sql .= ' INNER JOIN ' . $this->wpdb->terms . ' t ON t.term_id = tt.term_id';
 		}
 
-		$where  = array( 'tr.object_id = ' . $this->wpdb->posts . '.ID', 'tt.taxonomy = %s' );
-		$values = array( $taxonomy );
-
-		if ( $terms !== array() ) {
-			$numeric = in_array( $field, array( 'term_id', 'term_taxonomy_id' ), true );
-
-			foreach ( $terms as $term ) {
-				if ( ! is_scalar( $term ) ) {
-					throw new InvalidArgumentException( 'tax_query 的 terms 必须是标量数组' );
-				}
-			}
-
-			$placeholder = $numeric ? '%d' : '%s';
-			$terms       = $numeric ? array_map( 'intval', $terms ) : $terms;
-			$holders     = implode( ', ', array_fill( 0, count( $terms ), $placeholder ) );
-
-			$where[] = $this->termColumn( $field ) . ' IN (' . $holders . ')';
-			$values  = array_merge( $values, $terms );
-		}
-
-		$sql .= ' WHERE ' . implode( ' AND ', $where );
-
-		return $this->wpdb->prepare( $sql, $values ) ?? '';
-	}
-
-	/**
-	 * field 参数与子查询列的对应关系。
-	 *
-	 * @param string $field 匹配字段
-	 * @return string 带别名的表列名
-	 */
-	private function termColumn( string $field ): string {
-		return match ( $field ) {
+		$column = match ( $field ) {
 			'slug'             => 't.slug',
 			'name'             => 't.name',
 			'term_taxonomy_id' => 'tt.term_taxonomy_id',
 			default            => 'tt.term_id',
 		};
+
+		$sql .= ' WHERE tt.taxonomy = %s AND ' . $column . ' IN (' . $holders . ')';
+		$sql = $this->wpdb->prepare( $sql, array_merge( array( $taxonomy ), $values ) ) ?? '';
+
+		$ids = array();
+
+		foreach ( $this->wpdb->get_col( $sql ) as $row ) {
+			$id = (int) $row;
+
+			if ( $id < 1 ) {
+				continue;
+			}
+
+			$ids[] = $id;
+		}
+
+		return array_values( array_unique( $ids ) );
+	}
+
+	/**
+	 * 为一条 JOIN 分配别名；首条直接用表名，后续用 tt1 / tt2 避免冲突。
+	 *
+	 * @return string term_relationships 的表名或别名
+	 */
+	private function nextAlias(): string {
+		$index = $this->aliasIndex++;
+		$alias = $this->wpdb->term_relationships;
+
+		if ( $index > 0 ) {
+			$alias = 'tt' . $index;
+		}
+
+		return $alias;
 	}
 }
