@@ -40,6 +40,8 @@ users 三个：`wpapi_users_clauses`、`wpapi_users_request`、`wpapi_users_resu
 - `{object}_request`：过滤拼好的完整 SELECT 语句，执行前改 SQL。
 - `{object}_results`：过滤查出的结果行；结果钩子返回后才由查询类预取 meta / term，所以这里拿到的是最终行。
 
+posts 列表内部先取 ID 再按主键回表：`clauses` 过滤后的子句供两条 SQL 共用，只触发一次；`request` 与 `results` 只作用于最终取行查询，也各触发一次。users 仍是一条 SQL。
+
 `default-hooks.php` 已挂载一个实际用例：`wpapi_posts_clauses` 把搜索条件从标题加正文改成只匹配标题，做法是按参数重建条件片段做精确替换，不对插值后的 SQL 用正则。
 
 ## 3. 接口输出层（meta 白名单）

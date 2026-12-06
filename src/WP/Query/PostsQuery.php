@@ -12,10 +12,14 @@ use App\WP\DB\Wpdb;
  * 分页、SQL 拼装、排序、meta_query / date_query 由 AbstractQuery 统一处理。
  * 输出列在 selectColumns() 收窄，排除 post_password / post_content_filtered 等不宜外泄的列。
  *
+ * 列表查询分两步：先用共享子句只取 ID，再按主键 IN 回表取完整行并按 ID 序列还原顺序。
+ * 这样 GROUP BY / ORDER BY 的临时表不带 post_content 等大字段，回表只走主键。
+ * posts_per_page 为 -1 时跳过拆分，避免拼出超长 IN。
+ *
  * 扩展点（回调第二个参数均为本次查询参数，需 acceptedArgs=2）：
- * - wpapi_posts_clauses：过滤 array( join, where, groupby, orderby, limit )；
- * - wpapi_posts_request：过滤最终 SQL 全文；
- * - wpapi_posts_results：过滤结果行，供调用方按 ID 批量预热自定义统计；
+ * - wpapi_posts_clauses：过滤共享子句，两条 SQL 都使用过滤后的结果；
+ * - wpapi_posts_request：过滤最终取行 SQL，ID 查询不过该钩子；
+ * - wpapi_posts_results：过滤最终取行结果，仍只触发一次；
  *   结果钩子返回后本类再按开关预取 meta / term，预热的是最终返回的行。
  */
 final class PostsQuery extends AbstractQuery {
@@ -85,7 +89,7 @@ final class PostsQuery extends AbstractQuery {
 	}
 
 	/**
-	 * 查询结果经结果钩子改写后，按缓存开关预取这批 post 的 meta / term。
+	 * 查询结果经基类 results 钩子过滤后，按缓存开关预取 meta / term。
 	 *
 	 * @param array<string, mixed> $args 查询参数。
 	 * @return array<int, array<string, mixed>> 最终查询结果行。
@@ -97,6 +101,105 @@ final class PostsQuery extends AbstractQuery {
 		$this->loader->prime( $rows, $args );
 
 		return $rows;
+	}
+
+	/**
+	 * 先取 ID 再按主键批量取行；空 ID 直接返回空数组，结果钩子由基类统一触发。
+	 *
+	 * @param array<string, mixed> $args 已合并默认值的查询参数
+	 * @return array<int, array<string, mixed>> 原始查询结果行
+	 */
+	#[\Override]
+	protected function execute( array $args ): array {
+		if ( (int) $args['posts_per_page'] === -1 ) {
+			return parent::execute( $args );
+		}
+
+		$clauses = $this->makeClauses( $args );
+		$ids     = $this->queryIds( $clauses );
+
+		if ( $ids === array() ) {
+			return array();
+		}
+
+		$rows = $this->queryRows( $clauses, $ids, $args );
+
+		return $this->sortRowsByIds( $rows, $ids );
+	}
+
+	/**
+	 * 用共享子句只取主键列。
+	 *
+	 * @param array<string, string> $clauses 已过滤的 SQL 子句
+	 * @return array<int, int> 命中的主键列表，顺序由 SQL 的 ORDER BY 决定
+	 */
+	private function queryIds( array $clauses ): array {
+		$sql = $this->buildSql( $clauses, $this->idColumn() );
+		$ids = array();
+
+		foreach ( $this->wpdb->get_col( $sql ) as $id ) {
+			$ids[] = (int) $id;
+		}
+
+		return $ids;
+	}
+
+	/**
+	 * 按主键回表取完整行；ID 已分页，这里不再套原 offset。
+	 *
+	 * @param array<string, string> $clauses 已过滤的 SQL 子句
+	 * @param array<int, int>       $ids     主键列表
+	 * @param array<string, mixed>  $args    查询参数
+	 * @return array<int, array<string, mixed>> 未排序的结果行
+	 */
+	private function queryRows( array $clauses, array $ids, array $args ): array {
+		$condition = $this->idColumn() . ' IN (' . implode( ', ', $ids ) . ')';
+
+		if ( $clauses['where'] !== '' ) {
+			$condition = $clauses['where'] . ' AND ' . $condition;
+		}
+
+		$clauses['where'] = $condition;
+		$clauses['limit'] = 'LIMIT ' . count( $ids );
+
+		return $this->runClauses( $clauses, $args );
+	}
+
+	/**
+	 * 按主键列表还原结果顺序，忽略两步之间被删除的行。
+	 *
+	 * @param array<int, array<string, mixed>> $rows 回表结果
+	 * @param array<int, int>                  $ids  主键列表
+	 * @return array<int, array<string, mixed>> 与 ID 查询同序的结果行
+	 */
+	private function sortRowsByIds( array $rows, array $ids ): array {
+		$key     = $this->bindings->primaryKey;
+		$mapped  = array();
+
+		foreach ( $rows as $row ) {
+			$mapped[ (int) $row[ $key ] ] = $row;
+		}
+
+		$ordered = array();
+
+		foreach ( $ids as $id ) {
+			if ( ! isset( $mapped[ $id ] ) ) {
+				continue;
+			}
+
+			$ordered[] = $mapped[ $id ];
+		}
+
+		return $ordered;
+	}
+
+	/**
+	 * 当前表的主键列，带表名前缀。
+	 *
+	 * @return string 主键列表达式
+	 */
+	private function idColumn(): string {
+		return $this->bindings->table . '.' . $this->bindings->primaryKey;
 	}
 
 	/**

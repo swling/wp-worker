@@ -52,26 +52,50 @@ abstract class AbstractQuery {
 	}
 
 	/**
-	 * 执行一次查询，返回结果行数组。
+	 * 执行一次查询，统一触发 results 钩子后返回结果行。
+	 *
+	 * 子类通过 execute() 提供取行方式（含两步查询），不再自行触发结果钩子。
 	 *
 	 * @param array<string, mixed> $args 查询参数
 	 * @return array<int, array<string, mixed>> 查询结果；无匹配时为空数组
 	 */
 	public function query( array $args = array() ): array {
 		$args = array_merge( static::DEFAULT_ARGS, $args );
+		$rows = $this->execute( $args );
 
+		return apply_filters( $this->hooks()['results'], $rows, $args );
+	}
+
+	/**
+	 * 取回未经结果钩子过滤的结果行；默认用单条 SQL 完成。
+	 *
+	 * @param array<string, mixed> $args 已合并默认值的查询参数
+	 * @return array<int, array<string, mixed>> 原始查询结果
+	 */
+	protected function execute( array $args ): array {
+		$clauses = $this->makeClauses( $args );
+
+		return $this->runClauses( $clauses, $args );
+	}
+
+	/**
+	 * 组装并过滤 SQL 子句；子类做两步查询时共用这份结果。
+	 *
+	 * @param array<string, mixed> $args 已合并默认值的查询参数
+	 * @return array<string, string> 经过 clauses 钩子的 join / where / groupby / orderby / limit
+	 */
+	protected function makeClauses( array $args ): array {
 		if ( ! isset( $args['orderby'] ) ) {
 			$args['orderby'] = $this->bindings->orderColumns[0];
 		}
 
-		$extra   = $this->objectClauses( $args );
-		$where   = $this->whereString( $args );
+		$extra = $this->objectClauses( $args );
+		$where = $this->whereString( $args );
 
 		if ( $extra['where'] !== '' ) {
 			$where = $where === '' ? $extra['where'] : $where . ' AND ' . $extra['where'];
 		}
 
-		$hooks   = $this->hooks();
 		$clauses = array(
 			'join'    => $extra['join'],
 			'where'   => $where,
@@ -80,12 +104,23 @@ abstract class AbstractQuery {
 			'limit'   => $this->limit( $args ),
 		);
 
-		$clauses = apply_filters( $hooks['clauses'], $clauses, $args );
-		$sql     = $this->buildSql( $clauses );
-		$sql     = apply_filters( $hooks['request'], $sql, $args );
-		$rows    = $this->wpdb->get_results( $sql, ARRAY_A );
+		return apply_filters( $this->hooks()['clauses'], $clauses, $args );
+	}
 
-		return apply_filters( $hooks['results'], $rows, $args );
+	/**
+	 * 用给定子句执行查询，触发 request 钩子后返回原始结果行。
+	 *
+	 * results 钩子由 query() 在所有取行路径之后统一触发。
+	 *
+	 * @param array<string, string> $clauses SQL 子句
+	 * @param array<string, mixed>  $args    查询参数
+	 * @return array<int, array<string, mixed>> 原始查询结果
+	 */
+	protected function runClauses( array $clauses, array $args ): array {
+		$sql = $this->buildSql( $clauses );
+		$sql = apply_filters( $this->hooks()['request'], $sql, $args );
+
+		return $this->wpdb->get_results( $sql, ARRAY_A );
 	}
 
 	/**
@@ -206,11 +241,13 @@ abstract class AbstractQuery {
 	 * 按子句拼出完整 SELECT；子句顺序固定，钩子可替换任意片段。
 	 *
 	 * @param array<string, string> $clauses join / where / groupby / orderby / limit
+	 * @param ?string               $columns 指定 SELECT 列，null 时用 selectColumns()
 	 * @return string 完整 SELECT 语句
 	 */
-	protected function buildSql( array $clauses ): string {
-		$table = $this->bindings->table;
-		$sql   = 'SELECT ' . $this->selectColumns() . ' FROM ' . $table;
+	protected function buildSql( array $clauses, ?string $columns = null ): string {
+		$table   = $this->bindings->table;
+		$columns = $columns ?? $this->selectColumns();
+		$sql     = 'SELECT ' . $columns . ' FROM ' . $table;
 
 		if ( $clauses['join'] !== '' ) {
 			$sql .= ' ' . $clauses['join'];

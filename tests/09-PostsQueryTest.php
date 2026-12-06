@@ -254,6 +254,98 @@ test( 'SQL 钩子：子句过滤与最终语句过滤都生效', static function
 	assertSame( array( 5, 2, 1 ), postsQueryIds( $query->query() ) );
 } );
 
+test( '两步查询：先取 ID 再按主键回表，并保持顺序', static function (): void {
+	$wpdb  = postsQueryFixture();
+	$query = new PostsQuery();
+
+	$rows = $query->query( array( 'orderby' => 'menu_order', 'order' => 'ASC' ) );
+	$sqls = array_column( $wpdb->queries, 0 );
+	$idSql = array_values( array_filter(
+		$sqls,
+		static fn ( string $sql ): bool => str_starts_with( $sql, 'SELECT wp_posts.ID FROM wp_posts' )
+	) );
+	$rowSql = array_values( array_filter(
+		$sqls,
+		static fn ( string $sql ): bool => str_contains( $sql, 'wp_posts.ID IN (' )
+	) );
+
+	assertSame( array( 5, 2, 1 ), postsQueryIds( $rows ) );
+	assertSame( 1, count( $idSql ) );
+	assertSame( 1, count( $rowSql ) );
+	assertTrue( str_contains( $rowSql[0], 'LIMIT 3' ), $rowSql[0] );
+	assertFalse( str_contains( $rowSql[0], 'OFFSET' ), $rowSql[0] );
+} );
+
+test( '两步查询：posts_per_page=-1 跳过拆分', static function (): void {
+	$wpdb = postsQueryFixture();
+
+	( new PostsQuery() )->query( array( 'posts_per_page' => -1 ) );
+
+	$sqls  = array_column( $wpdb->queries, 0 );
+	$idSql = array_filter(
+		$sqls,
+		static fn ( string $sql ): bool => str_starts_with( $sql, 'SELECT wp_posts.ID FROM wp_posts' )
+	);
+
+	assertSame( array(), $idSql );
+} );
+
+test( '两步查询：request 与 results 仍各触发一次', static function (): void {
+	postsQueryFixture();
+	$requestCount = 0;
+	$resultsCount = 0;
+	$request      = static function ( string $sql ) use ( &$requestCount ): string {
+		++$requestCount;
+
+		return $sql;
+	};
+	$results      = static function ( array $rows ) use ( &$resultsCount ): array {
+		++$resultsCount;
+
+		return $rows;
+	};
+
+	add_filter( 'wpapi_posts_request', $request );
+	add_filter( 'wpapi_posts_results', $results );
+
+	try {
+		( new PostsQuery() )->query();
+	} finally {
+		remove_filter( 'wpapi_posts_request', $request );
+		remove_filter( 'wpapi_posts_results', $results );
+	}
+
+	assertSame( 1, $requestCount );
+	assertSame( 1, $resultsCount );
+} );
+
+test( '两步查询：空 ID 分支仍由基类触发一次 results，且不回表', static function (): void {
+	$wpdb         = postsQueryFixture();
+	$resultsCount = 0;
+	$results      = static function ( array $rows ) use ( &$resultsCount ): array {
+		++$resultsCount;
+
+		return $rows;
+	};
+
+	add_filter( 'wpapi_posts_results', $results );
+
+	try {
+		$rows = ( new PostsQuery() )->query( array( 'post__in' => array() ) );
+	} finally {
+		remove_filter( 'wpapi_posts_results', $results );
+	}
+
+	assertSame( array(), $rows );
+	assertSame( 1, $resultsCount );
+
+	$rowSql = array_filter(
+		array_column( $wpdb->queries, 0 ),
+		static fn ( string $sql ): bool => str_contains( $sql, 'wp_posts.ID IN (' )
+	);
+	assertSame( array(), $rowSql );
+} );
+
 test( '结果钩子：接收结果行与缓存参数并可改写返回值', static function (): void {
 	postsQueryFixture();
 	$query = new PostsQuery();

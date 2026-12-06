@@ -37,6 +37,8 @@ $posts = $query->query( array(
 
 输出列收窄在 `PostsQuery::selectColumns()`：只 SELECT ID、post_author、post_date、post_date_gmt、post_title、post_content、post_excerpt、post_status、post_name、post_parent、guid、menu_order、post_type、post_mime_type、comment_count、post_modified、post_modified_gmt，与 `GET /api/query/post` 的字段白名单一致。`post_password`、`post_content_filtered`、`to_ping`、`pinged` 不落地到结果行；`AbstractQuery::selectColumns()` 默认仍是 `表.*`，其他表按需覆盖。
 
+列表查询分两步执行：先用共享子句只 SELECT 主键，得到本页 ID 后，再按主键 `IN` 回表取完整行，并按 ID 查询的顺序还原结果。这样 `GROUP BY` / `ORDER BY` 的临时表不带 `post_content` 等大字段，回表只走主键。`posts_per_page=-1` 时跳过拆分，避免拼出超长 `IN`。
+
 字段参数：`p`、`post_parent`、`author`、`post__in`、`post__not_in` 接受整数或整数数组；
 `post_type`、`post_status`、`post_name`、`name` 接受字符串或字符串数组；`s` 对标题和正文做 LIKE 匹配，通配符会被转义。
 
@@ -50,9 +52,9 @@ $posts = $query->query( array(
 
 三个过滤器都在查询执行阶段触发，第二个参数是本次查询参数，回调需要 `acceptedArgs=2`。
 
-- `wpapi_posts_clauses`：过滤 `array( join, where, groupby, orderby, limit )`，每个值都是 SQL 片段字符串。
-- `wpapi_posts_request`：过滤拼好的 SELECT 全文，可追加优化提示或改写整条语句。
-- `wpapi_posts_results`：查询执行后过滤结果行，供调用方按 ID 批量预热自定义统计。
+- `wpapi_posts_clauses`：过滤 `array( join, where, groupby, orderby, limit )`，每个值都是 SQL 片段字符串；过滤后的子句同时用于取 ID 和回表两条 SQL，因此只触发一次。
+- `wpapi_posts_request`：过滤最终取行 SELECT 全文，可追加优化提示或改写整条语句；只取 ID 的 SQL 不过该钩子。
+- `wpapi_posts_results`：最终取行执行后过滤结果行，供调用方按 ID 批量预热自定义统计；仍只触发一次。该钩子由 `AbstractQuery::query()` 在取行结束后统一触发，ID 查询为空时也一样，子类只返回原始行，不再自行调用。
 
 `cache_results`、`update_post_meta_cache`、`update_post_term_cache` 默认 `true`。结果钩子执行后，`PostsQuery` 按这三个开关对最终返回的行批量预取 meta / term，做法见第 10 节。`cache_results=false` 只跳过预取，不会跳过结果钩子。
 
