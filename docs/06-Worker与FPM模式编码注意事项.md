@@ -250,7 +250,7 @@ $this->connection = new LoggedMedoo(
 );
 ```
 
-`LoggedMedoo` 提供 `resetLog()` / `queryCount()` / `loggedSql()`。`Application::handle()` 每请求开头调用 `resetLog()`，确保 debug 模式下的 `queries` 和 `sql` 只包含当前请求；`buildMeta()` 每请求用 `hrtime()` 重新计时，不复用上一轮的结果。
+`LoggedMedoo` 提供 `resetLog()` / `queryCount()` / `loggedQueries()`。`Application::handle()` 每请求开头调用 `resetLog()`，确保 debug 模式下的 `queries` 和 `sql` 只包含当前请求；`buildMeta()` 每请求用 `hrtime()` 重新计时，不复用上一轮的结果。Medoo 的日志本身已记录每条 SQL 的执行秒数，`loggedQueries()` 直接换算成毫秒，不额外计时。
 
 `LoggedMedoo` 同时覆写 `exec()` 处理断线重连：构造时保存原始参数，只读查询（`SELECT`）遇到连接断开（驱动码 2006 / 2013 或典型错误消息）时，用保存的参数重建 PDO 并重试一次。这样 worker 长跑遇到 MySQL `wait_timeout` 断连时，读请求可以自愈，不需要重启 worker。
 

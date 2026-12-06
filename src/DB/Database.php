@@ -82,11 +82,10 @@ final class Database {
 	}
 
 	/**
-	 * 当前请求的 SQL 列表，仅在 debug 模式下调用。
-	 *
-	 * @return array<int, string>
+	 * 当前请求每条 SQL 的文本与执行耗时（毫秒），仅在 debug 模式下调用。
+	 * @return array<int, array{sql: string, duration: float}>
 	 */
-	public function loggedSql(): array {
-		return $this->connection?->loggedSql() ?? array();
+	public function loggedQueries(): array {
+		return $this->connection?->loggedQueries() ?? array();
 	}
 }

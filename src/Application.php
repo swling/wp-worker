@@ -138,7 +138,7 @@ final class Application {
 	}
 
 	/**
-	 * 汇总本次请求的耗时（毫秒）；debug 模式额外带上查询条数与具体 SQL。
+	 * 汇总本次请求的耗时（毫秒）；debug 模式额外带上查询条数、具体 SQL 与每条 SQL 的执行耗时。
 	 *
 	 * @param int $startedAt 请求开始时的 hrtime 纳秒
 	 * @param Database $database 当前请求的数据库连接
@@ -153,7 +153,7 @@ final class Application {
 
 		if ( $this->config->debug ) {
 			$meta['queries'] = $database->queryCount();
-			$meta['sql']     = $database->loggedSql();
+			$meta['sql']     = $database->loggedQueries();
 		}
 
 		return $meta;

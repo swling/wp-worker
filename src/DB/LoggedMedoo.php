@@ -116,11 +116,21 @@ final class LoggedMedoo extends Medoo {
 	}
 
 	/**
-	 * 当前请求的 SQL 列表（参数已插值），仅在 debug 模式调用。
+	 * 当前请求每条 SQL 的参数插值文本与执行耗时（毫秒），仅在 debug 模式调用。
 	 *
-	 * @return array<int, string>
+	 * Medoo 的日志项第三位是 execute() 的秒数，直接换算成毫秒，避免重复计时。
+	 * @return array<int, array{sql: string, duration: float}>
 	 */
-	public function loggedSql(): array {
-		return array_column( $this->log(), 0 );
+	public function loggedQueries(): array {
+		$queries = array();
+
+		foreach ( $this->logs as $log ) {
+			$queries[] = array(
+				'sql'      => $this->generate( $log[0], $log[1] ),
+				'duration' => round( $log[2] * 1000, 3 ),
+			);
+		}
+
+		return $queries;
 	}
 }
