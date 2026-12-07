@@ -12,10 +12,12 @@ use App\WP\DB\Wpdb;
  * 分页、SQL 拼装、排序、meta_query / date_query 由 AbstractQuery 统一处理。
  * 输出列在 selectColumns() 收窄，避免 user_pass / user_activation_key 等敏感列外泄。
  *
- * 扩展点（回调第二个参数均为本次查询参数，需 acceptedArgs=2）：
+ * 扩展点：
+ * - wpapi_users_pre_query：执行前过滤查询参数，返回数组作为最终参数；
  * - wpapi_users_clauses：过滤 array( join, where, groupby, orderby, limit )；
  * - wpapi_users_request：过滤最终 SQL 全文；
  * - wpapi_users_results：过滤结果行，供调用方按 ID 批量预热自定义统计。
+ * clauses / request / results 的回调第二个参数是最终查询参数，需 acceptedArgs=2。
  */
 final class UsersQuery extends AbstractQuery {
 	/** @var array<string, mixed> */
@@ -67,15 +69,14 @@ final class UsersQuery extends AbstractQuery {
 	}
 
 	/**
-	 * 执行一次查询，并按缓存开关预取这批 user 的 usermeta。
+	 * 结果钩子之后按缓存开关预取 usermeta；参数已由基类 pre_query 钩子改写。
 	 *
-	 * @param array<string, mixed> $args 查询参数
-	 * @return array<int, array<string, mixed>> 最终查询结果行
+	 * @param array<int, array<string, mixed>> $rows 经过 results 钩子的结果行
+	 * @param array<string, mixed>             $args 经过 pre_query 钩子的查询参数
+	 * @return array<int, array<string, mixed>> 最终返回的结果行
 	 */
 	#[\Override]
-	public function query( array $args = array() ): array {
-		$args = array_merge( static::DEFAULT_ARGS, $args );
-		$rows = parent::query( $args );
+	protected function afterQuery( array $rows, array $args ): array {
 		$this->loader->prime( $rows, $args );
 
 		return $rows;
@@ -125,16 +126,17 @@ final class UsersQuery extends AbstractQuery {
 	}
 
 	/**
-	 * users 查询的 SQL 与结果过滤器标签。
+	 * users 查询的参数与 SQL 过滤器标签。
 	 *
-	 * @return array{clauses: string, request: string, results: string} 三个钩子名
+	 * @return array{pre_query: string, clauses: string, request: string, results: string} 四个钩子名
 	 */
 	#[\Override]
 	protected function hooks(): array {
 		return array(
-			'clauses' => 'wpapi_users_clauses',
-			'request' => 'wpapi_users_request',
-			'results' => 'wpapi_users_results',
+			'pre_query' => 'wpapi_users_pre_query',
+			'clauses'   => 'wpapi_users_clauses',
+			'request'   => 'wpapi_users_request',
+			'results'   => 'wpapi_users_results',
 		);
 	}
 

@@ -29,18 +29,17 @@ auth、user、option、post、user_meta、post_meta。
 
 ## 2. 查询层（AbstractQuery）
 
-`src/WP/Query/AbstractQuery.php` 的 `query()` 在三个点挂 filter，两个子类各有自己的标签，回调第二个参数都是本次查询参数 `array $args`，需 `acceptedArgs=2`。
+`src/WP/Query/AbstractQuery.php` 的 `query()` 在四个点挂 filter，两个子类各有自己的标签。
 
-posts 三个：`wpapi_posts_clauses`、`wpapi_posts_request`、`wpapi_posts_results`。
-users 三个：`wpapi_users_clauses`、`wpapi_users_request`、`wpapi_users_results`。
+posts 四个：`wpapi_posts_pre_query`、`wpapi_posts_clauses`、`wpapi_posts_request`、`wpapi_posts_results`。
+users 四个：`wpapi_users_pre_query`、`wpapi_users_clauses`、`wpapi_users_request`、`wpapi_users_results`。
 
-三个点的作用相同：
-
+- `{object}_pre_query`：合并默认参数后、拼 SQL 前过滤查询参数，回调只收 `array $args`，返回数组作为最终参数（类似 WP 的 `pre_get_posts`，但改的是参数数组）；返回非数组抛 `InvalidArgumentException`。后续三个钩子、取行、结果预取都拿到最终参数。
 - `{object}_clauses`：过滤 `array( join, where, groupby, orderby, limit )`，拼 SQL 前改条件。
 - `{object}_request`：过滤拼好的完整 SELECT 语句，执行前改 SQL。
 - `{object}_results`：过滤查出的结果行；结果钩子返回后才由查询类预取 meta / term，所以这里拿到的是最终行。
 
-posts 列表内部先取 ID 再按主键回表：`clauses` 过滤后的子句供两条 SQL 共用，只触发一次；`request` 与 `results` 只作用于最终取行查询，也各触发一次。users 仍是一条 SQL。
+后三个回调的第二个参数是最终查询参数 `array $args`，需 `acceptedArgs=2`。posts 列表内部先取 ID 再按主键回表：`pre_query` 与 `clauses` 只触发一次，`request` 与 `results` 只作用于最终取行查询，也各触发一次。users 仍是一条 SQL。
 
 `default-hooks.php` 已挂载一个实际用例：`wpapi_posts_clauses` 把搜索条件从标题加正文改成只匹配标题，做法是按参数重建条件片段做精确替换，不对插值后的 SQL 用正则。
 
@@ -69,13 +68,13 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 3. 这个动作发生前后，外部是否可能要据此做副作用？有就留 action，把上下文作为参数传进去。典型是写入成功后通知、响应就绪后上报。
 4. 判断谁来决定：能用一个值表达就用 filter 让它返回新值；只是"发生了一件事"就用 action，不要为了拿返回值滥用 action。
 5. 需要多个参数时，在注册处显式声明 `acceptedArgs`，别让回调靠猜；参数顺序一旦发布就不要改。
-6. 对照本文前几节，同类的点直接复用现有标签，不要为新接口另起一套命名。数据访问层用 `{object}` 规则，查询层沿用 `{object}_clauses / request / results` 三段式。
+6. 对照本文前几节，同类的点直接复用现有标签，不要为新接口另起一套命名。数据访问层用 `{object}` 规则，查询层沿用 `{object}_pre_query / clauses / request / results` 四段式。
 
 ## 6. 代码位置
 
 - 清单对应的触发点：`src/DB/Row.php`、`src/WP/Query/AbstractQuery.php`、`src/Cache/RateLimiter.php`、`src/Application.php`
 - meta 白名单触发点：`src/WP/Query/MetaDataLoader.php` 的 `publicMetaKeys()`，filter 名由 `PostDataLoader` / `UserDataLoader` 构造时以 `filter` 选项传入。
-- 查询层标签声明：`src/WP/Query/PostsQuery.php`、`src/WP/Query/UsersQuery.php` 的 `hooks()`
+- 查询层标签声明：`src/WP/Query/PostsQuery.php`、`src/WP/Query/UsersQuery.php` 的 `hooks()`；触发点在 `AbstractQuery::query()`
 - 数据访问层 `{object}` 取值：`src/WP/DB/` 各子类的 `$object`
 - 机制与约束：`docs/10-Hook钩子.md`
 - 唯一挂载点：`default-hooks.php`

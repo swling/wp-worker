@@ -254,6 +254,73 @@ test( 'SQL 钩子：子句过滤与最终语句过滤都生效', static function
 	assertSame( array( 5, 2, 1 ), postsQueryIds( $query->query() ) );
 } );
 
+test( '前置参数钩子：改写参数后下游钩子与预取都收到最终参数', static function (): void {
+	$wpdb  = postsQueryFixture();
+	$query = new PostsQuery();
+	$seen  = array();
+	$pre   = static function ( array $args ) use ( &$seen ): array {
+		$seen[] = $args;
+
+		$args['post_type']     = 'page';
+		$args['cache_results'] = false;
+
+		return $args;
+	};
+	$results = static function ( array $rows, array $args ) use ( &$seen ): array {
+		$seen[] = $args;
+
+		return $rows;
+	};
+
+	add_filter( 'wpapi_posts_pre_query', $pre );
+	add_filter( 'wpapi_posts_results', $results, 10, 2 );
+
+	try {
+		$before = $wpdb->medoo()->queryCount();
+		$rows   = $query->query( array( 'order' => 'ASC' ) );
+		$sqls   = $wpdb->medoo()->queryCount() - $before;
+	} finally {
+		remove_filter( 'wpapi_posts_pre_query', $pre );
+		remove_filter( 'wpapi_posts_results', $results, 10 );
+	}
+
+	assertSame( array( 3 ), postsQueryIds( $rows ) );
+	assertSame( 2, count( $seen ), '前置钩子与结果钩子各触发一次' );
+	assertSame( 'post', $seen[0]['post_type'], '钩子收到的是合并默认值后的参数' );
+	assertSame( 'page', $seen[1]['post_type'] );
+	assertFalse( $seen[1]['cache_results'] );
+	assertSame( 2, $sqls, '改写后的缓存开关跳过预取，只剩取 ID 与回表两条 SQL' );
+} );
+
+test( '前置参数钩子：空 ID 分支只触发一次，返回值非数组时抛参数异常', static function (): void {
+	postsQueryFixture();
+	$query = new PostsQuery();
+	$count = 0;
+	$pre   = static function ( array $args ) use ( &$count ): array {
+		++$count;
+
+		return $args;
+	};
+
+	add_filter( 'wpapi_posts_pre_query', $pre );
+
+	try {
+		assertSame( array(), $query->query( array( 'post__in' => array() ) ) );
+		assertSame( 1, $count );
+	} finally {
+		remove_filter( 'wpapi_posts_pre_query', $pre );
+	}
+
+	$bad = static fn (): string => 'bad';
+	add_filter( 'wpapi_posts_pre_query', $bad );
+
+	try {
+		assertThrows( InvalidArgumentException::class, static fn () => $query->query() );
+	} finally {
+		remove_filter( 'wpapi_posts_pre_query', $bad );
+	}
+} );
+
 test( '两步查询：先取 ID 再按主键回表，并保持顺序', static function (): void {
 	$wpdb  = postsQueryFixture();
 	$query = new PostsQuery();
@@ -728,7 +795,7 @@ test( '绑定传参：同一套条件类可用于 comments 表', static function
 	assertSame( array( 23 ), array_map( 'intval', array_column( $wpdb->get_results( $sql, ARRAY_A ), 'comment_ID' ) ) );
 } );
 
-test( 'AbstractQuery：另一份绑定直接复用分页、排序与三组钩子', static function (): void {
+test( 'AbstractQuery：另一份绑定直接复用分页、排序与四组钩子', static function (): void {
 	$wpdb = postsQueryFixture();
 
 	$query = new class extends AbstractQuery {
@@ -755,9 +822,10 @@ test( 'AbstractQuery：另一份绑定直接复用分页、排序与三组钩子
 		#[\Override]
 		protected function hooks(): array {
 			return array(
-				'clauses' => 'wpapi_user_fixture_clauses',
-				'request' => 'wpapi_user_fixture_request',
-				'results' => 'wpapi_user_fixture_results',
+				'pre_query' => 'wpapi_user_fixture_pre_query',
+				'clauses'   => 'wpapi_user_fixture_clauses',
+				'request'   => 'wpapi_user_fixture_request',
+				'results'   => 'wpapi_user_fixture_results',
 			);
 		}
 
@@ -793,5 +861,14 @@ test( 'AbstractQuery：另一份绑定直接复用分页、排序与三组钩子
 	} finally {
 		remove_filter( 'wpapi_user_fixture_clauses', $clauses, 10 );
 		remove_filter( 'wpapi_user_fixture_request', $request, 10 );
+	}
+
+	$pre = static fn ( array $args ): array => array_merge( $args, array( 'posts_per_page' => 2 ) );
+	add_filter( 'wpapi_user_fixture_pre_query', $pre );
+
+	try {
+		assertSame( array( 7, 8 ), $ids( $query->query() ) );
+	} finally {
+		remove_filter( 'wpapi_user_fixture_pre_query', $pre );
 	}
 } );

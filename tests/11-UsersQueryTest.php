@@ -199,6 +199,34 @@ test( 'UsersQuery：批量预取 usermeta 与缓存开关', static function (): 
 	}
 } );
 
+test( 'UsersQuery：前置参数钩子在执行前改写参数', static function (): void {
+	$wpdb  = usersQueryFixture();
+	$query = new UsersQuery();
+	$seen  = array();
+	$pre   = static function ( array $args ) use ( &$seen ): array {
+		$seen[] = $args;
+
+		$args['user_login']    = 'alice';
+		$args['cache_results'] = false;
+
+		return $args;
+	};
+
+	add_filter( 'wpapi_users_pre_query', $pre );
+
+	try {
+		$before = $wpdb->medoo()->queryCount();
+		$rows   = $query->query();
+		$sqls   = $wpdb->medoo()->queryCount() - $before;
+	} finally {
+		remove_filter( 'wpapi_users_pre_query', $pre );
+	}
+
+	assertSame( array( 7 ), usersQueryIds( $rows ) );
+	assertSame( 'DESC', $seen[0]['order'], '钩子收到的是合并默认值后的参数' );
+	assertSame( 1, $sqls, '改写后的缓存开关跳过 usermeta 预取' );
+} );
+
 test( 'UserMeta::queryByFieldIds：options 指定列与排序方向', static function (): void {
 	usersQueryFixture();
 	$metas = new App\WP\DB\UserMeta();

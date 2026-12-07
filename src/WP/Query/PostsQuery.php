@@ -16,11 +16,13 @@ use App\WP\DB\Wpdb;
  * 这样 GROUP BY / ORDER BY 的临时表不带 post_content 等大字段，回表只走主键。
  * posts_per_page 为 -1 时跳过拆分，避免拼出超长 IN。
  *
- * 扩展点（回调第二个参数均为本次查询参数，需 acceptedArgs=2）：
+ * 扩展点：
+ * - wpapi_posts_pre_query：执行前过滤查询参数，返回数组作为最终参数；
  * - wpapi_posts_clauses：过滤共享子句，两条 SQL 都使用过滤后的结果；
  * - wpapi_posts_request：过滤最终取行 SQL，ID 查询不过该钩子；
  * - wpapi_posts_results：过滤最终取行结果，仍只触发一次；
  *   结果钩子返回后本类再按开关预取 meta / term，预热的是最终返回的行。
+ * clauses / request / results 的回调第二个参数是最终查询参数，需 acceptedArgs=2。
  */
 final class PostsQuery extends AbstractQuery {
 	/** @var array<string, mixed> */
@@ -89,15 +91,14 @@ final class PostsQuery extends AbstractQuery {
 	}
 
 	/**
-	 * 查询结果经基类 results 钩子过滤后，按缓存开关预取 meta / term。
+	 * 结果钩子之后按缓存开关预取 meta / term；参数已由基类 pre_query 钩子改写。
 	 *
-	 * @param array<string, mixed> $args 查询参数。
-	 * @return array<int, array<string, mixed>> 最终查询结果行。
+	 * @param array<int, array<string, mixed>> $rows 经过 results 钩子的结果行
+	 * @param array<string, mixed>             $args 经过 pre_query 钩子的查询参数
+	 * @return array<int, array<string, mixed>> 最终返回的结果行
 	 */
 	#[\Override]
-	public function query( array $args = array() ): array {
-		$args = array_merge( static::DEFAULT_ARGS, $args );
-		$rows = parent::query( $args );
+	protected function afterQuery( array $rows, array $args ): array {
 		$this->loader->prime( $rows, $args );
 
 		return $rows;
@@ -246,16 +247,17 @@ final class PostsQuery extends AbstractQuery {
 	}
 
 	/**
-	 * posts 查询的 SQL 与结果过滤器标签。
+	 * posts 查询的参数与 SQL 过滤器标签。
 	 *
-	 * @return array{clauses: string, request: string, results: string} 三个钩子名
+	 * @return array{pre_query: string, clauses: string, request: string, results: string} 四个钩子名
 	 */
 	#[\Override]
 	protected function hooks(): array {
 		return array(
-			'clauses' => 'wpapi_posts_clauses',
-			'request' => 'wpapi_posts_request',
-			'results' => 'wpapi_posts_results',
+			'pre_query' => 'wpapi_posts_pre_query',
+			'clauses'   => 'wpapi_posts_clauses',
+			'request'   => 'wpapi_posts_request',
+			'results'   => 'wpapi_posts_results',
 		);
 	}
 

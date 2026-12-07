@@ -48,19 +48,28 @@ $posts = $query->query( array(
 
 字段不在这个清单里时直接抛 `InvalidArgumentException`，不静默忽略，避免拼出错误条件。
 
-## 3. SQL 与结果钩子
+## 3. 查询参数与 SQL 钩子
 
-三个过滤器都在查询执行阶段触发，第二个参数是本次查询参数，回调需要 `acceptedArgs=2`。
+四个过滤器按触发顺序：
 
+- `wpapi_posts_pre_query`：合并默认参数后、拼 SQL 前过滤查询参数，回调签名为 `function ( array $args ): array`，只需一个参数。返回数组即最终参数，后续钩子、取行和预取都用它；返回非数组抛 `InvalidArgumentException`。作用类似 WP 的 `pre_get_posts`，但改的是参数数组而不是查询对象。
 - `wpapi_posts_clauses`：过滤 `array( join, where, groupby, orderby, limit )`，每个值都是 SQL 片段字符串；过滤后的子句同时用于取 ID 和回表两条 SQL，因此只触发一次。
 - `wpapi_posts_request`：过滤最终取行 SELECT 全文，可追加优化提示或改写整条语句；只取 ID 的 SQL 不过该钩子。
 - `wpapi_posts_results`：最终取行执行后过滤结果行，供调用方按 ID 批量预热自定义统计；仍只触发一次。该钩子由 `AbstractQuery::query()` 在取行结束后统一触发，ID 查询为空时也一样，子类只返回原始行，不再自行调用。
 
-`cache_results`、`update_post_meta_cache`、`update_post_term_cache` 默认 `true`。结果钩子执行后，`PostsQuery` 按这三个开关对最终返回的行批量预取 meta / term，做法见第 10 节。`cache_results=false` 只跳过预取，不会跳过结果钩子。
+后三个回调的第二个参数是最终查询参数，需要 `acceptedArgs=2`。前置钩子只触发一次，两步查询的空 ID 分支也一样。
+
+`cache_results`、`update_post_meta_cache`、`update_post_term_cache` 默认 `true`。结果钩子执行后，`PostsQuery` 按最终参数里的这三个开关对结果行批量预取 meta / term，做法见第 10 节。`cache_results=false` 只跳过预取，不会跳过结果钩子。
 
 在 `default-hooks.php` 中追加自定义过滤条件：
 
 ```php
+add_filter( 'wpapi_posts_pre_query', static function ( array $args ): array {
+	$args['post_type'] = 'page';
+
+	return $args;
+} );
+
 add_filter( 'wpapi_posts_clauses', static function ( array $clauses, array $args ): array {
 	if ( isset( $args['language'] ) ) {
 		$clauses['where'] .= ' AND post_language = ' . $GLOBALS['wpdb']->prepare( '%s', $args['language'] );
@@ -222,5 +231,5 @@ postmeta 默认一个都不对外公开。要放行某些键，在 `default-hook
 
 ## 12. 代码位置与测试
 
-实现位于 `src/WP/Query/`，钩子标签的接入点在 `PostsQuery::query()`。
-回归测试 `tests/09-PostsQueryTest.php` 用 SQLite 内存库验证字段条件、排序分页、三组钩子，tax_query / meta_query / date_query 各运算符，批量预取的 SQL 条数与开关，以及用 users / comments 绑定复用条件类；`tests/10-PostsQueryVarsTest.php` 覆盖转换器规则与 posts 接口端到端查询。运行方式见 `docs/00-文档导航.md`。
+实现位于 `src/WP/Query/`，钩子标签在 `PostsQuery::hooks()` 声明，四个钩子都在 `AbstractQuery::query()` 触发。
+回归测试 `tests/09-PostsQueryTest.php` 用 SQLite 内存库验证字段条件、排序分页、四组钩子，tax_query / meta_query / date_query 各运算符，批量预取的 SQL 条数与开关，以及用 users / comments 绑定复用条件类；`tests/10-PostsQueryVarsTest.php` 覆盖转换器规则与 posts 接口端到端查询。运行方式见 `docs/00-文档导航.md`。

@@ -12,8 +12,8 @@ use function apply_filters;
  * 查询编排基类：统一默认值合并、分页、SQL 拼装与钩子触发。
  *
  * 子类只提供对象绑定、钩子名与自己的 WHERE 条件；排序、meta_query、date_query
- * 由基类统一处理，查询结果行执行后交给子类的 results 钩子。posts / users / comments
- * 的编排类共用这份逻辑。
+ * 由基类统一处理，查询结果行执行后交给子类的 results 钩子。pre_query 在执行前
+ * 把合并默认值后的参数交给钩子改写；posts / users / comments 的编排类共用这份逻辑。
  */
 abstract class AbstractQuery {
 	/** @var array<string, mixed> */
@@ -52,7 +52,7 @@ abstract class AbstractQuery {
 	}
 
 	/**
-	 * 执行一次查询，统一触发 results 钩子后返回结果行。
+	 * 合并默认参数后先由 pre_query 钩子改写，再执行查询并触发 results 钩子。
 	 *
 	 * 子类通过 execute() 提供取行方式（含两步查询），不再自行触发结果钩子。
 	 *
@@ -61,9 +61,27 @@ abstract class AbstractQuery {
 	 */
 	public function query( array $args = array() ): array {
 		$args = array_merge( static::DEFAULT_ARGS, $args );
-		$rows = $this->execute( $args );
+		$args = apply_filters( $this->hooks()['pre_query'], $args );
 
-		return apply_filters( $this->hooks()['results'], $rows, $args );
+		if ( ! is_array( $args ) ) {
+			throw new InvalidArgumentException( '查询参数钩子必须返回数组' );
+		}
+
+		$rows = $this->execute( $args );
+		$rows = apply_filters( $this->hooks()['results'], $rows, $args );
+
+		return $this->afterQuery( $rows, $args );
+	}
+
+	/**
+	 * 结果钩子之后的扩展点：子类按最终参数预热关联数据。
+	 *
+	 * @param array<int, array<string, mixed>> $rows 经过 results 钩子的结果行
+	 * @param array<string, mixed>             $args 经过 pre_query 钩子的查询参数
+	 * @return array<int, array<string, mixed>> 最终返回的结果行
+	 */
+	protected function afterQuery( array $rows, array $args ): array {
+		return $rows;
 	}
 
 	/**
@@ -132,9 +150,9 @@ abstract class AbstractQuery {
 	abstract protected function makeBindings( Wpdb $wpdb ): QueryBindings;
 
 	/**
-	 * 由子类提供两个 SQL 过滤器的标签。
+	 * 由子类提供四个过滤器的标签。
 	 *
-	 * @return array{clauses: string, request: string, results: string} clauses / request / results 钩子名
+	 * @return array{pre_query: string, clauses: string, request: string, results: string} pre_query / clauses / request / results 钩子名
 	 */
 	abstract protected function hooks(): array;
 

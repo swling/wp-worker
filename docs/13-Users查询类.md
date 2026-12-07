@@ -36,13 +36,16 @@ ID、user_login、user_nicename、user_email、user_url、user_registered、disp
 
 `AbstractQuery::selectColumns()` 默认返回 `表.*`，posts 与 users 已各自收窄，新增查询其他敏感表时按此方式覆盖。
 
-## 4. SQL 与结果钩子
+## 4. 查询参数与 SQL 钩子
 
-三个过滤器与 posts 同名规则，第二个参数为查询参数，`acceptedArgs=2`：
+四个过滤器与 posts 同名规则：
 
+- `wpapi_users_pre_query`：合并默认参数后、执行前过滤查询参数，回调只收 `array $args` 并返回最终数组。
 - `wpapi_users_clauses`：过滤 `array( join, where, groupby, orderby, limit )`。
 - `wpapi_users_request`：过滤最终 SELECT 全文。
-- `wpapi_users_results`：查询执行后过滤结果行；返回后再按开关批量预取 meta。
+- `wpapi_users_results`：查询执行后过滤结果行；返回后再按最终参数里的开关批量预取 meta。
+
+后三个回调的第二个参数为查询参数，需要 `acceptedArgs=2`；前置钩子的用法见 `docs/12` 第 3 节。
 
 ## 5. meta_query 与 date_query
 

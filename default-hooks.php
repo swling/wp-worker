@@ -24,6 +24,14 @@ declare( strict_types=1 );
  * add_action( 'wpapi_response_ready', static function ( App\Http\Request $request, App\Http\Response $response ): void {
  *     // 只做上报等副作用，不修改响应。
  * }, 10, 2 );
+ *
+ * 示例：执行前改写查询参数（取消注释即可生效）
+ *
+ * add_filter( 'wpapi_posts_pre_query', static function ( array $args ): array {
+ *     $args['post_type'] = 'page';
+ *
+ *     return $args;
+ * } );
  */
 
 /**
