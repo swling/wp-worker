@@ -21,7 +21,7 @@ use Throwable;
 /**
  * 应用装配与请求入口。
  *
- * 多域名适配：config.php 内部按 HTTP_HOST 决定数据库与 Redis 配置（与
+ * 多域名适配：config.php 内部按 HTTP_HOST 决定数据库与缓存配置（与
  * wp-config.php 同一思路），因此每个请求重新读取一次配置（opcache 缓存
  * 编译结果，开销可忽略），框架代码不感知域名，拿到什么配置就用什么。
  * Database 按 dbIdentity 缓存复用，同一域名的请求不重复建连；兼容

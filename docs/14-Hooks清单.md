@@ -55,6 +55,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 ## 4. 横切项
 
 - `wpapi_rate_limit_params`（filter）：`src/Cache/RateLimiter.php` 调用，值为 `array( max, window )`，`acceptedArgs=2` 再收接口完整类名 `$apiClass`。可按时类名分派放宽或关闭限流，`max<=0` 不限流，`window<1` 按 1 秒。详见 `docs/09-运维横切项.md`。
+- `wpapi_redis_connection_params`（filter）：`src/Cache/RedisConnection.php` 每请求配置连接时调用，值为 `array( host, port, password, database )`，`acceptedArgs=2` 再收当前 `Config`。返回数组作为最终连接参数并参与连接标识；返回非数组按类内默认值处理。默认连接参数不进 `config.php`，详见 `docs/07-Redis缓存与失效通知.md`。
 - `wpapi_response_ready`（action）：`src/Application.php` 响应已组装、尚未发送时触发，参数 `Request`、`Response`（`acceptedArgs=2`）。适合上报、通知等附加处理；要改响应请直接改接口类。预检请求短路时不触发。详见 `docs/10-Hook钩子.md` 第 5 节。
 
 查询缓存另有 `Invalidator` 的对外失效方法，不是钩子，见 `docs/07-Redis缓存与失效通知.md`。
@@ -72,7 +73,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 
 ## 6. 代码位置
 
-- 清单对应的触发点：`src/DB/Row.php`、`src/WP/Query/AbstractQuery.php`、`src/Cache/RateLimiter.php`、`src/Application.php`
+- 清单对应的触发点：`src/DB/Row.php`、`src/WP/Query/AbstractQuery.php`、`src/Cache/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`
 - meta 白名单触发点：`src/WP/Query/MetaDataLoader.php` 的 `publicMetaKeys()`，filter 名由 `PostDataLoader` / `UserDataLoader` 构造时以 `filter` 选项传入。
 - 查询层标签声明：`src/WP/Query/PostsQuery.php`、`src/WP/Query/UsersQuery.php` 的 `hooks()`；触发点在 `AbstractQuery::query()`
 - 数据访问层 `{object}` 取值：`src/WP/DB/` 各子类的 `$object`

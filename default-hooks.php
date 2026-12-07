@@ -19,6 +19,15 @@ declare( strict_types=1 );
  *     return $params;
  * }, 10, 2 );
  *
+ * 示例：Redis 连接参数默认写在 RedisConnection 类内，指向非默认实例时覆盖（取消注释即可生效）
+ *
+ * add_filter( 'wpapi_redis_connection_params', static function ( array $params, App\Config $config ): array {
+ *     $params['host'] = '10.0.0.2';
+ *     $params['port'] = 6380;
+ *
+ *     return $params;
+ * }, 10, 2 );
+ *
  * 示例：响应就绪后执行附加处理（取消注释即可生效）
  *
  * add_action( 'wpapi_response_ready', static function ( App\Http\Request $request, App\Http\Response $response ): void {

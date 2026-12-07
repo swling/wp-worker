@@ -98,7 +98,7 @@ function usersApiResponse( array $query ): array {
 			'prefix'   => 'wp_',
 		),
 		'app'   => array(),
-		'redis' => array( 'enabled' => false ),
+		'cache' => array( 'enabled' => false, 'prefix' => 'wpapi:', 'ttl' => 300 ),
 	) );
 	useConfig( $config );
 

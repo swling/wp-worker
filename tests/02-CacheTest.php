@@ -186,7 +186,7 @@ test( '未声明依赖表与未启用 Redis 时不走缓存', function (): void 
 	assertSame( array(), Redis::$calls );
 
 	$values               = fixtureConfig();
-	$values['redis']['enabled'] = false;
+	$values['cache']['enabled'] = false;
 	CacheBackendFactory::configure( Config::fromArray( $values ) );
 	RedisConnection::drop();
 
@@ -236,12 +236,12 @@ test( '只有依赖表的代际递增会让缓存失效', function (): void {
 	$input = array( 'page' => 1 );
 	$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loader );
 
-	RedisConnection::get()->incr( GenerationKeys::table( $config->redisPrefix, 'users' ) );
+	RedisConnection::get()->incr( GenerationKeys::table( $config->cachePrefix, 'users' ) );
 	$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loader );
 	assertSame( 'hit', QueryCache::meta()['cache'], '无关表失效不应影响本接口' );
 	assertSame( 1, $calls );
 
-	RedisConnection::get()->incr( GenerationKeys::table( $config->redisPrefix, 'posts' ) );
+	RedisConnection::get()->incr( GenerationKeys::table( $config->cachePrefix, 'posts' ) );
 	$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loader );
 	assertSame( 'miss', QueryCache::meta()['cache'] );
 	assertSame( 2, $calls, '代际变化后应重新查库' );
@@ -289,7 +289,7 @@ test( 'Redis 建连失败时直接查库', function (): void {
 
 test( '对象缓存：未启用 Redis 时同请求内复用，flush_runtime 只清请求内缓存', function (): void {
 	$values                     = fixtureConfig();
-	$values['redis']['enabled'] = false;
+	$values['cache']['enabled'] = false;
 	useConfig( Config::fromArray( $values ) );
 	RedisConnection::drop();
 	ObjectCache::resetRuntime();
@@ -337,7 +337,7 @@ test( '对象缓存的持久化读写全部走注入的后端', function (): voi
 		assertSame( false, wp_cache_get( 'views', 'stats', false, $found ) );
 		assertFalse( $found );
 
-		$prefix = cacheFixture()->redisPrefix . 'obj:stats:';
+		$prefix = cacheFixture()->cachePrefix . 'obj:stats:';
 		assertTrue( wp_cache_flush_group( 'stats' ) );
 		assertSame( 'flushByPrefix:' . $prefix, $backend->calls[ array_key_last( $backend->calls ) ] );
 		assertTrue( wp_cache_flush() );

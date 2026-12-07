@@ -10,7 +10,8 @@ use Exception;
  * 只读配置对象。
  *
  * 把 config.php 的数组转换为强类型属性，并在启动阶段拦截数据库必填项为空的情况，
- * 后续代码只依赖属性，不再直接读取数组下标。
+ * 后续代码只依赖属性，不再直接读取数组下标。缓存段只描述通用对象缓存参数，
+ * 具体后端（当前为 Redis）的连接参数由后端类自己持有。
  */
 final class Config {
 	public readonly string $dbType;
@@ -26,23 +27,19 @@ final class Config {
 	public readonly int $tokenTtl;
 	public readonly int $tokenRenewBefore;
 
-	public readonly bool $redisEnabled;
-	public readonly string $redisHost;
-	public readonly int $redisPort;
-	public readonly string $redisPassword;
-	public readonly int $redisDatabase;
-	public readonly string $redisPrefix;
+	public readonly bool $cacheEnabled;
+	public readonly string $cachePrefix;
 	public readonly int $cacheTtl;
 
 	/**
 	 * 接收配置文件的三段原始数组，在构造时解析为强类型属性并校验必填项。
 	 *
-	 * @param array<string, mixed> $db
-	 * @param array<string, mixed> $app
-	 * @param array<string, mixed> $redis
+	 * @param array<string, mixed> $db 数据库配置。
+	 * @param array<string, mixed> $app 应用配置。
+	 * @param array<string, mixed> $cache 通用缓存配置。
 	 * @throws InvalidArgumentException host / database / username 为空时中断。
 	 */
-	private function __construct( array $db, array $app, array $redis ) {
+	private function __construct( array $db, array $app, array $cache ) {
 		$host     = static::stringValue( $db, 'host', '' );
 		$database = static::stringValue( $db, 'database', '' );
 		$username = static::stringValue( $db, 'username', '' );
@@ -61,16 +58,12 @@ final class Config {
 		$this->tablePrefix   = static::stringValue( $db, 'prefix', 'wp_' );
 		$this->debug         = (bool) ( $app['debug'] ?? false );
 		$this->apiOnly       = (bool) ( $app['api_only'] ?? false );
-		$this->redisEnabled  = (bool) ( $redis['enabled'] ?? false );
-		$this->redisHost     = static::stringValue( $redis, 'host', '127.0.0.1' );
-		$this->redisPort     = (int) static::stringValue( $redis, 'port', '6379' );
-		$this->redisPassword = static::stringValue( $redis, 'password', '' );
-		$this->redisDatabase = (int) static::stringValue( $redis, 'database', '0' );
-		// 缓存键前缀：配置的 namespace + 数据库标识派生的盐，多域名绑不同数据库时
-		// 缓存自动隔离，用户无需按域名手工设置 prefix（思路同 WP_CACHE_KEY_SALT）。
-		$this->redisPrefix   = rtrim( static::stringValue( $redis, 'prefix', 'wpapi:' ), ':' )
-			. ':' . substr( $this->dbIdentity(), 0, 12 ) . ':';
-		$this->cacheTtl      = (int) static::stringValue( $redis, 'ttl', '300' );
+
+		// 缓存键前缀：命名空间加库标识派生的盐，多域名绑不同库时自动隔离。
+		// 具体后端的连接参数由后端类自己持有。
+		$this->cacheEnabled = (bool) ( $cache['enabled'] ?? false );
+		$this->cachePrefix  = rtrim( (string) $cache['prefix'], ':' ) . ':' . substr( $this->dbIdentity(), 0, 12 ) . ':';
+		$this->cacheTtl     = (int) static::stringValue( $cache, 'ttl', '300' );
 
 		// 令牌有效期与续签阈值均可配置（秒），默认 30 天 / 7 天。阈值不小于 TTL 时
 		// 每次请求都续签，可用来测试续签链路；生产环境不要配得过大。
@@ -79,29 +72,12 @@ final class Config {
 	}
 
 	/**
-	 * 数据库连接标识：md5( 连接参数 + 表前缀 )。
-	 *
-	 * 多域名各自绑定不同数据库时（映射写在 config.php 里，见该文件注释），
-	 * Application 按此标识决定是否复用已建立的连接，思路同 WP_CACHE_KEY_SALT
-	 * = md5($db . $table_prefix)：标识相同即同一份数据，复用即可。
+	 * 数据库标识：md5( 连接参数 + 表前缀 )，代表同一份站点数据。
 	 * @return string 数据库连接参数与表前缀的 md5 标识
 	 */
 	public function dbIdentity(): string {
+		// 用于数据库连接复用、令牌签名密钥与缓存键隔离盐；哈希内容不能改动。
 		return md5( $this->dbType . $this->dbHost . $this->dbPort . $this->dbName . $this->tablePrefix );
-	}
-
-	/**
-	 * Redis 连接标识：只含连接本身参数，不含 prefix。
-	 *
-	 * 多域名共用同一 Redis 实例时标识相同，长连接跨域名复用；
-	 * 缓存键在每次调用时用当前请求的 redisPrefix 现拼，不同域名的键天然隔离。
-	 * @return string Redis 连接参数的 md5 标识，不含前缀
-	 */
-	public function redisIdentity(): string {
-		return md5(
-			$this->redisHost . $this->redisPort . $this->redisDatabase . $this->redisPassword
-			. ( $this->redisEnabled ? '1' : '0' )
-		);
 	}
 
 	/**
@@ -114,9 +90,9 @@ final class Config {
 	public static function fromArray( array $config ): static {
 		$db    = isset( $config['db'] ) && is_array( $config['db'] ) ? $config['db'] : array();
 		$app   = isset( $config['app'] ) && is_array( $config['app'] ) ? $config['app'] : array();
-		$redis = isset( $config['redis'] ) && is_array( $config['redis'] ) ? $config['redis'] : array();
+		$cache = isset( $config['cache'] ) && is_array( $config['cache'] ) ? $config['cache'] : array();
 
-		return new static( $db, $app, $redis );
+		return new static( $db, $app, $cache );
 	}
 
 	/**

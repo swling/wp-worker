@@ -83,7 +83,7 @@ test( '失效方法通过后端递增目标表代际键', function (): void {
 	assertFalse( isset( $result['error'] ), '失效方法不应抛异常' );
 	assertContains( 'incrBy', $result['calls'] );
 
-	$key = GenerationKeys::table( cacheFixture()->redisPrefix, 'posts' );
+	$key = GenerationKeys::table( cacheFixture()->cachePrefix, 'posts' );
 	assertSame( '1', (string) ( $result['store'][ $key ] ?? '' ), '代际键应递增为 1' );
 } );
 

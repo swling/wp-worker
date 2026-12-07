@@ -6,17 +6,17 @@ declare( strict_types=1 );
  *
  *  - config.php 已被 .gitignore 排除，不会进入版本库。
  *  - host / database / username 为必填项，留空会在启动时报错提示。
- *  - 各项写成 getenv( '名字' ) ?: 默认值，是为了测试时临时覆盖（隔离前缀、
- *    模拟端口故障），不必改文件；生产环境直接填写本文件即可。
+ *  - 各项写成 getenv( '名字' ) ?: 默认值，是为了测试时临时覆盖（隔离前缀等），
+ *    不必改文件；生产环境直接填写本文件即可。
  *
  * 多域名适配与 wp-config.php 同一思路：配置文件自身读取 HTTP_HOST，按域名
- * 覆盖 db / app / redis；框架代码不感知域名。未登记域名与 CLI（无 HTTP_HOST，
+ * 覆盖 db / app / cache；框架代码不感知域名。未登记域名与 CLI（无 HTTP_HOST，
  * 包括 Invalidator 的独立进程）使用 return 的默认配置。
  *
- * 缓存隔离是自动的：Redis 缓存键前缀 = 配置的 namespace + 数据库标识派生的盐，
- * 域名绑不同数据库即自动隔离，无需按域名手工设置 redis.prefix。
- * Redis 连接按连接参数各持一条常驻连接，域名指向不同 Redis 服务器/库编号
- * 时交替请求只切换连接，不重复建连。
+ * 缓存隔离是自动的：缓存键前缀 = 配置的 prefix + 数据库标识派生的盐，
+ * 域名绑不同数据库即自动隔离，无需按域名手工设置 cache.prefix。
+ * Redis 连接参数默认写在 RedisConnection 类内；指向非默认 Redis 时在
+ * default-hooks.php 用 wpapi_redis_connection_params 钩子覆盖。
  */
 
 $db    = array(
@@ -38,18 +38,14 @@ $app   = array(
 	'token_ttl'          => (int) ( getenv( 'TOKEN_TTL' ) ?: ( 3600 * 24 * 30 ) ),
 	'token_renew_before' => (int) ( getenv( 'TOKEN_RENEW_BEFORE' ) ?: ( 3600 * 24 * 7 ) ),
 );
-$redis = array(
-	'enabled'  => filter_var( getenv( 'REDIS_ENABLED' ) ?: 'false', FILTER_VALIDATE_BOOLEAN ),
-	'host'     => getenv( 'REDIS_HOST' ) ?: '127.0.0.1',
-	'port'     => (int) ( getenv( 'REDIS_PORT' ) ?: 6379 ),
-	'password' => getenv( 'REDIS_PASSWORD' ) ?: '',
-	'database' => (int) ( getenv( 'REDIS_DB' ) ?: 0 ),
-	'prefix'   => getenv( 'REDIS_PREFIX' ) ?: 'wpapi:',
-	'ttl'      => (int) ( getenv( 'CACHE_TTL' ) ?: 300 ),
+$cache = array(
+	'enabled' => filter_var( getenv( 'CACHE_ENABLED' ) ?: 'false', FILTER_VALIDATE_BOOLEAN ),
+	'prefix'  => getenv( 'CACHE_PREFIX' ) ?: 'wpapi:',
+	'ttl'     => (int) ( getenv( 'CACHE_TTL' ) ?: 300 ),
 );
 
 // 按域名覆盖：域名统一小写、去掉端口后精确匹配。需要时取消注释并按实际域名修改。
-// 缓存随数据库自动隔离，无需改 redis.prefix。
+// 缓存随数据库自动隔离，无需改 cache.prefix。
 // $host = strtolower( $_SERVER['HTTP_HOST'] ?? '' );
 //
 // if ( $host === 'blog.example.com' ) {
@@ -60,5 +56,5 @@ $redis = array(
 return array(
 	'db'    => $db,
 	'app'   => $app,
-	'redis' => $redis,
+	'cache' => $cache,
 );

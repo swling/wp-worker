@@ -10,25 +10,37 @@ test( '域名指向不同 Redis 时各持一条连接，切回时复用', functi
 	skipIfNoFakeRedis();
 	resetCacheState();
 
-	$a      = cacheFixture( 'db_a' );
-	$values = fixtureConfig( 'db_b' );
-	$values['redis']['port'] = 6380;
-	$b = Config::fromArray( $values );
+	$a        = cacheFixture( 'db_a' );
+	$b        = cacheFixture( 'db_b' );
+	$override = static function ( array $params, Config $config ): array {
+		if ( $config->dbName === 'db_b' ) {
+			$params['port'] = 6380;
+		}
 
-	RedisConnection::configure( $a );
-	RedisConnection::drop();
-	$connectionA = RedisConnection::get();
+		return $params;
+	};
 
-	RedisConnection::configure( $b );
-	RedisConnection::drop();
-	$connectionB = RedisConnection::get();
+	add_filter( 'wpapi_redis_connection_params', $override, 10, 2 );
 
-	assertNotSame( $connectionA, $connectionB, '不同 Redis 参数应各持一条连接' );
-	assertSame( 2, callsCount( 'connect' ) );
+	try {
+		RedisConnection::configure( $a );
+		RedisConnection::drop();
+		$connectionA = RedisConnection::get();
 
-	RedisConnection::configure( $a );
-	assertSame( $connectionA, RedisConnection::get(), '切回原域名应复用旧连接' );
-	assertSame( 2, callsCount( 'connect' ) );
+		RedisConnection::configure( $b );
+		RedisConnection::drop();
+		$connectionB = RedisConnection::get();
+
+		assertNotSame( $connectionA, $connectionB, '不同 Redis 参数应各持一条连接' );
+		assertSame( 2, callsCount( 'connect' ) );
+
+		RedisConnection::configure( $a );
+		assertSame( $connectionA, RedisConnection::get(), '切回原域名应复用旧连接' );
+		assertSame( 2, callsCount( 'connect' ) );
+	} finally {
+		remove_filter( 'wpapi_redis_connection_params', $override, 10 );
+		RedisConnection::configure( $a );
+	}
 } );
 
 test( '共享 Redis 时不同域名的缓存正文互不串读', function (): void {
@@ -73,7 +85,7 @@ test( '一个域名失效不影响另一个域名', function (): void {
 	useConfig( $configB );
 	$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loadB );
 
-	RedisConnection::get()->incr( GenerationKeys::table( $configA->redisPrefix, 'posts' ) );
+	RedisConnection::get()->incr( GenerationKeys::table( $configA->cachePrefix, 'posts' ) );
 
 	useConfig( $configB );
 	$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loadB );

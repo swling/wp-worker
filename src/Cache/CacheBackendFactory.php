@@ -19,7 +19,7 @@ final class CacheBackendFactory {
 	private static ?CacheBackend $backend = null;
 
 	/**
-	 * 每请求注入当前配置：后端实现据此选择连接与命名空间。
+	 * 每请求注入当前配置：后端实现据此选择连接，命名空间从通用缓存配置读取。
 	 *
 	 * @param Config $config 当前请求的配置。
 	 * @return void 无返回值。
@@ -50,7 +50,7 @@ final class CacheBackendFactory {
 
 		$config = RedisConnection::config();
 
-		if ( ! $config->redisEnabled || ! class_exists( Redis::class ) ) {
+		if ( ! $config->cacheEnabled || ! class_exists( Redis::class ) ) {
 			return null;
 		}
 
@@ -63,7 +63,7 @@ final class CacheBackendFactory {
 	 * @return string 缓存键前缀。
 	 */
 	public static function prefix(): string {
-		return RedisConnection::config()->redisPrefix;
+		return RedisConnection::config()->cachePrefix;
 	}
 
 	/**

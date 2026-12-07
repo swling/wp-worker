@@ -273,17 +273,9 @@ public function withMeta( array $meta ): static {
 
 ### 3.7 Redis 连接的复用与重置
 
-Redis 连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 共用同一条，避免 worker 内出现两条长连接。`Application` 启动时注入同一份 `Config`；未经过 `Application` 的全局函数调用会退回读取 `config.php`：
+Redis 连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 共用同一条，避免 worker 内出现两条长连接。`Application` 每请求注入同一份 `Config`；未经过 `Application` 的全局函数调用会退回读取 `config.php`。
 
-```php
-public static function get(): ?Redis {
-	if ( static::$redis === null ) {
-		static::$redis = RedisFactory::create( static::config() );
-	}
-
-	return static::$redis;
-}
-```
+连接参数默认写在 `RedisConnection::DEFAULT_PARAMS`，`configure()` 每请求解析 `wpapi_redis_connection_params` 钩子并用最终参数计算连接标识，`get()` 按标识复用连接。
 
 `Application::handle()` 每请求开头调用 `QueryCache::resetStats()`，只重置 `meta.cache`，不重建连接。查询命中状态因此不会跨请求残留。
 

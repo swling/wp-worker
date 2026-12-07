@@ -8,17 +8,19 @@ WordPress 钩子，也不提供 HTTP 通知接口。业务代码不直接访问 
 
 ## 1. 启用方式
 
-在 `config.php` 的 `redis` 段填写本环境的值：
+在 `config.php` 的 `cache` 段填写通用参数：
 
-- `enabled`：是否启用，本地设为 `true`，模板默认 `false`。
-- `host`：主机，默认 `127.0.0.1`。
-- `port`：端口，默认 `6379`。
-- `password`：密码，默认为空。
-- `database`：数据库编号，默认 `0`。
-- `prefix`：键前缀，默认 `wpapi:`。
+- `enabled`：是否启用持久化缓存，本地设为 `true`，模板默认 `false`。
+- `prefix`：键前缀，默认 `wpapi:`；实际键名还会追加数据库标识派生的盐。
 - `ttl`：基础生存时间（秒），默认 `300`。
 
-改完配置需重启 worker 才生效。未启用或 Redis 不可用时，查询接口照常工作，
+Redis 连接参数不在配置里：默认 `127.0.0.1:6379`、空密码、0 号库，写在
+`src/Cache/RedisConnection.php` 的 `DEFAULT_PARAMS` 中。少数环境需要非默认值时，
+在 `default-hooks.php` 挂 `wpapi_redis_connection_params`：第一参数是默认参数数组，
+第二参数是当前 `Config`（`acceptedArgs=2`），返回最终参数；返回非数组时沿用默认值。
+覆盖值参与连接标识计算，因此不同参数会各持一条连接。
+
+改完配置或钩子需重启 worker 才生效。未启用或 Redis 不可用时，查询接口照常工作，
 只是不走缓存，响应的 `meta.cache` 为 `off`（未启用或扩展缺失）或 `unavailable`（连接失败）。
 本地具体配置不写入版本库。
 
@@ -64,7 +66,7 @@ WordPress 钩子，也不提供 HTTP 通知接口。业务代码不直接访问 
 TTL 为基础值加 ±10% 随机抖动，避免大量键同时过期。旧缓存键不主动删除，
 等 TTL 到期自然回收。
 
-基础值默认取 `config.php` 的 `redis.ttl`。某个查询类的数据更新频率与其它接口
+基础值默认取 `config.php` 的 `cache.ttl`。某个查询类的数据更新频率与其它接口
 不同时，可覆盖 `QueryApi::cacheTtl()` 返回自己的秒数：
 
 ```php
@@ -108,6 +110,7 @@ require '/path/to/wp-worker/bootstrap.php';
 
 ## 5. worker 模式注意
 
+- `wpapi_redis_connection_params` 每请求随配置注入执行，第二参数为当前 `Config`，可按域名覆盖连接参数；参数变化会换连接。
 - `QueryCache` 由 `QueryApi` 在执行查询时懒创建，不参与 `Application` 装配；各入口经 `CacheBackendFactory::current()` 取同一后端，默认 Redis 实现共用一条连接，懒加载后不在每请求重建。
 - `Application::handle()` 每请求调用静态方法 `QueryCache::resetStats()`，只重置 `meta.cache`，不重置连接；`buildMeta()` 同样通过静态方法 `QueryCache::meta()` 读取，对外契约不变。
 - Redis 连接与读取超时均为 0.2 秒。异常时本次请求绕过缓存直查数据库，故障连接由后端实现丢弃供下次重建。
@@ -155,5 +158,5 @@ redis-cli --scan --pattern 'wpapi:q:*'
 ```
 
 代际键每次失效递增；缓存正文键在代际变化后仍会保留到 TTL 到期，属正常现象。
-把 `config.php` 的 `redis.port` 指向不可达端口再请求，接口应正常返回且
+用 `wpapi_redis_connection_params` 把端口改成不可达值再请求，接口应正常返回且
 `meta.cache` 为 `unavailable`。

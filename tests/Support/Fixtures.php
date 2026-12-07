@@ -26,14 +26,10 @@ function fixtureConfig( string $database = 'db_a', string $prefix = 'wp_' ): arr
 			'prefix'   => $prefix,
 		),
 		'app'   => array(),
-		'redis' => array(
-			'enabled'  => true,
-			'host'     => '127.0.0.1',
-			'port'     => 6379,
-			'password' => '',
-			'database' => 0,
-			'prefix'   => 'wpapi:',
-			'ttl'      => 300,
+		'cache' => array(
+			'enabled' => true,
+			'prefix'  => 'wpapi:',
+			'ttl'     => 300,
 		),
 	);
 }
