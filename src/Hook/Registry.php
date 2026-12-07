@@ -11,7 +11,7 @@ use Throwable;
  * action 与 filter 共用的回调注册表。
  *
  * 与 WordPress 一致：两者共用标签、优先级与 acceptedArgs 语义，区别只在调用方式——
- * filter 把回调返回值交回调用方继续参与流程，action 只执行回调、忽略返回值。
+ * filter 把回调返回值交回调用方继续参与流程，action 在固定节点执行通知、上报等附加处理。
  * 为适配 worker 常驻进程，注册表在首个请求开始后锁定，避免回调跨请求累积。
  */
 final class Registry {
@@ -100,7 +100,7 @@ final class Registry {
 	/**
 	 * 执行 action 回调：参数从第一个开始传，返回值不参与任何流程。
 	 *
-	 * 单个回调抛异常只记日志，避免外部副作用代码打断请求；其余回调继续执行。
+	 * 单个回调抛异常只记日志，避免外部回调异常打断请求；其余回调继续执行。
 	 * @param string $tag 钩子标签
 	 * @param mixed ...$args 传给回调的参数
 	 * @return void 无返回值，忽略回调返回值

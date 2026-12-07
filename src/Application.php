@@ -108,7 +108,7 @@ final class Application {
 		// 7. 响应元信息：统一带耗时，debug 模式追加查询统计与 SQL。
 		$response = $response->withMeta( $this->buildMeta( $startedAt, $database ) );
 
-		// 8. 响应就绪 action：只做副作用，要改响应请用 filter。
+		// 8. 响应就绪 action：供外部做上报、记录等附加处理，不改响应。
 		Registry::doAction( 'wpapi_response_ready', $request, $response );
 
 		// 9. 发送：统一补 CORS 头；预检已短路，这里只处理正常响应。

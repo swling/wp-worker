@@ -7,7 +7,7 @@ use App\Hook\Registry;
  * 钩子函数层：提供与 WordPress 同名的 action / filter 函数，供外部挂载代码定制行为，
  * 不必改动 src/ 下的核心代码。
  *
- * 两类 hook 共用注册表与优先级语义；filter 必须返回值，action 只做副作用。
+ * 两类 hook 共用注册表与优先级语义；filter 用返回值传递数据，action 执行通知、上报等附加处理。
  * 注册只能在请求处理开始前完成，首个请求开始后 add_* / remove_* 会抛异常，
  * 避免 worker 常驻进程把回调泄漏到后续请求。
  *

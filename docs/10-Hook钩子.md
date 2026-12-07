@@ -7,10 +7,10 @@
 
 WordPress 官方把钩子的区别概括为：
 
-- action 在流程的某个点执行一段代码，可以产生副作用，但不向调用处返回任何东西；
+- action 在流程的某个点执行回调，用于通知、上报等附加处理；
   对应 `add_action()` 注册、`do_action()` 触发。
-- filter 接收一个值，修改后返回，供后续流程继续使用；对应 `add_filter()` 注册、
-  `apply_filters()` 触发。回调应该保持隔离，不产生副作用。
+- filter 接收一个值，返回新值供后续流程使用；对应 `add_filter()` 注册、
+  `apply_filters()` 触发。回调应只处理传入的值，不依赖或修改外部状态。
 
 在 WordPress 核心里，`add_action()` 只是 `add_filter()` 的别名，`remove_action()` 也是
 `remove_filter()` 的别名，两者共用同一张表；真正不同的是触发函数：`do_action()` 只执行
@@ -26,11 +26,11 @@ WordPress 官方把钩子的区别概括为：
    `LogicException`。要按域名或请求区分行为，请在回调里判断传入的 `Request`，
    不要在请求里临时注册再注销。
 2. 回调不保存请求级状态。回调里的静态变量、对象属性、闭包捕获的可变对象都会在
-   后续请求中延续，容易串请求。action 只做无状态副作用；要改变数据，用 filter
-   返回新值交给调用方。
+   后续请求中延续，容易串请求。action 回调不保存请求级状态；要改变流程中的数据，
+   用 filter 返回新值交给调用方。
 3. 异常边界不同。filter 回调抛异常不捕获，调用方拿不到确定值，按服务统一的 500
    兜底；action 回调抛异常只写 `exception.log`，其余回调继续执行，不中断本次请求。
-   这样外部指标上报之类的副作用出错时不会把正常响应变成 500。
+   这样外部指标上报之类的附加处理出错时不会把正常响应变成 500。
 
 修改 `default-hooks.php` 或核心 PHP 文件后需要重启 worker，常驻进程不会自动重载。
 
@@ -60,7 +60,7 @@ do_action( string $tag, mixed ...$args ): void
 - 两类回调按优先级从小到大执行，同优先级按注册先后执行。
 - filter 的第一个参数总是被过滤的值，返回值成为下一个回调的输入，最后一个返回值
   交回调用方；没有回调时 `apply_filters()` 原样返回。
-- action 的参数从第一个开始传，回调的返回值被丢弃；没有回调时 `do_action()` 什么都不做。
+- action 的参数从第一个开始传，回调执行附加处理；没有回调时 `do_action()` 什么都不做。
 - `acceptedArgs` 限制每次传给回调的参数个数，默认 1。filter 若要读接口类名必须显式传 2；
   action 若要同时收 `Request` 与 `Response` 也要传 2。
 - `remove_*` 按回调标识与优先级匹配，闭包要用同一个实例才能移除。
@@ -74,12 +74,12 @@ CORS 头也还没补。回调收到两个参数，需 `acceptedArgs=2`：
 - `App\Http\Request $request`：本次请求快照。
 - `App\Http\Response $response`：已组装好的响应对象，不可变。
 
-它适合做指标上报、事件记录之类无需改变响应的副作用。要改响应内容或响应头请用 filter；
-`Response` 的 `with*()` 方法返回新对象，在 action 里改了也不会写回流程。
+它适合做指标上报、事件记录之类附加处理。要改响应内容或响应头请直接改接口类；
+`Response` 的 `with*()` 方法返回新对象，action 没有把它交回流程的通道。
 
 ```php
 add_action( 'wpapi_response_ready', static function ( App\Http\Request $request, App\Http\Response $response ): void {
-	// 只做副作用：上报路径与状态码，不修改响应。
+	// 上报本次请求的路径与状态码，不改响应。
 }, 10, 2 );
 ```
 

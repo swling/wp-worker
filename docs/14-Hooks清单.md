@@ -55,7 +55,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 ## 4. 横切项
 
 - `wpapi_rate_limit_params`（filter）：`src/Cache/RateLimiter.php` 调用，值为 `array( max, window )`，`acceptedArgs=2` 再收接口完整类名 `$apiClass`。可按时类名分派放宽或关闭限流，`max<=0` 不限流，`window<1` 按 1 秒。详见 `docs/09-运维横切项.md`。
-- `wpapi_response_ready`（action）：`src/Application.php` 响应已组装、尚未发送时触发，参数 `Request`、`Response`（`acceptedArgs=2`）。只做上报之类副作用，改响应请用 filter 或直接改接口。预检请求短路时不触发。详见 `docs/10-Hook钩子.md` 第 5 节。
+- `wpapi_response_ready`（action）：`src/Application.php` 响应已组装、尚未发送时触发，参数 `Request`、`Response`（`acceptedArgs=2`）。适合上报、通知等附加处理；要改响应请直接改接口类。预检请求短路时不触发。详见 `docs/10-Hook钩子.md` 第 5 节。
 
 查询缓存另有 `Invalidator` 的对外失效方法，不是钩子，见 `docs/07-Redis缓存与失效通知.md`。
 
@@ -65,7 +65,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 
 1. 这段数据出门前，外部是否有理由改写或替换？有就留 filter，值作为第一个参数传进去。典型是写库前的 `$data`、返回前的结果行、发出前的响应。
 2. 这段数据是否默认不该公开、由部署方决定放行哪些？留一个白名单 filter，默认空不放行。典型是含隐私的 meta 字段。
-3. 这个动作发生前后，外部是否可能要据此做副作用？有就留 action，把上下文作为参数传进去。典型是写入成功后通知、响应就绪后上报。
+3. 这个动作发生前后，外部是否需要在此时执行附加处理（通知、上报等）？有就留 action，把上下文作为参数传进去。典型是写入成功后通知、响应就绪后上报。
 4. 判断谁来决定：能用一个值表达就用 filter 让它返回新值；只是"发生了一件事"就用 action，不要为了拿返回值滥用 action。
 5. 需要多个参数时，在注册处显式声明 `acceptedArgs`，别让回调靠猜；参数顺序一旦发布就不要改。
 6. 对照本文前几节，同类的点直接复用现有标签，不要为新接口另起一套命名。数据访问层用 `{object}` 规则，查询层沿用 `{object}_pre_query / clauses / request / results` 四段式。

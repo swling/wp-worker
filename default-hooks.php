@@ -19,10 +19,10 @@ declare( strict_types=1 );
  *     return $params;
  * }, 10, 2 );
  *
- * 示例：响应就绪后做无状态副作用（取消注释即可生效）
+ * 示例：响应就绪后执行附加处理（取消注释即可生效）
  *
  * add_action( 'wpapi_response_ready', static function ( App\Http\Request $request, App\Http\Response $response ): void {
- *     // 只做上报等副作用，不修改响应。
+ *     // 上报本次请求的路径与状态码，不改响应。
  * }, 10, 2 );
  *
  * 示例：执行前改写查询参数（取消注释即可生效）
