@@ -70,58 +70,48 @@ final class Application {
 	}
 
 	/**
-	 * 单个请求入口：重读配置、分发路由、统一兜底异常并输出响应。
+	 * 单个请求入口：按固定流程编排请求上下文、配置、预检、分发与响应输出。
 	 * @return void 无返回值，直接输出响应
 	 */
 	public function handle(): void {
+		// 1. 入口前置：worker 计数在每请求开头累加，首个请求后禁止再注册钩子。
 		++static::$requestCount;
-
-		// 首个请求开始后禁止再注册钩子：worker 常驻进程里请求级注册会泄漏到后续请求。
 		Registry::lock();
 
+		// 2. 请求上下文：创建请求并挂到日志，耗时从这里开始计。
 		$startedAt = hrtime( true );
 		$request   = Request::fromGlobals();
 		Logger::setRequest( $request );
 
-		// 每请求重读 config.php：域名 -> 数据库/缓存后端的映射由配置文件按
-		// HTTP_HOST 自行决定。后端连接按标识各持一条，域名间切换零重建。
+		// 3. 每请求配置：按 HTTP_HOST 重读 config.php，再注入缓存后端与鉴权组件。
 		$this->config = Config::fromFile();
 		CacheBackendFactory::configure( $this->config );
 		Token::configure( $this->config );
 		Auth::configure( $this->config );
 
-		// 预检在路由前短路：避免被 BaseApi 的方法检测挡成 405，也不建立数据库连接。
+		// 4. 预检短路：避免被方法检测挡成 405，也不建立数据库连接。
 		$preflight = Cors::handle( $request );
 		if ( $preflight !== null ) {
 			$preflight->send();
 			return;
 		}
 
+		// 5. 请求级状态重置：连接按域名复用，日志与缓存只保留本请求数据。
 		$database = $this->databaseFor( $this->config );
 		$database->resetLog();
 		QueryCache::resetStats();
 		ObjectCache::resetRuntime();
 
-		try {
-			// 旧代码习惯直接引用全局 $wpdb；建连失败等异常统一走下面的兜底。
-			$GLOBALS['wpdb'] = $database->wpdb();
+		// 6. 路由分发：未预期异常由 dispatch() 转成 500，debug 模式才暴露消息。
+		$response = $this->dispatch( $request, $database );
 
-			$response = ( new Router( $database, $this->config->apiOnly ) )->dispatch( $request );
-		} catch ( Throwable $e ) {
-			// Router 已转换 HttpException；这里只兜底未预期异常，debug 模式才暴露具体消息。
-			Logger::exception( $e );
-			$response = Response::error(
-				'internal_error',
-				$this->config->debug ? $e->getMessage() : '服务器内部错误',
-				500
-			);
-		}
-
+		// 7. 响应元信息：统一带耗时，debug 模式追加查询统计与 SQL。
 		$response = $response->withMeta( $this->buildMeta( $startedAt, $database ) );
 
-		// 响应已定型但尚未发送：action 只做副作用，要改响应请用 filter。
+		// 8. 响应就绪 action：只做副作用，要改响应请用 filter。
 		Registry::doAction( 'wpapi_response_ready', $request, $response );
 
+		// 9. 发送：统一补 CORS 头；预检已短路，这里只处理正常响应。
 		Cors::apply( $request, $response )->send();
 	}
 
@@ -135,6 +125,31 @@ final class Application {
 		$id = $config->dbIdentity();
 
 		return $this->databases[ $id ] ??= new Database( $config );
+	}
+
+	/**
+	 * 分发路由并把未预期异常转成 500；Router 已转换 HttpException。
+	 *
+	 * @param Request $request 当前请求
+	 * @param Database $database 当前请求使用的数据库连接
+	 * @return Response 路由响应或异常兜底响应
+	 */
+	private function dispatch( Request $request, Database $database ): Response {
+		try {
+			// 旧代码习惯直接引用全局 $wpdb；建连失败等异常统一走下面的兜底。
+			$GLOBALS['wpdb'] = $database->wpdb();
+
+			return ( new Router( $database, $this->config->apiOnly ) )->dispatch( $request );
+		} catch ( Throwable $e ) {
+			// Router 已转换 HttpException；这里只兜底未预期异常，debug 模式才暴露具体消息。
+			Logger::exception( $e );
+
+			return Response::error(
+				'internal_error',
+				$this->config->debug ? $e->getMessage() : '服务器内部错误',
+				500
+			);
+		}
 	}
 
 	/**
