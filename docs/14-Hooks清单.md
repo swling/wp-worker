@@ -78,4 +78,4 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 - 查询层标签声明：`src/WP/Query/PostsQuery.php`、`src/WP/Query/UsersQuery.php` 的 `hooks()`；触发点在 `AbstractQuery::query()`
 - 数据访问层 `{object}` 取值：`src/WP/DB/` 各子类的 `$object`
 - 机制与约束：`docs/10-Hook钩子.md`
-- 唯一挂载点：`default-hooks.php`
+- 项目级挂载点：`default-hooks.php`；主题级挂载点：`themes/{主题}/hooks.php`（按 `WPAPI_THEME` 启动期加载）

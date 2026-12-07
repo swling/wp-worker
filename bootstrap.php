@@ -37,3 +37,14 @@ require_once __DIR__ . '/src/Function/meta.php';
 if ( is_file( __DIR__ . '/default-hooks.php' ) ) {
 	require_once __DIR__ . '/default-hooks.php';
 }
+
+// 主题钩子：worker 启动时按 WPAPI_THEME 选定主题，整个生命周期只加载一次。
+// 同一 worker 池内的域名共用一个主题；域名间的数据库等差异仍由 config.php 按 HTTP_HOST 区分。
+// 名字用正则约束，防止拼进路径穿越目录；文件缺失跳过，纯模板主题可以不带钩子。
+$theme = (string) ( $_SERVER['WPAPI_THEME'] ?? 'default' );
+$valid = preg_match( '/^[A-Za-z0-9_-]+$/', $theme ) === 1;
+$file  = $valid ? __DIR__ . '/themes/' . $theme . '/hooks.php' : '';
+
+if ( is_file( $file ) ) {
+	require_once $file;
+}

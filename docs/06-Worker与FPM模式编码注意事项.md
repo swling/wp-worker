@@ -301,6 +301,7 @@ Redis 连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 
 12. 新增的缓存 / 连接对象是否为启动期共享、请求级状态是否每请求重置？本项目由 `QueryCache::resetStats()` 重置命中状态，连接本身保留。
 13. 缓存失效是否只递增代际键、不扫描或删除正文键？调用 `Invalidator::invalidate()` 后应能观察到代际键变化。
 14. Redis 不可用时是否绕过缓存直查数据库，而不是返回 500？
+15. 需要按站点区分主题钩子时，是否用 `WPAPI_THEME` 在启动期选定，而不是在请求里注册？
 
 ## 5. 已知边界与后续注意
 
@@ -344,9 +345,13 @@ docker run -e FRANKENPHP_CONFIG="worker /app/worker.php" ...
 `--watch` 适合开发阶段自动重启；生产环境修改代码或配置后需主动重启 worker。
 也可用 Caddy admin API 优雅重启：`curl -X POST http://localhost:2019/frankenphp/workers/restart`。
 
+多域名共用一套代码、按站点拆 worker 池并注入 `WPAPI_THEME` 的做法见
+`docs/15-多域名绑定配置.md`。
+
 ## 7. 相关文档
 
 - 启动与运行配置：`docs/01-启动与配置.md`
 - 请求链路与路由：`docs/02-请求链路与路由.md`
 - 新增接口与编码约定：`docs/04-新增接口指南.md`
 - Redis 缓存与失效方法：`docs/07-Redis缓存与失效通知.md`
+- 多域名与主题绑定：`docs/15-多域名绑定配置.md`
