@@ -82,11 +82,12 @@ final class PostDataLoader {
 	/**
 	 * 读取一个 post 的 term ID；未预取时单查一次并回填。
 	 *
-	 * $taxonomy 为 null 返回整组映射 taxonomy => term_id 列表；指定分类法时只返回该组。
+	 * $taxonomy 为 null 返回整组映射 taxonomy => term 列表；指定分类法时只返回该组。
+	 * 每个 term 含 term_id、name、slug 三个字段。
 	 *
 	 * @param int     $postId   文章 ID。
 	 * @param ?string $taxonomy 分类法名；null 表示读取全部。
-	 * @return array<int, int>|array<string, array<int, int>> term_id 列表或整组映射。
+	 * @return array<int, array{term_id: int, name: string, slug: string}>|array<string, array<int, array{term_id: int, name: string, slug: string}>> term 列表或整组映射。
 	 */
 	public function terms( int $postId, ?string $taxonomy = null ): array {
 		$all = $this->loadTerms( $postId );
@@ -149,7 +150,7 @@ final class PostDataLoader {
 	 * 读取单个 post 的整组 term，未命中时查库并回填。
 	 *
 	 * @param int $postId 文章 ID。
-	 * @return array<string, array<int, int>> taxonomy => term_id 列表。
+	 * @return array<string, array<int, array{term_id: int, name: string, slug: string}>> taxonomy => term 列表。
 	 */
 	private function loadTerms( int $postId ): array {
 		$found = false;
@@ -166,15 +167,16 @@ final class PostDataLoader {
 	}
 
 	/**
-	 * 一条 IN 查询取回指定 post 的全部 term，按 post_id 与 taxonomy 分组。
+	 * 一条 IN 查询取回指定 post 的全部 term（含 name / slug），按 post_id 与 taxonomy 分组。
 	 *
 	 * @param array<int, int> $ids 文章 ID 列表。
-	 * @return array<int, array<string, array<int, int>>> post_id => taxonomy => term_id 列表。
+	 * @return array<int, array<string, array<int, array{term_id: int, name: string, slug: string}>>> post_id => taxonomy => term 列表。
 	 */
 	private function loadTermRows( array $ids ): array {
-		$sql = 'SELECT tr.object_id, tt.taxonomy, tt.term_id'
+		$sql = 'SELECT tr.object_id, tt.taxonomy, t.term_id, t.name, t.slug'
 			. ' FROM ' . $this->wpdb->term_relationships . ' tr'
 			. ' INNER JOIN ' . $this->wpdb->term_taxonomy . ' tt ON tt.term_taxonomy_id = tr.term_taxonomy_id'
+			. ' INNER JOIN ' . $this->wpdb->terms . ' t ON t.term_id = tt.term_id'
 			. ' WHERE tr.object_id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ')';
 
 		$rows = $this->wpdb->get_results( $this->wpdb->prepare( $sql, $ids ), ARRAY_A );
@@ -184,7 +186,11 @@ final class PostDataLoader {
 		foreach ( $rows as $row ) {
 			$postId   = (int) $row['object_id'];
 			$taxonomy = (string) $row['taxonomy'];
-			$grouped[ $postId ][ $taxonomy ][] = (int) $row['term_id'];
+			$grouped[ $postId ][ $taxonomy ][] = array(
+				'term_id' => (int) $row['term_id'],
+				'name'    => (string) $row['name'],
+				'slug'    => (string) $row['slug'],
+			);
 		}
 
 		return $grouped;

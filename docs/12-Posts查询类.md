@@ -194,10 +194,10 @@ $where = ( new App\WP\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
 `GET /api/query/posts` 已接入：`validate()` 只调转换器，`query()` 调 `PostsQuery` 并给结果行挂上关联数据。对外返回 `items` / `has_more` / `page` / `per_page`，其中 `items` 每行在 posts 字段之外附带 `meta` 与 `terms`：
 
 ```json
-{"ID": 1, "post_title": "Alpha", "meta": {"color": ["blue"]}, "terms": {"category": [10, 11]}}
+{"ID": 1, "post_title": "Alpha", "meta": {"color": ["blue"]}, "terms": {"category": [{"term_id": 10, "name": "News", "slug": "news"}, {"term_id": 11, "name": "Featured", "slug": "featured"}]}}
 ```
 
-`meta` 是 `meta_key => 值列表`，默认不公开任何键，由白名单 filter 决定输出哪些，见第 10 节；`terms` 是 `taxonomy => term_id 列表`，始终输出。多取一条判断 `has_more`，显式传 `offset` 避免翻页偏移被放大。列表缓存依赖 posts / postmeta / term 相关表。
+`meta` 是 `meta_key => 值列表`，默认不公开任何键，由白名单 filter 决定输出哪些，见第 10 节；`terms` 是 `taxonomy => term 列表`，每项含 `term_id`、`name`、`slug`，始终输出。多取一条判断 `has_more`，显式传 `offset` 避免翻页偏移被放大。列表缓存依赖 posts / postmeta / term 相关表。
 
 真机示例：
 
@@ -213,7 +213,7 @@ JSON 参数需 URL 编码；调试时看响应 `meta.sql` 可确认实际 SQL �
 
 ## 10. meta / term 批量预取
 
-批量查出 posts 后逐条读 meta / term 会形成 N+1。`PostsQuery` 在结果钩子返回后调用 `PostDataLoader::prime()`：一条 `IN` 查询取回整批 meta，一条联表查询取回整批 term，按 `post_id` 分组写进 `ObjectCache` 的请求内 store。100 个 ID 为一块，分批查询。
+批量查出 posts 后逐条读 meta / term 会形成 N+1。`PostsQuery` 在结果钩子返回后调用 `PostDataLoader::prime()`：一条 `IN` 查询取回整批 meta，一条三表联表查询取回整批 term（含 `name` / `slug`），按 `post_id` 分组写进 `ObjectCache` 的请求内 store。100 个 ID 为一块，分批查询。
 
 数据只写请求内 store，不写持久化缓存；缓存后端未启用时也生效，由 `Application::handle()` 每请求清空。键名与 WP 的 `post_meta` / `{taxonomy}_relationships` 不同，避免与旧读取端互相干扰。
 

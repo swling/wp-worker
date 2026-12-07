@@ -110,8 +110,8 @@ function postsQueryFixture(): Wpdb {
 		$medoo->insert( 'posts', $post );
 	}
 
-	foreach ( array( 10 => 'news', 11 => 'featured', 12 => 'php' ) as $id => $slug ) {
-		$medoo->insert( 'terms', array( 'term_id' => $id, 'name' => $slug, 'slug' => $slug ) );
+	foreach ( array( 10 => array( 'News', 'news' ), 11 => array( 'Featured', 'featured' ), 12 => array( 'PHP', 'php' ) ) as $id => $term ) {
+		$medoo->insert( 'terms', array( 'term_id' => $id, 'name' => $term[0], 'slug' => $term[1] ) );
 	}
 
 	foreach ( array( 100 => array( 10, 'category' ), 101 => array( 11, 'category' ), 102 => array( 12, 'post_tag' ) ) as $id => $term ) {
@@ -465,16 +465,18 @@ test( '批量预取：posts + meta + term 各一条 SQL，后续逐条读取不�
 		assertSame( array( 1, 2, 5 ), postsQueryIds( $rows ) );
 		assertSame( 3, $after - $before, 'posts、meta、term 各一条 SQL' );
 
+		$news     = array( 'term_id' => 10, 'name' => 'News', 'slug' => 'news' );
+		$featured = array( 'term_id' => 11, 'name' => 'Featured', 'slug' => 'featured' );
 		$reads    = $wpdb->medoo()->queryCount();
 		$attached = $loader->attach( $rows );
 
 		assertSame( array( 'color' => array( 'blue' ), 'price' => array( '10' ) ), $attached[0]['meta'] );
 		assertSame( array( 'color' => array( 'red' ), 'price' => array( '20' ) ), $attached[1]['meta'] );
 		assertSame( array(), $attached[2]['meta'], 'post 5 无 meta' );
-		assertSame( array( 10, 11 ), $loader->terms( 1, 'category' ) );
-		assertSame( array( 11 ), $loader->terms( 2, 'category' ) );
+		assertSame( array( $news, $featured ), $loader->terms( 1, 'category' ) );
+		assertSame( array( $featured ), $loader->terms( 2, 'category' ) );
 		assertSame( array(), $loader->terms( 5, 'category' ) );
-		assertSame( array( 'category' => array( 10, 11 ) ), $loader->terms( 1 ) );
+		assertSame( array( 'category' => array( $news, $featured ) ), $loader->terms( 1 ) );
 		assertSame( $reads, $wpdb->medoo()->queryCount(), '预取命中后不再查库' );
 	} finally {
 		remove_filter( 'wpapi_posts_public_meta', $allow );
@@ -497,7 +499,10 @@ test( '预取开关：关闭后不额外查询，读取按 post 单查回填', s
 		$attached = $loader->attach( array( array( 'ID' => 1 ) ) );
 		assertSame( $before + 3, $wpdb->medoo()->queryCount(), 'meta、term 各单查一次' );
 		assertSame( array( 'color' => array( 'blue' ) ), $attached[0]['meta'] );
-		assertSame( array( 10, 11 ), $attached[0]['terms']['category'] );
+		assertSame( array(
+			array( 'term_id' => 10, 'name' => 'News', 'slug' => 'news' ),
+			array( 'term_id' => 11, 'name' => 'Featured', 'slug' => 'featured' ),
+		), $attached[0]['terms']['category'] );
 
 		$query->query( array(
 			'posts_per_page'         => -1,
