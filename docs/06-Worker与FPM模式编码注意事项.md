@@ -82,11 +82,11 @@ FPM 下每个请求结束时 PHP 会销毁所有变量、释放内存、断开�
 
    本项目处理：`index.php`。`Application::create()` 放在 `try` 中，失败直接输出纯文本并 `return`，不进入 `while` 循环。
 
-10. 配置在启动时读取一次
+10. 配置每请求重读
 
-    worker 下的风险：修改配置后常驻进程仍用旧值。
+    worker 下的风险：多域名共用 worker 时，若只在启动时读一次配置，所有域名都会拿到启动域名的数据库。
 
-    本项目处理：`src/Config.php`、`config.php`。配置转成不可变 `Config` 对象，启动即校验必填项；改配置或代码后必须重启 worker。
+    本项目处理：`src/Application.php`、`config.php`。`handle()` 每请求调用 `Config::fromFile()`，由配置文件按 HTTP_HOST 返回当前域名的配置；`Database` 按 dbIdentity 缓存，同域名复用连接，不同域名各持一条。
 
 11. 响应对象不可变
 
@@ -211,30 +211,32 @@ $handler = static function () use ( $app ): void {
 
 ### 3.4 共享基础设施 vs 请求数据
 
-`Application` 只持有启动期装配好的三个 `readonly` 依赖；查询缓存由 `QueryApi` 按需创建，不进应用装配：
+`Application` 持有可变的 `$config`（每请求重读）与按 dbIdentity 索引的 `$databases` 连接缓存；两者都是共享基础设施，不存请求级数据。查询缓存由 `QueryApi` 按需创建，不进应用装配：
 
 ```php
-private readonly Config   $config;
-private readonly Database $database;
-private readonly Router   $router;
+private Config $config;
+
+/** @var array<string, Database> */
+private array $databases = array();
 ```
 
-`handle()` 每次请求都重新创建 `Request`，并把 request / input 作为参数向下传递：
+`handle()` 每次请求重读配置、按当前域名取连接，再创建 `Request`；request / input 只作为参数向下传递：
 
 ```php
 public function handle(): void {
 	$startedAt = hrtime( true );
-	$this->database->resetLog();
-	QueryCache::resetStats();
+	$this->config = Config::fromFile();
+	$database = $this->databaseFor( $this->config );
+	$database->resetLog();
 
 	$request = Request::fromGlobals();
 	// ... dispatch ...
-	$response = $response->withMeta( $this->buildMeta( $startedAt ) );
+	$response = $response->withMeta( $this->buildMeta( $startedAt, $database ) );
 	$response->send();
 }
 ```
 
-接口类由 `Router` 在每次分发时 `new $class( $this->database )`，不跨请求复用；`QueryApi` 在 `execute()` 时才懒创建 `QueryCache`。所以接口类里用实例属性临时存放当前请求数据虽然不会串请求，但仍建议只通过 `validate()` 返回的 `$input` 传递，保持无状态。
+接口类由 `Router` 在每次分发时 `new $class( $database )`，不跨请求复用；`QueryApi` 在 `execute()` 时才懒创建 `QueryCache`。所以接口类里用实例属性临时存放当前请求数据虽然不会串请求，但仍建议只通过 `validate()` 返回的 `$input` 传递，保持无状态。
 
 ### 3.5 数据库连接的复用与重置
 
@@ -305,7 +307,7 @@ Redis 连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 
 - **数据库连接失效**：worker 长运行时，MySQL 可能因为 `wait_timeout` 主动断开空闲连接。`LoggedMedoo` 已覆写 `exec()`：仅对 `SELECT` 在识别驱动错误码 2006 / 2013 或典型错误消息后，用保存的构造参数重建 PDO 并重试一次；写操作与非断连错误原样抛出，重试仍失败也直接抛出。该处理只针对连接断开，不掩盖真正的 SQL 错误，也不会因断连响应丢失而重复写入。
 - **内存增长与请求上限**：PHP 及第三方库可能泄漏内存。通过 worker 的 `env` 传入 `MAX_REQUESTS`（如 500），脚本达到上限后正常退出，由 FrankenPHP 拉起新 worker。也可使用 Caddyfile 的 `max_requests` 选项，但它是实验性配置。
 - **引擎状态遗留**：FrankenPHP 会重置 `$_GET` / `$_POST` / `$_SERVER` 等超全局变量，但 `$_ENV` 与随机数生成器跨请求保留。每轮结束已清除最近错误、libxml 错误、上次 HTTP 响应头并重新播种。新增代码生成安全敏感值应使用 `random_int()` / `random_bytes()`，不要用 `mt_rand()` / `rand()` / `lcg_value()`。
-- **配置与代码热更新**：worker 模式下 `config.php` 和业务 PHP 文件的修改都需要重启 worker 才生效；FPM 模式下每次请求都会重新加载文件，不存在此问题。
+- **配置与代码热更新**：worker 模式下 `config.php` 每请求重读，改完立即生效；业务 PHP 文件的修改需要重启 worker 才生效。FPM 模式下每次请求都会重新加载文件，不存在此问题。
 - **Redis 不可用**：worker 侧不会因此 500，查询直接走数据库，`meta.cache` 为 `off`（未启用或扩展缺失）或 `unavailable`（连不上 / 读写失败）；缓存未命中期间数据库负载会上升，需监控 Redis 可用性。失效方法写入失败时只记错误日志，旧缓存靠 TTL 自然过期。
 - **debug 信息的敏感性**：`config.php` 的 `app.debug` 为 `true` 时响应会带异常消息、SQL 语句和查询条数，生产环境务必保持 `false`。
 
