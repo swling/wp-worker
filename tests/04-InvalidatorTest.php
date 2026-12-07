@@ -73,7 +73,7 @@ function probeInvalidator( string $mode ): array {
 	return $decoded;
 }
 
-test( '失效方法递增目标表代际键并关闭短连接', function (): void {
+test( '失效方法通过后端递增目标表代际键', function (): void {
 	$result = probeInvalidator( 'ok' );
 
 	if ( isset( $result['skipped'] ) ) {
@@ -81,23 +81,21 @@ test( '失效方法递增目标表代际键并关闭短连接', function (): voi
 	}
 
 	assertFalse( isset( $result['error'] ), '失效方法不应抛异常' );
-	assertContains( 'incr', $result['calls'] );
-	assertContains( 'close', $result['calls'] );
+	assertContains( 'incrBy', $result['calls'] );
 
 	$key = GenerationKeys::table( cacheFixture()->redisPrefix, 'posts' );
 	assertSame( '1', (string) ( $result['store'][ $key ] ?? '' ), '代际键应递增为 1' );
 } );
 
-test( 'Redis 写入失败时不抛给调用方', function (): void {
+test( '后端写入失败时不抛给调用方', function (): void {
 	$result = probeInvalidator( 'fail' );
 
 	if ( isset( $result['skipped'] ) ) {
 		skip( '探针已加载 phpredis，跳过' );
 	}
 
-	assertFalse( isset( $result['error'] ), 'Redis 写入失败应只记日志' );
-	assertContains( 'incr', $result['calls'] );
-	assertContains( 'close', $result['calls'] );
+	assertFalse( isset( $result['error'] ), '后端写入失败应只记日志' );
+	assertContains( 'incrBy', $result['calls'] );
 } );
 
 test( '空表名直接拒绝', function (): void {

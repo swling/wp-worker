@@ -203,7 +203,7 @@ JSON 参数需 URL 编码；调试时看响应 `meta.sql` 可确认实际 SQL �
 
 批量查出 posts 后逐条读 meta / term 会形成 N+1。`PostsQuery` 在结果钩子返回后调用 `PostDataLoader::prime()`：一条 `IN` 查询取回整批 meta，一条联表查询取回整批 term，按 `post_id` 分组写进 `ObjectCache` 的请求内 store。100 个 ID 为一块，分批查询。
 
-数据只写请求内 store，不写 Redis；不加载 Redis 时也生效，由 `Application::handle()` 每请求清空。键名与 WP 的 `post_meta` / `{taxonomy}_relationships` 不同，避免与旧读取端互相干扰。
+数据只写请求内 store，不写持久化缓存；缓存后端未启用时也生效，由 `Application::handle()` 每请求清空。键名与 WP 的 `post_meta` / `{taxonomy}_relationships` 不同，避免与旧读取端互相干扰。
 
 loader 对外只有两个方法：`prime()` 按开关批量预取，`attach()` 给结果行挂上 `meta` / `terms`。meta 与 term 的读取、未命中回填都在 loader 内部完成，不暴露单条读取入口。
 

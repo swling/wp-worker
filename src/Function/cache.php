@@ -6,11 +6,11 @@ use App\Cache\ObjectCache;
 /**
  * WordPress object cache 函数兼容层。
  *
- * 对照 wp-includes/cache.php 的函数名与签名，把 wp_cache_* 映射到本项目的 Redis 实现，
+ * 对照 wp-includes/cache.php 的函数名与签名，把 wp_cache_* 映射到本项目的对象缓存实现，
  * 供不加载 WordPress 核心的旧代码直接调用。仅在独立服务中使用：与 WordPress 核心
  * 同时加载会产生同名函数冲突。
  *
- * ObjectCache 自带请求内缓存，未启用 Redis 时仍可在同请求内复用；$force 用于跳过它直读 Redis。
+ * ObjectCache 自带请求内缓存，持久化层未启用时仍可在同请求内复用；$force 用于跳过它直读后端。
  */
 
 /**
@@ -86,7 +86,7 @@ function wp_cache_set_multiple( array $data, string $group = '', int $expire = 0
  *
  * @param int|string $key   缓存键。
  * @param string     $group 缓存组。
- * @param bool       $force 为 true 时跳过请求内缓存，直读 Redis。
+ * @param bool       $force 为 true 时跳过请求内缓存，直读持久化后端。
  * @param ?bool      $found 是否命中，按引用返回。
  * @return mixed 缓存值；未命中返回 false。
  */
@@ -162,7 +162,7 @@ function wp_cache_flush(): bool {
 }
 
 /**
- * 清空请求内缓存，不影响 Redis 中的持久值。
+ * 清空请求内缓存，不影响持久化后端中的值。
  *
  * @return bool 恒为 true。
  */
@@ -197,7 +197,7 @@ function wp_cache_supports( string $feature ): bool {
 }
 
 /**
- * 关闭缓存：连接由 Redis 扩展在请求结束时释放，无需额外处理。
+ * 关闭缓存：连接由后端实现持有，无需额外处理。
  *
  * @return bool 恒为 true。
  */
@@ -213,7 +213,7 @@ function wp_cache_close(): bool {
 function wp_cache_add_global_groups( string|array $groups ): void {}
 
 /**
- * 把组标记为非持久组；本层所有组都走 Redis，无需区分。
+ * 把组标记为非持久组；本层所有组都走持久化后端，无需区分。
  *
  * @param string|string[] $groups 组名或组名数组。
  */

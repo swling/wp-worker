@@ -1,6 +1,7 @@
 <?php
 declare( strict_types=1 );
 
+use App\Cache\CacheBackendFactory;
 use App\Cache\QueryCache;
 use App\Cache\RedisConnection;
 use App\Config;
@@ -48,7 +49,7 @@ function resetCacheState(): void {
 }
 
 function useConfig( Config $config ): void {
-	RedisConnection::configure( $config );
+	CacheBackendFactory::configure( $config );
 }
 
 function callsCount( string $method ): int {

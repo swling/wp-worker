@@ -3,7 +3,8 @@
 本项目为查询类 API 提供可选的 Redis 缓存，并对外暴露一个本地 PHP 失效方法。
 缓存只加速声明了 `cacheTables()` 的查询类（当前只有列表接口）；单条主键查询
 直接查库更快，不走缓存。缓存什么时候失效由调用方决定，本项目不监听
-WordPress 钩子，也不提供 HTTP 通知接口。
+WordPress 钩子，也不提供 HTTP 通知接口。业务代码不直接访问 Redis：对象缓存、
+查询缓存、限流与健康探测统一经 `CacheBackendFactory` 取后端，默认实现为 RedisBackend。
 
 ## 1. 启用方式
 
@@ -97,8 +98,8 @@ require '/path/to/wp-worker/bootstrap.php';
   不校验表名格式，也不按表名做语义映射。
 - 递增 `gen:table:表名`，该表的所有缓存失效。没有行级代际：单条查询不走缓存，
   不需要按记录 ID 区分失效粒度。
-- 每次调用建立短连接，并在 `finally` 中关闭。
-- Redis 写入失败时只记录错误日志，不中断调用方流程；旧缓存靠 TTL 过期。
+- 每次调用通过后端递增代际键，独立 PHP 进程退出时连接自然释放。
+- 写入失败时只记录错误日志，不中断调用方流程；旧缓存靠 TTL 过期。
 
 这是一种失效（invalidation）方法，不是主动回填。下一次查询发现代际变化后
 自然 miss，重新查库并写入新缓存。重复调用只会多造成几次 miss，不会破坏数据。
@@ -107,19 +108,21 @@ require '/path/to/wp-worker/bootstrap.php';
 
 ## 5. worker 模式注意
 
-- `QueryCache` 由 `QueryApi` 在执行查询时懒创建，不参与 `Application` 装配；Redis 连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 共用同一条，懒加载后不在每请求重建。
+- `QueryCache` 由 `QueryApi` 在执行查询时懒创建，不参与 `Application` 装配；各入口经 `CacheBackendFactory::current()` 取同一后端，默认 Redis 实现共用一条连接，懒加载后不在每请求重建。
 - `Application::handle()` 每请求调用静态方法 `QueryCache::resetStats()`，只重置 `meta.cache`，不重置连接；`buildMeta()` 同样通过静态方法 `QueryCache::meta()` 读取，对外契约不变。
-- Redis 连接与读取超时均为 0.2 秒。异常时本次请求绕过缓存直查数据库，并调用 `RedisConnection::drop()` 丢弃共享连接供下次重建。
-- `Invalidator` 是短连接，适合由本机其它 PHP 进程调用。
+- Redis 连接与读取超时均为 0.2 秒。异常时本次请求绕过缓存直查数据库，故障连接由后端实现丢弃供下次重建。
+- `Invalidator` 通过同一后端递增代际键，适合由本机其它 PHP 进程调用。
 - 修改配置或业务 PHP 文件后需要重启 worker 才生效。
 
-## 6. 对象缓存的请求内缓存
+## 6. 对象缓存与可替换的持久化后端
 
-`wp_cache_*` 系列函数由 `ObjectCache` 提供请求内缓存：同一请求内重复读同一个键只往返 Redis 一次，`set` / `delete` 同步更新，读己之写立即可见。`Application::handle()` 每请求调用 `ObjectCache::resetRuntime()` 清空，worker 下不跨请求残留。
+`wp_cache_*` 系列函数由 `ObjectCache` 提供请求内缓存：同一请求内重复读同一个键只访问持久化后端一次，`set` / `delete` 同步更新，读己之写立即可见。`Application::handle()` 每请求调用 `ObjectCache::resetRuntime()` 清空，worker 下不跨请求残留。
 
-`wp_cache_get()` 的 `$force` 传 `true` 可跳过请求内缓存直读 Redis 并刷新它；批量读 `wp_cache_get_multiple()` 不绕过。Redis 不可用时退化为只读写请求内缓存，不抛异常；`wp_cache_flush_runtime()` 只清请求内缓存，不删除 Redis 中的持久值。
+持久化部分由 `CacheBackend` 接口定义，`ObjectCache` 只依赖该接口，不感知具体存储。默认实现是 `RedisBackend`，由 `CacheBackendFactory::current()` 按配置选择；后端不可用时退化为只读写请求内缓存，不抛异常。要换成其它内存缓存，实现 `CacheBackend` 并调用 `CacheBackendFactory::setBackend()` 注入即可，全局函数与调用方不用改。缓存键前缀由 `CacheBackendFactory::prefix()` 统一提供，请求内缓存在后端未启用时同样依赖它。
 
-`ObjectCache::setRuntime()` / `getRuntime()` 只读写请求内数组，完全不访问 Redis，供 `PostDataLoader` 批量预取 meta / term 使用；生命周期与 `wp_cache_*` 的 runtime 相同。
+`wp_cache_get()` 的 `$force` 传 `true` 可跳过请求内缓存直读后端并刷新它；批量读 `wp_cache_get_multiple()` 不绕过。`wp_cache_flush_runtime()` 只清请求内缓存，不删除持久化值。
+
+`ObjectCache::setRuntime()` / `getRuntime()` 只读写请求内数组，完全不访问持久化后端，供 `PostDataLoader` 批量预取 meta / term 使用；生命周期与 `wp_cache_*` 的 runtime 相同。
 
 `QueryCache::$meta` 仍是静态属性：Application 不持有 QueryCache 实例，只能靠静态入口读写 `meta.cache`，由每请求 `resetStats()` 重置。当前同步 worker 下不会串请求；若改为协程 / 异步 worker，必须改成请求级实例状态。
 

@@ -19,7 +19,7 @@ require_once $root . '/bootstrap.php';
 Redis::reset();
 
 if ( $mode === 'fail' ) {
-	Redis::failWhen( 'incr' );
+	Redis::failWhen( 'incrBy' );
 }
 
 try {

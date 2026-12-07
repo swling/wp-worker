@@ -5,8 +5,6 @@ namespace App\Cache;
 
 use App\Logging\Logger;
 use JsonException;
-use Redis;
-use RedisException;
 
 /**
  * 查询缓存：代际键（generation key）方案，只缓存 QueryApi 的成功读结果，
@@ -21,8 +19,8 @@ use RedisException;
  *
  * 实例由 QueryApi 按需创建，不参与 Application 装配。请求级统计用静态属性保存，
  * 由 Application 每请求 resetStats() 并从 meta() 读取。
- * 未声明依赖表或 Redis 不可用时直接查库，查询接口保持可用；连接由 RedisConnection
- * 统一持有，与 ObjectCache 共用一条。
+ * 未声明依赖表或后端不可用时直接查库，查询接口保持可用；持久化读写经 CacheBackend
+ * 接口，与其它缓存入口共用同一份后端实现。
  */
 final class QueryCache {
 	private const JITTER_PERCENT = 10;
@@ -32,8 +30,8 @@ final class QueryCache {
 	 *
 	 * none：本请求未走查询缓存层（Action / Endpoint / Health / 错误响应）；
 	 * skipped：走了查询接口，但接口声明不缓存（cacheEnabled=false 或 cacheTables() 为空）；
-	 * off：Redis 未启用或 phpredis 扩展缺失；
-	 * unavailable：Redis 已启用但连不上或读写失败，会记错误日志；
+	 * off：持久化后端未启用；
+	 * unavailable：后端已启用但连不上或读写失败，会记错误日志；
 	 * hit：命中缓存；miss：未命中并已回填。
 	 *
 	 * 请求级状态放在静态属性上，是因为 Application 不持有 QueryCache 实例、却要在
@@ -46,7 +44,7 @@ final class QueryCache {
 	private static array $meta = array( 'cache' => 'none' );
 
 	/**
-	 * 每请求开始时重置命中统计；Redis 连接由 RedisConnection 持有，不在此重建。
+	 * 每请求开始时重置命中统计；后端连接由各实现持有，不在此重建。
 	 * @return void 无返回值，清空请求级命中统计
 	 */
 	public static function resetStats(): void {
@@ -68,6 +66,7 @@ final class QueryCache {
 	 * $tables 为空（单条查询默认如此）时不走缓存，直接执行 $loader。
 	 * $ttl 来自接口的 cacheTtl()，null 时用全局配置；不参与缓存键，只影响写入时长。
 	 * $loader 抛 HttpException 时不会回填，404 等错误结果不会被缓存。
+	 * 读缓存失败只查一次库；写缓存失败时数据已拿到，直接返回，不重复查库。
 	 *
 	 * @param array<int, string>              $tables 依赖的表名（不含 wp_）；空数组表示不缓存，直接查库。
 	 * @param string                          $class  接口类名，参与缓存键计算。
@@ -82,30 +81,18 @@ final class QueryCache {
 			return $loader();
 		}
 
-		$config = RedisConnection::config();
+		// 工厂返回 null 表示未启用；抛 CacheBackendException 表示启用但不可用，两者运维含义不同。
+		$backend = CacheBackendFactory::current();
 
-		// 区分「没启用」和「启用但连不上」：两者的处置都是直查库，但运维含义不同。
-		if ( ! $config->redisEnabled ) {
+		if ( $backend === null ) {
 			static::$meta = array( 'cache' => 'off' );
-			return $loader();
-		}
-
-		if ( ! class_exists( Redis::class ) ) {
-			static::$meta = array( 'cache' => 'off' );
-			return $loader();
-		}
-
-		$redis = RedisConnection::get();
-
-		if ( $redis === null ) {
-			static::$meta = array( 'cache' => 'unavailable' );
 			return $loader();
 		}
 
 		try {
-			$generations = $this->generationValues( $redis, $tables );
-			$key         = GenerationKeys::cache( $config->redisPrefix, $class, $input, $generations );
-			$cached      = $redis->get( $key );
+			$generations = $this->generationValues( $backend, $tables );
+			$key         = GenerationKeys::cache( CacheBackendFactory::prefix(), $class, $input, $generations );
+			$cached      = $backend->get( $key );
 
 			if ( is_string( $cached ) ) {
 				$decoded = json_decode( $cached, true );
@@ -115,20 +102,25 @@ final class QueryCache {
 					return $decoded;
 				}
 			}
-
-			static::$meta = array( 'cache' => 'miss' );
-			$data         = $loader();
-			$payload      = json_encode( $data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR );
-
-			$redis->setex( $key, $this->ttl( $ttl ), $payload );
-
-			return $data;
-		} catch ( RedisException | JsonException $e ) {
+		} catch ( CacheBackendException | JsonException $e ) {
 			static::$meta = array( 'cache' => 'unavailable' );
-			RedisConnection::drop();
-			Logger::error( '缓存读写失败：' . $e->getMessage() );
+			Logger::error( '读取查询缓存失败：' . $e->getMessage() );
 			return $loader();
 		}
+
+		static::$meta = array( 'cache' => 'miss' );
+		$data         = $loader();
+
+		// 写入失败只影响本次缓存，数据已在手上，不重复查库。
+		try {
+			$payload = json_encode( $data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR );
+			$backend->set( $key, $payload, $this->ttl( $ttl ), null );
+		} catch ( CacheBackendException | JsonException $e ) {
+			static::$meta = array( 'cache' => 'unavailable' );
+			Logger::error( '写入查询缓存失败：' . $e->getMessage() );
+		}
+
+		return $data;
 	}
 
 	/**
@@ -136,27 +128,22 @@ final class QueryCache {
 	 *
 	 * 代际键不存在时按 0 处理，保证首次查询也能算出稳定的缓存键。
 	 *
-	 * @param Redis $redis
-	 * @param array<int, string> $tables 依赖的表名。
+	 * @param CacheBackend       $backend 持久化后端。
+	 * @param array<int, string> $tables  依赖的表名。
 	 * @return array<string, int> 代际键名 => 当前代际值。
 	 */
-	private function generationValues( Redis $redis, array $tables ): array {
+	private function generationValues( CacheBackend $backend, array $tables ): array {
 		$keys = array();
 
 		foreach ( $tables as $table ) {
-			$keys[] = GenerationKeys::table( RedisConnection::config()->redisPrefix, $table );
+			$keys[] = GenerationKeys::table( CacheBackendFactory::prefix(), $table );
 		}
 
-		$values = $redis->mGet( $keys );
-
-		if ( ! is_array( $values ) ) {
-			$values = array();
-		}
-
+		$values      = $backend->getMultiple( $keys );
 		$generations = array();
 
-		foreach ( $keys as $index => $key ) {
-			$value = $values[ $index ] ?? 0;
+		foreach ( $keys as $key ) {
+			$value = $values[ $key ] ?? 0;
 
 			$generations[ $key ] = is_numeric( $value ) ? (int) $value : 0;
 		}
@@ -171,7 +158,7 @@ final class QueryCache {
 	 * @return int 本次写入的实际秒数，最小为 1。
 	 */
 	private function ttl( ?int $base ): int {
-		$base  = $base ?? RedisConnection::config()->cacheTtl;
+		$base  = $base ?? CacheBackendFactory::defaultTtl();
 		$delta = random_int( -static::JITTER_PERCENT, static::JITTER_PERCENT );
 
 		return max( 1, $base + (int) round( $base * $delta / 100 ) );

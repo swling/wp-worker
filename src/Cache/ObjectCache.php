@@ -4,27 +4,26 @@ declare( strict_types=1 );
 namespace App\Cache;
 
 use App\Logging\Logger;
-use RedisException;
 
 /**
- * WordPress object cache 兼容层的 Redis 实现。
+ * WordPress object cache 兼容层，持久部分委托给可替换的缓存后端。
  *
  * 由 src/Function/cache.php 的全局 wp_cache_* 函数调用，让不加载 WordPress 核心的
- * 旧代码也能复用对象缓存 API。连接由 RedisConnection 统一持有，与 QueryCache 共用一条；
- * Redis 不可用时退化为只读写请求内缓存，不向调用方抛异常。
+ * 旧代码也能复用对象缓存 API。持久化读写经 CacheBackend 接口，默认由 RedisBackend
+ * 实现、CacheBackendFactory 选择；后端不可用时退化为只读写请求内缓存，不抛异常。
  *
- * 请求内缓存：$runtime 以完整 Redis 键名为键、解码后的值为值，命中不再往返 Redis；
+ * 请求内缓存：$runtime 以完整缓存键名为键、解码后的值为值，命中不再访问后端；
  * set / delete 同步更新它，保证同一请求内立即可见。Application::handle() 每请求调用
- * resetRuntime() 清空，worker 下不跨请求残留。$force 为 true 时绕过它直读 Redis。
- * setRuntime() / getRuntime() 只访问这份请求内数组，供批量预取使用，不碰 Redis。
+ * resetRuntime() 清空，worker 下不跨请求残留。$force 为 true 时绕过它直读后端。
+ * setRuntime() / getRuntime() 只访问这份请求内数组，供批量预取使用，不碰持久化层。
  *
  * 键格式：前缀 + obj: + group + : + key，group / key 均做 rawurlencode，避免分隔符冲突。
- * 值格式：整数直接存十进制字符串，其余存 s:serialize(任意值)；整数裸存便于 incr / decr
- * 直接用 Redis INCRBY，同时不会与始终带 s: 前缀的序列化值混淆。
+ * 值格式：整数直接存十进制字符串，其余存 s:serialize(任意值)；整数裸存便于后端
+ * 直接增减，同时不会与始终带 s: 前缀的序列化值混淆。
  */
 final class ObjectCache {
 	/**
-	 * 请求内缓存：完整 Redis 键名 => 解码后的值。
+	 * 请求内缓存：完整缓存键名 => 解码后的值。
 	 *
 	 * 用 array_key_exists 判断命中，以便区分“存了 false”和“未命中”。
 	 * 请求级状态，由 Application::handle() 每请求调用 resetRuntime() 清空。
@@ -34,15 +33,15 @@ final class ObjectCache {
 	private static array $runtime = array();
 
 	/**
-	 * 每请求开头清空请求内缓存；Redis 连接由 RedisConnection 持有，不受影响。
-	 * @return void 无返回值，清空请求级失败标记
+	 * 每请求开头清空请求内缓存；持久化后端不受影响。
+	 * @return void 无返回值，清空请求级缓存
 	 */
 	public static function resetRuntime(): void {
 		static::$runtime = array();
 	}
 
 	/**
-	 * 只写请求内缓存，不访问 Redis：供批量预取把结果留在当前请求。
+	 * 只写请求内缓存，不访问持久化后端：供批量预取把结果留在当前请求。
 	 *
 	 * @param int|string $key   缓存键。
 	 * @param string     $group 缓存组。
@@ -54,7 +53,7 @@ final class ObjectCache {
 	}
 
 	/**
-	 * 只读请求内缓存，不访问 Redis：$found 区分未命中与存了 false。
+	 * 只读请求内缓存，不访问持久化后端：$found 区分未命中与存了 false。
 	 *
 	 * @param int|string $key   缓存键。
 	 * @param string     $group 缓存组。
@@ -71,13 +70,13 @@ final class ObjectCache {
 	/**
 	 * 读取一个缓存值；$found 区分“存了 false”和“未命中”。
 	 *
-	 * $force 为 true 时跳过请求内缓存直读 Redis，并用结果刷新请求内缓存。
+	 * $force 为 true 时跳过请求内缓存直读后端，并用结果刷新请求内缓存。
 	 *
 	 * @param int|string $key   缓存键。
 	 * @param string     $group 缓存组。
 	 * @param ?bool      $found 是否命中，由调用方按引用传入。
 	 * @param bool       $force 是否绕过请求内缓存，默认 false。
-	 * @return mixed 缓存值；未命中或 Redis 不可用时返回 false。
+	 * @return mixed 缓存值；未命中或后端不可用时返回 false。
 	 */
 	public static function get( int|string $key, string $group, ?bool &$found, bool $force = false ): mixed {
 		$found = false;
@@ -88,16 +87,16 @@ final class ObjectCache {
 			return static::$runtime[ $name ];
 		}
 
-		$redis = RedisConnection::get();
+		$backend = CacheBackendFactory::current();
 
-		if ( $redis === null ) {
+		if ( $backend === null ) {
 			return false;
 		}
 
 		try {
-			$payload = $redis->get( $name );
-		} catch ( RedisException $e ) {
-			static::fail( $e );
+			$payload = $backend->get( $name );
+		} catch ( CacheBackendException $e ) {
+			Logger::error( '对象缓存读取失败：' . $e->getMessage() );
 			return false;
 		}
 
@@ -138,28 +137,21 @@ final class ObjectCache {
 			return $result;
 		}
 
-		$redis = RedisConnection::get();
+		$backend = CacheBackendFactory::current();
 
-		if ( $redis === null ) {
+		if ( $backend === null ) {
 			return $result;
 		}
 
 		try {
-			$values = $redis->mGet( array_keys( $misses ) );
-		} catch ( RedisException $e ) {
-			static::fail( $e );
+			$values = $backend->getMultiple( array_keys( $misses ) );
+		} catch ( CacheBackendException $e ) {
+			Logger::error( '对象缓存批量读取失败：' . $e->getMessage() );
 			return $result;
 		}
-
-		if ( ! is_array( $values ) ) {
-			return $result;
-		}
-
-		$index = 0;
 
 		foreach ( $misses as $name => $key ) {
-			$payload = $values[ $index ] ?? false;
-			++$index;
+			$payload = $values[ $name ] ?? false;
 
 			if ( is_string( $payload ) ) {
 				$value                    = static::decode( $payload );
@@ -185,14 +177,14 @@ final class ObjectCache {
 		$name      = static::key( $key, $group );
 		$inRuntime = array_key_exists( $name, static::$runtime );
 
-		// nx 若请求内已有值可直接判定；xx 无法据此判断 Redis 是否已有该键，交给 Redis。
+		// nx 若请求内已有值可直接判定；xx 无法据此判断后端是否已有该键，交给后端。
 		if ( $condition === 'nx' && $inRuntime ) {
 			return false;
 		}
 
-		$redis = RedisConnection::get();
+		$backend = CacheBackendFactory::current();
 
-		if ( $redis === null ) {
+		if ( $backend === null ) {
 			if ( $condition === 'xx' && ! $inRuntime ) {
 				return false;
 			}
@@ -201,24 +193,10 @@ final class ObjectCache {
 			return true;
 		}
 
-		$options = array();
-
-		if ( $condition !== null ) {
-			$options[] = $condition;
-		}
-
-		if ( $expire > 0 ) {
-			$options['ex'] = $expire;
-		}
-
 		try {
-			if ( $options === array() ) {
-				$result = (bool) $redis->set( $name, static::encode( $data ) );
-			} else {
-				$result = (bool) $redis->set( $name, static::encode( $data ), $options );
-			}
-		} catch ( RedisException $e ) {
-			static::fail( $e );
+			$result = $backend->set( $name, static::encode( $data ), $expire, $condition );
+		} catch ( CacheBackendException $e ) {
+			Logger::error( '对象缓存写入失败：' . $e->getMessage() );
 			static::$runtime[ $name ] = $data;
 			return true;
 		}
@@ -262,16 +240,17 @@ final class ObjectCache {
 
 		unset( static::$runtime[ $name ] );
 
-		$redis = RedisConnection::get();
+		$backend = CacheBackendFactory::current();
 
-		if ( $redis === null ) {
+		if ( $backend === null ) {
 			return $inRuntime;
 		}
 
 		try {
-			return $redis->del( $name ) > 0 || $inRuntime;
-		} catch ( RedisException $e ) {
-			static::fail( $e );
+			$deleted = $backend->delete( $name );
+			return $deleted || $inRuntime;
+		} catch ( CacheBackendException $e ) {
+			Logger::error( '对象缓存删除失败：' . $e->getMessage() );
 			return $inRuntime;
 		}
 	}
@@ -306,13 +285,13 @@ final class ObjectCache {
 		$name      = static::key( $key, $group );
 		$inRuntime = array_key_exists( $name, static::$runtime );
 
-		$redis = RedisConnection::get();
+		$backend = CacheBackendFactory::current();
 
-		if ( $redis === null ) {
+		if ( $backend === null ) {
 			return false;
 		}
 
-		// 请求内已有值时用它的类型判断，省掉一次 GET；结果仍写回 Redis，避免计数丢失。
+		// 请求内已有值时用它的类型判断，省掉一次 GET；结果仍写回后端，避免计数丢失。
 		if ( $inRuntime ) {
 			$value = static::$runtime[ $name ];
 
@@ -321,47 +300,64 @@ final class ObjectCache {
 			}
 		} else {
 			try {
-				$payload = $redis->get( $name );
-			} catch ( RedisException $e ) {
-				static::fail( $e );
+				$payload = $backend->get( $name );
+			} catch ( CacheBackendException $e ) {
+				Logger::error( '对象缓存计数读取失败：' . $e->getMessage() );
 				return false;
 			}
 
-			if ( ! is_string( $payload ) || preg_match( '/^-?\d+$/', $payload ) !== 1 ) {
+			if ( ! is_string( $payload ) ) {
+				return false;
+			}
+
+			if ( preg_match( '/^-?\d+$/', $payload ) !== 1 ) {
 				return false;
 			}
 		}
 
 		try {
-			$result                   = $decrement ? $redis->decrBy( $name, $offset ) : $redis->incrBy( $name, $offset );
-			static::$runtime[ $name ] = $result;
-
-			return $result;
-		} catch ( RedisException $e ) {
-			static::fail( $e );
+			$result = $backend->change( $name, $offset, $decrement );
+		} catch ( CacheBackendException $e ) {
+			Logger::error( '对象缓存计数写入失败：' . $e->getMessage() );
 			return false;
 		}
+
+		if ( $result !== false ) {
+			static::$runtime[ $name ] = $result;
+		}
+
+		return $result;
 	}
 
 	/**
 	 * 清空全部对象缓存键，不影响查询缓存与代际键。
 	 *
-	 * @return bool 是否扫描并删除完成。
+	 * @return bool 是否删除完成。
 	 */
 	public static function flush(): bool {
 		static::$runtime = array();
+		$backend         = CacheBackendFactory::current();
 
-		return static::flushPattern( RedisConnection::config()->redisPrefix . 'obj:*' );
+		if ( $backend === null ) {
+			return false;
+		}
+
+		try {
+			return $backend->flushByPrefix( CacheBackendFactory::prefix() . 'obj:' );
+		} catch ( CacheBackendException $e ) {
+			Logger::error( '对象缓存清空失败：' . $e->getMessage() );
+			return false;
+		}
 	}
 
 	/**
 	 * 只清空指定组的缓存键。
 	 *
 	 * @param string $group 缓存组。
-	 * @return bool 是否扫描并删除完成。
+	 * @return bool 是否删除完成。
 	 */
 	public static function flushGroup( string $group ): bool {
-		$prefix = RedisConnection::config()->redisPrefix . 'obj:' . rawurlencode( $group ) . ':';
+		$prefix = CacheBackendFactory::prefix() . 'obj:' . rawurlencode( $group ) . ':';
 
 		foreach ( array_keys( static::$runtime ) as $name ) {
 			if ( str_starts_with( $name, $prefix ) ) {
@@ -369,60 +365,36 @@ final class ObjectCache {
 			}
 		}
 
-		return static::flushPattern( $prefix . '*' );
-	}
+		$backend = CacheBackendFactory::current();
 
-	/**
-	 * 按模式 SCAN 并批量删除，避免 FLUSHDB 误伤同一 Redis 库里的其它数据。
-	 *
-	 * @param string $pattern 键模式。
-	 * @return bool 是否完成。
-	 */
-	private static function flushPattern( string $pattern ): bool {
-		$redis = RedisConnection::get();
-
-		if ( $redis === null ) {
+		if ( $backend === null ) {
 			return false;
 		}
-
-		$iterator = null;
 
 		try {
-			do {
-				$keys = $redis->scan( $iterator, $pattern, 100 );
-
-				if ( $keys === false ) {
-					return false;
-				}
-
-				if ( $keys !== array() ) {
-					$redis->del( $keys );
-				}
-			} while ( $iterator !== 0 && $iterator !== false && $iterator !== null );
-
-			return true;
-		} catch ( RedisException $e ) {
-			static::fail( $e );
+			return $backend->flushByPrefix( $prefix );
+		} catch ( CacheBackendException $e ) {
+			Logger::error( '对象缓存分组清空失败：' . $e->getMessage() );
 			return false;
 		}
 	}
 
 	/**
-	 * 拼出隔离的 Redis 键名。
+	 * 拼出隔离的缓存键名。
 	 *
 	 * @param int|string $key   缓存键。
 	 * @param string     $group 缓存组。
-	 * @return string
+	 * @return string 完整缓存键名。
 	 */
 	private static function key( int|string $key, string $group ): string {
-		return RedisConnection::config()->redisPrefix . 'obj:' . rawurlencode( $group ) . ':' . rawurlencode( (string) $key );
+		return CacheBackendFactory::prefix() . 'obj:' . rawurlencode( $group ) . ':' . rawurlencode( (string) $key );
 	}
 
 	/**
 	 * 编码缓存值：整数裸存，其余用 s: 前缀加 serialize。
 	 *
 	 * @param mixed $data 缓存值。
-	 * @return string
+	 * @return string 编码后的值。
 	 */
 	private static function encode( mixed $data ): string {
 		return is_int( $data ) ? (string) $data : 's:' . serialize( $data );
@@ -431,8 +403,8 @@ final class ObjectCache {
 	/**
 	 * 解码缓存值；格式异常时按未命中处理。
 	 *
-	 * @param string $payload Redis 中的原始值。
-	 * @return mixed
+	 * @param string $payload 后端返回的原始值。
+	 * @return mixed 解码后的值。
 	 */
 	private static function decode( string $payload ): mixed {
 		if ( preg_match( '/^-?\d+$/', $payload ) === 1 ) {
@@ -444,16 +416,5 @@ final class ObjectCache {
 		}
 
 		return unserialize( substr( $payload, 2 ) );
-	}
-
-	/**
-	 * 读写失败：丢弃连接并记录日志，不向调用方抛异常。
-	 *
-	 * @param RedisException $e
-	 * @return void 无返回值，记录日志并标记 Redis 不可用
-	 */
-	private static function fail( RedisException $e ): void {
-		RedisConnection::drop();
-		Logger::error( 'Object cache 操作失败：' . $e->getMessage() );
 	}
 }

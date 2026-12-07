@@ -6,20 +6,19 @@ namespace App\Cache;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Logging\Logger;
-use RedisException;
 use function apply_filters;
 
 /**
- * 请求限流：按「客户端 IP + 请求路径」在 Redis 计数，固定窗口。
+ * 请求限流：按「客户端 IP + 请求路径」在持久化后端计数，固定窗口。
  *
  * 阈值由每个接口类自己声明（$rateLimitMax / $rateLimitWindow），不进全局配置；
  * 外部可用 wpapi_rate_limit_params 过滤器按接口类名调整。默认 0 表示不限流。
- * Redis 不可用或计数失败时一律放行，避免缓存故障升级为接口不可用；
- * 计数键沿用 redisPrefix，因此多域名绑不同库时天然隔离。
+ * 后端不可用或计数失败时一律放行，避免缓存故障升级为接口不可用；
+ * 计数键沿用缓存前缀，因此多域名绑不同库时天然隔离。
  */
 final class RateLimiter {
 	/**
-	 * 超限抛 429；max <= 0、Redis 不可用或计数失败时静默放行。
+	 * 超限抛 429；max <= 0、后端不可用或计数失败时静默放行。
 	 *
 	 * $apiClass 是过滤器识别接口的依据；留空表示不做定制。
 	 * @param Request $request 当前请求
@@ -47,22 +46,26 @@ final class RateLimiter {
 		}
 		$window = max( 1, $window );
 
-		$redis = RedisConnection::get();
-		if ( $redis === null ) {
+		$backend = CacheBackendFactory::current();
+
+		if ( $backend === null ) {
 			return;
 		}
 
 		$key = static::key( $request );
 
 		try {
-			$count = $redis->incr( $key );
+			$count = $backend->change( $key, 1, false );
+
+			if ( $count === false ) {
+				return;
+			}
 
 			// 仅首次计数设置过期，避免每次请求都重置窗口导致永不超限。
 			if ( $count === 1 ) {
-				$redis->expire( $key, $window );
+				$backend->expire( $key, $window );
 			}
-		} catch ( RedisException $e ) {
-			RedisConnection::drop();
+		} catch ( CacheBackendException $e ) {
 			Logger::error( '限流计数失败：' . $e->getMessage() );
 			return;
 		}
@@ -97,6 +100,6 @@ final class RateLimiter {
 	 * @return string 域名前缀 + IP + 路径构成的限流计数键
 	 */
 	private static function key( Request $request ): string {
-		return RedisConnection::config()->redisPrefix . 'rate:' . md5( Request::clientIp() . '|' . $request->path() );
+		return CacheBackendFactory::prefix() . 'rate:' . md5( Request::clientIp() . '|' . $request->path() );
 	}
 }

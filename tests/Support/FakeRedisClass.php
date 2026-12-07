@@ -89,6 +89,16 @@ class Redis {
 		return true;
 	}
 
+	public function expire( string $key, int $ttl ): bool {
+		static::guard( 'expire' );
+		return array_key_exists( $key, static::$store );
+	}
+
+	public function ping(): bool {
+		static::guard( 'ping' );
+		return true;
+	}
+
 	public function set( string $key, mixed $value, mixed $options = null ): bool {
 		static::guard( 'set' );
 		static::$store[ $key ] = (string) $value;

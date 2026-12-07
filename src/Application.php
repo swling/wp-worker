@@ -4,9 +4,9 @@ declare( strict_types=1 );
 namespace App;
 
 use App\Auth\Token;
+use App\Cache\CacheBackendFactory;
 use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
-use App\Cache\RedisConnection;
 use App\DB\Database;
 use App\Http\Cors;
 use App\Http\Request;
@@ -83,10 +83,10 @@ final class Application {
 		$request   = Request::fromGlobals();
 		Logger::setRequest( $request );
 
-		// 每请求重读 config.php：域名 -> 数据库/Redis 的映射由配置文件按
-		// HTTP_HOST 自行决定。Redis 连接按连接标识各持一条，域名间切换零重建。
+		// 每请求重读 config.php：域名 -> 数据库/缓存后端的映射由配置文件按
+		// HTTP_HOST 自行决定。后端连接按标识各持一条，域名间切换零重建。
 		$this->config = Config::fromFile();
-		RedisConnection::configure( $this->config );
+		CacheBackendFactory::configure( $this->config );
 		Token::configure( $this->config );
 		Auth::configure( $this->config );
 
