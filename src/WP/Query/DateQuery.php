@@ -10,8 +10,18 @@ use InvalidArgumentException;
 /**
  * date_query 参数：独立生成日期相关的 WHERE 条件。
  *
- * 精简范围：relation、column、year / month / day / hour / minute / second、
- * after / before、inclusive；条款不嵌套，不支持周与星期、相对日期。
+ * 参数格式：
+ *   array(
+ *     'relation' => 'AND',
+ *     array( 'column' => 'post_date', 'year' => 2026, 'month' => 12 ),
+ *     array( 'after' => '2026-12-01 00:00:00', 'inclusive' => false ),
+ *   )
+ * relation 取 AND（默认）/ OR，连接多个条款；column 取 QueryBindings 的 dateColumns
+ * 之一（默认第一项）；year / month / day / hour / minute / second 为整数，使用部件
+ * 必须给 year，未给的更小单位从最小值起算；after / before 为完整
+ * 'YYYY-MM-DD HH:MM:SS' 字符串；inclusive 默认 true，决定是否包含边界。
+ * 条款不嵌套，不支持周与星期、相对日期。
+ *
  * 日期列与白名单由 QueryBindings 传入，posts / users / comments 共用本类。
  * 日期部件统一转成半开区间 [start, end)，对日期列索引友好。
  */

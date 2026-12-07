@@ -9,10 +9,16 @@ use InvalidArgumentException;
 /**
  * tax_query 参数：生成分类相关的 JOIN / WHERE / GROUP BY 片段。
  *
- * 精简范围：支持 relation、taxonomy、field、terms、operator；
- * field 支持 term_id / term_taxonomy_id / slug / name，operator 支持 IN / NOT IN /
- * AND / EXISTS / NOT EXISTS。层级关系（include_children）不在本类范围内，
- * 需要包含子项时由调用方自行展开 terms。
+ * 参数格式：
+ *   array(
+ *     'relation' => 'AND',
+ *     array( 'taxonomy' => 'category', 'field' => 'slug', 'terms' => array( 'news' ) ),
+ *     array( 'taxonomy' => 'post_tag', 'operator' => 'NOT EXISTS' ),
+ *   )
+ * relation 取 AND（默认）/ OR，连接多个条款；taxonomy 必填；field 取 term_id（默认）/
+ * term_taxonomy_id / slug / name；terms 为单个值或数组，IN / NOT IN / AND 必填；
+ * operator 取 IN（默认）/ NOT IN / AND / EXISTS / NOT EXISTS。条款不嵌套。
+ * 层级关系（include_children）不在本类范围内，需要包含子项时由调用方自行展开 terms。
  *
  * IN 按 WP_Query 的方式生成：先把 terms 解析成 term_taxonomy_id，再 LEFT JOIN
  * term_relationships 用索引列过滤，最后按主键分组去重。其余 operator 仍用子查询，

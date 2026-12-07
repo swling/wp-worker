@@ -173,7 +173,8 @@ $where = ( new App\WP\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
 - 短别名：`type`→`post_type`、`status`→`post_status`、`search`→`s`、`pages` / `page`→`paged`、`number` / `per_page`→`posts_per_page`。
 - 前缀：`_post_{field}` 映射 posts 字段，`_meta_{key}` 映射等值或存在性条款（值 `exists` / `not_exists` 转 `EXISTS` / `NOT EXISTS`），`_term_{taxonomy}` 映射分类条款（数字按 `term_id`，否则按 `slug`）。
 - 白名单键透传：`p`、`author`、`post__in`（逗号分隔转整数数组）、`orderby`、`order`、`offset`，以及三组查询参数。
-- `meta_query` / `tax_query` / `date_query` 可传 JSON 字符串，用于表达 relation、多条款、比较运算符等复杂结构。
+- `meta_query` / `tax_query` / `date_query` 传 JSON 字符串，结构与第 4 / 5 / 6 节的 PHP 数组相同，字段名一致；带 `relation` 时顶层用 JSON 对象、条款放在数字键下：
+  `{"relation":"AND","0":{"key":"color","value":"blue"},"1":{"key":"price","value":100,"compare":"<","type":"NUMERIC"}}`。
 - 字符串 `true` / `false` 转成布尔值；白名单之外的键忽略，避免客户端任意键进入查询层。
 - `status` 默认只允许 `publish`，外部可用 `wpapi_posts_public_statuses` filter 放行其他状态；`order` 走枚举校验，`page` / `per_page` 必须为正整数且 `per_page` 不超过 100；`post_type` 不设白名单，任意类型直接透传给查询类。
 
@@ -194,6 +195,8 @@ $where = ( new App\WP\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
 ```text
 GET /api/query/posts?status=publish&search=Alpha&number=10
 GET /api/query/posts?_meta_color=blue&_term_category=news
+GET /api/query/posts?meta_query=[{"key":"color","value":"blue"}]
+GET /api/query/posts?tax_query=[{"taxonomy":"category","field":"slug","terms":["news"]}]
 GET /api/query/posts?date_query=[{"after":"2026-01-01 00:00:00"}]
 ```
 

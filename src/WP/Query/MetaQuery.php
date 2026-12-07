@@ -9,7 +9,17 @@ use InvalidArgumentException;
 /**
  * meta_query 参数：独立生成 meta 表相关的 WHERE 条件。
  *
- * 精简范围：relation、key、value、compare、type；条款不嵌套。
+ * 参数格式：
+ *   array(
+ *     'relation' => 'AND',
+ *     array( 'key' => 'color', 'value' => array( 'blue', 'red' ), 'compare' => 'IN' ),
+ *     array( 'key' => 'price', 'value' => 100, 'compare' => '<', 'type' => 'NUMERIC' ),
+ *   )
+ * relation 取 AND（默认）/ OR，连接多个条款；key 必填；value 在 IN / NOT IN 时传数组、
+ * 其余传标量，EXISTS / NOT EXISTS 不需要；compare 取 =（默认）/ != / > / >= / < / <= /
+ * LIKE / NOT LIKE / IN / NOT IN / EXISTS / NOT EXISTS；type 取 CHAR（默认）/ NUMERIC。
+ * 条款不嵌套。
+ *
  * 表名与关联字段由 QueryBindings 传入，posts / users / comments 共用本类。
  * 每个条款用 EXISTS 子查询表达，避免 JOIN 造成主表行重复，也省掉 GROUP BY。
  */
