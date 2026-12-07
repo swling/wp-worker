@@ -28,7 +28,7 @@ function fixtureConfig( string $database = 'db_a', string $prefix = 'wp_' ): arr
 		'app'   => array(),
 		'cache' => array(
 			'enabled' => true,
-			'prefix'  => 'wpapi:',
+			'prefix'  => 'wkr:',
 			'ttl'     => 300,
 		),
 	);

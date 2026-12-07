@@ -12,7 +12,7 @@ use function apply_filters;
  * 请求限流：按「客户端 IP + 请求路径」在持久化后端计数，固定窗口。
  *
  * 阈值由每个接口类自己声明（$rateLimitMax / $rateLimitWindow），不进全局配置；
- * 外部可用 wpapi_rate_limit_params 过滤器按接口类名调整。默认 0 表示不限流。
+ * 外部可用 wkr_rate_limit_params 过滤器按接口类名调整。默认 0 表示不限流。
  * 后端不可用或计数失败时一律放行，避免缓存故障升级为接口不可用；
  * 计数键沿用缓存前缀，因此多域名绑不同库时天然隔离。
  */
@@ -30,7 +30,7 @@ final class RateLimiter {
 	public static function check( Request $request, int $max, int $window, string $apiClass = '' ): void {
 		if ( $apiClass !== '' ) {
 			$params = apply_filters(
-				'wpapi_rate_limit_params',
+				'wkr_rate_limit_params',
 				array( 'max' => $max, 'window' => $window ),
 				$apiClass
 			);

@@ -50,14 +50,14 @@ $posts = $query->query( array(
 
 ## 3. 查询参数与 SQL 钩子
 
-最终参数存为基类的 `$args` 属性，下游各环节直接读取，不再层层传参。默认值合并后，`query()` 先调用 `parseArgs()` 原地规整 `$args`，posts 在此把 `omit_content` 归一成布尔，再过 `wpapi_posts_pre_query` 改写。基类默认不处理，新增查询类可覆写。前置钩子看到的是规整后的参数，写入时按最终形态给值（布尔就给 `true` / `false`），不会再二次规整。一次查询只对应一个实例，不要用同一实例嵌套执行两次查询。
+最终参数存为基类的 `$args` 属性，下游各环节直接读取，不再层层传参。默认值合并后，`query()` 先调用 `parseArgs()` 原地规整 `$args`，posts 在此把 `omit_content` 归一成布尔，再过 `wkr_posts_pre_query` 改写。基类默认不处理，新增查询类可覆写。前置钩子看到的是规整后的参数，写入时按最终形态给值（布尔就给 `true` / `false`），不会再二次规整。一次查询只对应一个实例，不要用同一实例嵌套执行两次查询。
 
 四个过滤器按触发顺序：
 
-- `wpapi_posts_pre_query`：合并默认参数后、拼 SQL 前过滤查询参数，回调签名为 `function ( array $args ): array`，只需一个参数。返回数组即最终参数，后续钩子、取行和预取都用它；返回非数组抛 `InvalidArgumentException`。作用类似 WP 的 `pre_get_posts`，但改的是参数数组而不是查询对象。
-- `wpapi_posts_clauses`：过滤 `array( join, where, groupby, orderby, limit )`，每个值都是 SQL 片段字符串；过滤后的子句同时用于取 ID 和回表两条 SQL，因此只触发一次。
-- `wpapi_posts_request`：过滤最终取行 SELECT 全文，可追加优化提示或改写整条语句；只取 ID 的 SQL 不过该钩子。
-- `wpapi_posts_results`：最终取行执行后过滤结果行，供调用方按 ID 批量预热自定义统计；仍只触发一次。该钩子由 `AbstractQuery::query()` 在取行结束后统一触发，ID 查询为空时也一样，子类只返回原始行，不再自行调用。
+- `wkr_posts_pre_query`：合并默认参数后、拼 SQL 前过滤查询参数，回调签名为 `function ( array $args ): array`，只需一个参数。返回数组即最终参数，后续钩子、取行和预取都用它；返回非数组抛 `InvalidArgumentException`。作用类似 WP 的 `pre_get_posts`，但改的是参数数组而不是查询对象。
+- `wkr_posts_clauses`：过滤 `array( join, where, groupby, orderby, limit )`，每个值都是 SQL 片段字符串；过滤后的子句同时用于取 ID 和回表两条 SQL，因此只触发一次。
+- `wkr_posts_request`：过滤最终取行 SELECT 全文，可追加优化提示或改写整条语句；只取 ID 的 SQL 不过该钩子。
+- `wkr_posts_results`：最终取行执行后过滤结果行，供调用方按 ID 批量预热自定义统计；仍只触发一次。该钩子由 `AbstractQuery::query()` 在取行结束后统一触发，ID 查询为空时也一样，子类只返回原始行，不再自行调用。
 
 后三个回调的第二个参数是最终查询参数，需要 `acceptedArgs=2`。前置钩子只触发一次，两步查询的空 ID 分支也一样。
 
@@ -66,13 +66,13 @@ $posts = $query->query( array(
 在 `default-hooks.php` 中追加自定义过滤条件：
 
 ```php
-add_filter( 'wpapi_posts_pre_query', static function ( array $args ): array {
+add_filter( 'wkr_posts_pre_query', static function ( array $args ): array {
 	$args['post_type'] = 'page';
 
 	return $args;
 } );
 
-add_filter( 'wpapi_posts_clauses', static function ( array $clauses, array $args ): array {
+add_filter( 'wkr_posts_clauses', static function ( array $clauses, array $args ): array {
 	if ( isset( $args['language'] ) ) {
 		$clauses['where'] .= ' AND post_language = ' . $GLOBALS['wpdb']->prepare( '%s', $args['language'] );
 	}
@@ -83,7 +83,7 @@ add_filter( 'wpapi_posts_clauses', static function ( array $clauses, array $args
 
 自定义参数不会进入字段条件，但会原样传给钩子，调用方自行决定含义。走接口的查询串若需传入自定义参数，必须先在 `PostsQueryVars` 的白名单里登记，否则会被转换器忽略。
 
-根目录 `default-hooks.php` 有一个真实生效的例子：把 `wpapi_posts_clauses` 收到的搜索片段替换为只匹配 `post_title` 的条件，从而让搜索词忽略正文。它按 `args['s']` 用同一套 `esc_like` + `prepare` 重建整段条件再做精确替换，不用正则改已插值的 SQL，避免搜索词含引号或 `OR` 时被误伤。回归用例见 `tests/13-HookSqlTest.php`。
+根目录 `default-hooks.php` 有一个真实生效的例子：把 `wkr_posts_clauses` 收到的搜索片段替换为只匹配 `post_title` 的条件，从而让搜索词忽略正文。它按 `args['s']` 用同一套 `esc_like` + `prepare` 重建整段条件再做精确替换，不用正则改已插值的 SQL，避免搜索词含引号或 `OR` 时被误伤。回归用例见 `tests/13-HookSqlTest.php`。
 
 ## 4. tax_query
 
@@ -175,7 +175,7 @@ $where = ( new App\WP\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
 `orderby` 与 `column` 的默认值为各自白名单的第一项；传 posts 字段给 users / comments 绑定会抛 `InvalidArgumentException`。
 `PostsFieldQuery` 与 `TaxQuery` 仍绑定 posts，不在复用范围内。
 
-`UsersQuery` 已继承 `AbstractQuery` 并接入接口，见 `docs/13-Users查询类.md`。新增这类查询只需提供 `makeBindings()`、`hooks()` 与 `where()`：前者返回该表的绑定，后者声明 `wpapi_users_*` / `wpapi_comments_*` 钩子，最后收集自己的字段条件。分页、排序、SQL 拼装与公共条件不用重写。输出含敏感列时再覆盖 `selectColumns()` 收窄列；需要追加表关联时再覆盖 `objectClauses()` 提供 JOIN / WHERE / GROUP BY。
+`UsersQuery` 已继承 `AbstractQuery` 并接入接口，见 `docs/13-Users查询类.md`。新增这类查询只需提供 `makeBindings()`、`hooks()` 与 `where()`：前者返回该表的绑定，后者声明 `wkr_users_*` / `wkr_comments_*` 钩子，最后收集自己的字段条件。分页、排序、SQL 拼装与公共条件不用重写。输出含敏感列时再覆盖 `selectColumns()` 收窄列；需要追加表关联时再覆盖 `objectClauses()` 提供 JOIN / WHERE / GROUP BY。
 
 ## 8. GET 参数转换
 
@@ -187,7 +187,7 @@ $where = ( new App\WP\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
 - `meta_query` / `tax_query` / `date_query` 传 JSON 字符串，结构与第 4 / 5 / 6 节的 PHP 数组相同，字段名一致；带 `relation` 时顶层用 JSON 对象、条款放在数字键下：
   `{"relation":"AND","0":{"key":"color","value":"blue"},"1":{"key":"price","value":100,"compare":"<","type":"NUMERIC"}}`。
 - 字符串 `true` / `false` 转成布尔值；白名单之外的键忽略，避免客户端任意键进入查询层。
-- `status` 默认只允许 `publish`，外部可用 `wpapi_posts_public_statuses` filter 放行其他状态；`order` 走枚举校验，`page` / `per_page` 必须为正整数且 `per_page` 不超过 100；`post_type` 不设白名单，任意类型直接透传给查询类。
+- `status` 默认只允许 `publish`，外部可用 `wkr_posts_public_statuses` filter 放行其他状态；`order` 走枚举校验，`page` / `per_page` 必须为正整数且 `per_page` 不超过 100；`post_type` 不设白名单，任意类型直接透传给查询类。
 
 形态或取值错误抛 `InvalidArgumentException`，由接口层统一转成 400（错误码 `invalid_query`）。字段值合规性（如 `orderby` 白名单）仍由查询类校验，接口层捕获同一类异常。
 
@@ -224,7 +224,7 @@ loader 对外只有两个方法：`prime()` 按开关批量预取，`attach()` �
 
 接口输出通过 `PostsQuery::attachMetaAndTerms()` 调用 `PostDataLoader::attach()` 挂上 `meta` / `terms`；`query()` 仍返回原始 posts 行，查询类语义不变。
 
-postmeta 默认一个都不对外公开。要放行某些键，在 `default-hooks.php` 注册 `wpapi_posts_public_meta` filter 返回 meta_key 数组，如 `array( 'color' )`。过滤发生在 `meta()` 读取处，只影响对外输出，内部读取仍可读全部 meta；白名单为空时 `meta` 为空数组。`terms` 不属于 meta，不受这个 filter 影响，始终输出。详见 `docs/14-Hooks清单.md` 第 3 节。
+postmeta 默认一个都不对外公开。要放行某些键，在 `default-hooks.php` 注册 `wkr_posts_public_meta` filter 返回 meta_key 数组，如 `array( 'color' )`。过滤发生在 `meta()` 读取处，只影响对外输出，内部读取仍可读全部 meta；白名单为空时 `meta` 为空数组。`terms` 不属于 meta，不受这个 filter 影响，始终输出。详见 `docs/14-Hooks清单.md` 第 3 节。
 
 不读取 meta / term 的接口可把 `update_post_meta_cache` / `update_post_term_cache` 传 `false`，省掉这两条预取 SQL；`cache_results=false` 会一起关掉。关掉开关后读取端会按 post 单查回填，`meta` / `terms` 仍按上面的规则输出，只是失去批量预取的收益。
 

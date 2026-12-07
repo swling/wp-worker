@@ -42,10 +42,10 @@ ID、user_login、user_nicename、user_email、user_url、user_registered、disp
 
 四个过滤器与 posts 同名规则：
 
-- `wpapi_users_pre_query`：合并默认参数后、执行前过滤查询参数，回调只收 `array $args` 并返回最终数组。
-- `wpapi_users_clauses`：过滤 `array( join, where, groupby, orderby, limit )`。
-- `wpapi_users_request`：过滤最终 SELECT 全文。
-- `wpapi_users_results`：查询执行后过滤结果行；返回后再按最终参数里的开关批量预取 meta。
+- `wkr_users_pre_query`：合并默认参数后、执行前过滤查询参数，回调只收 `array $args` 并返回最终数组。
+- `wkr_users_clauses`：过滤 `array( join, where, groupby, orderby, limit )`。
+- `wkr_users_request`：过滤最终 SELECT 全文。
+- `wkr_users_results`：查询执行后过滤结果行；返回后再按最终参数里的开关批量预取 meta。
 
 后三个回调的第二个参数为查询参数，需要 `acceptedArgs=2`；前置钩子的用法见 `docs/12` 第 3 节。
 
@@ -74,7 +74,7 @@ users 没有 post 的状态与分类概念，因此不提供 `status`、`_term_`
 
 `GET /api/query/users` 已接入：`validate()` 只调转换器，`query()` 调 `UsersQuery` 并给结果行挂上 `meta`。对外返回 `items` / `has_more` / `page` / `per_page`，多取一条判断 `has_more`，显式传 `offset` 避免翻页偏移被放大。列表缓存依赖 users / usermeta 表。
 
-usermeta 默认一个都不对外公开。要放行某些键，在 `default-hooks.php` 注册 `wpapi_users_public_meta` filter 返回 meta_key 数组，如 `array( 'locale' )`。过滤只影响对外输出，内部读取仍可读全部 meta；未放行的键不出现在结果里。`meta` 的形态是 `meta_key => 值列表`，白名单为空时 `meta` 为空数组。
+usermeta 默认一个都不对外公开。要放行某些键，在 `default-hooks.php` 注册 `wkr_users_public_meta` filter 返回 meta_key 数组，如 `array( 'locale' )`。过滤只影响对外输出，内部读取仍可读全部 meta；未放行的键不出现在结果里。`meta` 的形态是 `meta_key => 值列表`，白名单为空时 `meta` 为空数组。
 
 ```json
 {"ID": 7, "user_login": "alice", "meta": {"locale": ["zh_CN"]}}

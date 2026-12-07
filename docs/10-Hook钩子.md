@@ -25,7 +25,7 @@ WordPress 官方把钩子的区别概括为：
    `Application::handle()` 时注册表锁定，之后调用 `add_*` / `remove_*` 会抛
    `LogicException`。要按域名或请求区分行为，请在回调里判断传入的 `Request`，
    不要在请求里临时注册再注销。要按站点注册完全不同的回调，用下面的主题钩子
-   （启动期按 `WPAPI_THEME` 选定主题），同样不在请求里注册。
+   （启动期按 `WKR_THEME` 选定主题），同样不在请求里注册。
 2. 回调不保存请求级状态。回调里的静态变量、对象属性、闭包捕获的可变对象都会在
    后续请求中延续，容易串请求。action 回调不保存请求级状态；要改变流程中的数据，
    用 filter 返回新值交给调用方。
@@ -42,20 +42,20 @@ WordPress 官方把钩子的区别概括为：
 1. 注册 `App\` 命名空间自动加载。
 2. 引入 `src/Function/hook.php`，定义六个全局函数。
 3. 项目根目录存在 `default-hooks.php` 时引入它，挂载代码在这里调用 `add_filter()` 或 `add_action()`。
-4. 按 `WPAPI_THEME` 选定主题，引入 `themes/{主题}/hooks.php`，缺失时跳过。
+4. 按 `WKR_THEME` 选定主题，引入 `themes/{主题}/hooks.php`，缺失时跳过。
 
 `default-hooks.php` 是项目级挂载点，所有 worker 共用；主题钩子是站点级挂载点，
 按主题区分。两类文件缺失都不阻断启动，预置示例取消注释即可生效；定制代码不改接口类。
 
-主题在启动期由 `WPAPI_THEME` 环境变量确定，同一 worker 生命周期内不变：
+主题在启动期由 `WKR_THEME` 环境变量确定，同一 worker 生命周期内不变：
 
 - 取值是 `themes/` 下的目录名，只允许字母、数字、连字符与下划线；未设置时用 `default`，名字非法时跳过主题加载。
 - 主题钩子与项目钩子进同一张注册表，按优先级执行，都能用具名函数或闭包，没有每请求重复声明的问题。
 - 同一 worker 池内多个域名共用一个主题；域名间的数据库等差异仍由 `config.php` 按 `HTTP_HOST` 区分。
-- 要让不同主题跑不同的 worker，在 FrankenPHP 按站点配置独立 worker 池并各自注入 `WPAPI_THEME`，
+- 要让不同主题跑不同的 worker，在 FrankenPHP 按站点配置独立 worker 池并各自注入 `WKR_THEME`，
   见 `docs/15-多域名绑定配置.md`。
 
-`themes/default/` 与 `themes/classic/` 是两个演示主题，对 `wpapi_posts_request`
+`themes/default/` 与 `themes/classic/` 是两个演示主题，对 `wkr_posts_request`
 分别追加 `/* theme:default */` 与 `/* theme:classic */`，便于在日志里确认当前加载的主题。
 
 ## 4. 函数签名
@@ -81,7 +81,7 @@ do_action( string $tag, mixed ...$args ): void
 
 ## 5. 响应就绪 action
 
-`wpapi_response_ready` 在 `Application::handle()` 中触发：响应已附带 `meta`、尚未发送，
+`wkr_response_ready` 在 `Application::handle()` 中触发：响应已附带 `meta`、尚未发送，
 CORS 头也还没补。回调收到两个参数，需 `acceptedArgs=2`：
 
 - `App\Http\Request $request`：本次请求快照。
@@ -91,7 +91,7 @@ CORS 头也还没补。回调收到两个参数，需 `acceptedArgs=2`：
 `Response` 的 `with*()` 方法返回新对象，action 没有把它交回流程的通道。
 
 ```php
-add_action( 'wpapi_response_ready', static function ( App\Http\Request $request, App\Http\Response $response ): void {
+add_action( 'wkr_response_ready', static function ( App\Http\Request $request, App\Http\Response $response ): void {
 	// 上报本次请求的路径与状态码，不改响应。
 }, 10, 2 );
 ```
@@ -100,7 +100,7 @@ add_action( 'wpapi_response_ready', static function ( App\Http\Request $request,
 
 ## 6. 按接口类名改限流参数
 
-过滤器标签是 `wpapi_rate_limit_params`：
+过滤器标签是 `wkr_rate_limit_params`：
 
 - 被过滤的值：`array( 'max' => int, 'window' => int )`，对应窗口内最大请求数与窗口秒数。
 - 额外参数：`string $apiClass`，当前接口的完整类名，如 `App\Api\Action\Auth\Login`。
@@ -111,7 +111,7 @@ add_action( 'wpapi_response_ready', static function ( App\Http\Request $request,
 在 `default-hooks.php` 中只放宽登录接口：
 
 ```php
-add_filter( 'wpapi_rate_limit_params', static function ( array $params, string $class ): array {
+add_filter( 'wkr_rate_limit_params', static function ( array $params, string $class ): array {
 	if ( $class === App\Api\Action\Auth\Login::class ) {
 		$params['max']    = 100;
 		$params['window'] = 60;
@@ -130,7 +130,7 @@ add_filter( 'wpapi_rate_limit_params', static function ( array $params, string $
 - 注册表实现：`src/Hook/Registry.php`
 - 全局函数：`src/Function/hook.php`
 - 项目级挂载点：项目根目录 `default-hooks.php`
-- 主题级挂载点：`themes/{主题}/hooks.php`，由 `bootstrap.php` 按 `WPAPI_THEME` 加载
+- 主题级挂载点：`themes/{主题}/hooks.php`，由 `bootstrap.php` 按 `WKR_THEME` 加载
 - 响应就绪 action：`src/Application.php` 的 `handle()`
 - 限流接入点：`src/Cache/RateLimiter.php` 的 `check()`；`src/Api/BaseApi.php` 传入接口类名
-- 公开可查询的 status：`src/WP/Query/PostsQueryVars.php` 的 `normalizeStatus()` 触发 `wpapi_posts_public_statuses`，默认值为 `array( 'publish' )`；回调接收并返回状态数组，可追加 `draft` 等状态
+- 公开可查询的 status：`src/WP/Query/PostsQueryVars.php` 的 `normalizeStatus()` 触发 `wkr_posts_public_statuses`，默认值为 `array( 'publish' )`；回调接收并返回状态数组，可追加 `draft` 等状态

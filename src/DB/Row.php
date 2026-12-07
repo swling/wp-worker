@@ -17,7 +17,7 @@ use function do_action;
  * - 写操作用 Medoo 的条件数组一次执行，不为逐行触发钩子反复查询。
  *
  * 子类只需声明 $table / $object / $primaryKey / $required，必要时覆写校验方法。
- * $object 决定钩子标签：wpapi_{object}_get_data、wpapi_before_{object}_insert 等。
+ * $object 决定钩子标签：wkr_{object}_get_data、wkr_before_{object}_insert 等。
  *
  * 返回值约定（调用方据此判断成功与否）：
  * - 读方法命中返回行数组，未命中返回 null / 空数组；各方法注明哪些情况与失败无法区分。
@@ -77,7 +77,7 @@ abstract class Row {
 	 *                                但 PDO 抛错模式下真正的 SQL 错误会以异常中断，不会走这里。
 	 */
 	public function find( array $where, ?array $columns = null ): ?array {
-		$filtered = apply_filters( "wpapi_{$this->object}_get_data", null, $where );
+		$filtered = apply_filters( "wkr_{$this->object}_get_data", null, $where );
 		if ( $filtered !== null ) {
 			return is_array( $filtered ) ? $filtered : null;
 		}
@@ -170,20 +170,20 @@ abstract class Row {
 	 * @throws InvalidArgumentException 必填列缺失。
 	 */
 	public function insert( array $data ): int {
-		$data = apply_filters( "wpapi_{$this->object}_insert_data", $data );
+		$data = apply_filters( "wkr_{$this->object}_insert_data", $data );
 		if ( ! is_array( $data ) || $data === array() ) {
 			return 0;
 		}
 
 		$this->assertRequired( $data );
-		do_action( "wpapi_before_{$this->object}_insert", $data );
+		do_action( "wkr_before_{$this->object}_insert", $data );
 		$statement = $this->db->insert( $this->table, $data );
 		if ( $statement === null ) {
 			return 0;
 		}
 
 		$id = (int) $this->db->id();
-		do_action( "wpapi_after_{$this->object}_inserted", $id, $data );
+		do_action( "wkr_after_{$this->object}_inserted", $id, $data );
 		return $id;
 	}
 
@@ -197,12 +197,12 @@ abstract class Row {
 	 *             因此 0 不能判为失败，是否执行成功需另查数据确认。
 	 */
 	public function update( array $data, array $where ): int {
-		$data = apply_filters( "wpapi_{$this->object}_update_data", $data, $where );
+		$data = apply_filters( "wkr_{$this->object}_update_data", $data, $where );
 		if ( ! is_array( $data ) || $data === array() || $where === array() ) {
 			return 0;
 		}
 
-		do_action( "wpapi_before_{$this->object}_update", $data, $where );
+		do_action( "wkr_before_{$this->object}_update", $data, $where );
 		$statement = $this->db->update( $this->table, $data, $where );
 		if ( $statement === null ) {
 			return 0;
@@ -210,7 +210,7 @@ abstract class Row {
 
 		$affected = $statement->rowCount();
 		if ( $affected > 0 ) {
-			do_action( "wpapi_after_{$this->object}_updated", $where, $data, $affected );
+			do_action( "wkr_after_{$this->object}_updated", $where, $data, $affected );
 		}
 		return $affected;
 	}
@@ -240,7 +240,7 @@ abstract class Row {
 			$where[ $column . '[>=]' ] = (float) $value;
 		}
 
-		do_action( "wpapi_before_{$this->object}_update", $data, $where );
+		do_action( "wkr_before_{$this->object}_update", $data, $where );
 		$statement = $this->db->update( $this->table, $updates, $where );
 		if ( $statement === null ) {
 			return 0;
@@ -248,7 +248,7 @@ abstract class Row {
 
 		$affected = $statement->rowCount();
 		if ( $affected > 0 ) {
-			do_action( "wpapi_after_{$this->object}_updated", $where, $data, $affected );
+			do_action( "wkr_after_{$this->object}_updated", $where, $data, $affected );
 		}
 		return $affected;
 	}
@@ -267,7 +267,7 @@ abstract class Row {
 			return 0;
 		}
 
-		do_action( "wpapi_before_{$this->object}_delete", $where );
+		do_action( "wkr_before_{$this->object}_delete", $where );
 		$statement = $this->db->delete( $this->table, $where );
 		if ( $statement === null ) {
 			return 0;
@@ -275,7 +275,7 @@ abstract class Row {
 
 		$affected = $statement->rowCount();
 		if ( $affected > 0 ) {
-			do_action( "wpapi_after_{$this->object}_deleted", $where, $affected );
+			do_action( "wkr_after_{$this->object}_deleted", $where, $affected );
 		}
 		return $affected;
 	}

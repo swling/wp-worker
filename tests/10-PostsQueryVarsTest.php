@@ -25,7 +25,7 @@ function postsApiResponse( array $query ): array {
 			'prefix'   => 'wp_',
 		),
 		'app'   => array(),
-		'cache' => array( 'enabled' => false, 'prefix' => 'wpapi:', 'ttl' => 300 ),
+		'cache' => array( 'enabled' => false, 'prefix' => 'wkr:', 'ttl' => 300 ),
 	) );
 	useConfig( $config );
 
@@ -116,7 +116,7 @@ test( 'PostsQueryVars：白名单与 JSON 结构化参数', static function (): 
 
 test( 'PostsQueryVars：搜索词 false 不被当成布尔开关', static function (): void {
 	$allow = static fn (): array => array( 'color', 'price' );
-	add_filter( 'wpapi_posts_public_meta', $allow );
+	add_filter( 'wkr_posts_public_meta', $allow );
 
 	try {
 		postsQueryFixture();
@@ -128,7 +128,7 @@ test( 'PostsQueryVars：搜索词 false 不被当成布尔开关', static functi
 		$cacheOff = postsApiResponse( array( 'post__in' => '1', 'update_post_meta_cache' => 'false' ) );
 		assertSame( array( 'color' => array( 'blue' ), 'price' => array( '10' ) ), $cacheOff['data']['items'][0]['meta'] );
 	} finally {
-		remove_filter( 'wpapi_posts_public_meta', $allow );
+		remove_filter( 'wkr_posts_public_meta', $allow );
 	}
 } );
 
@@ -137,12 +137,12 @@ test( 'PostsQueryVars：status 默认仅 publish，filter 可放行其他状态'
 	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryVars::parse( array( 'status' => 'draft' ) ) );
 
 	$allow = static fn ( array $statuses ): array => array( ...$statuses, 'draft' );
-	add_filter( 'wpapi_posts_public_statuses', $allow );
+	add_filter( 'wkr_posts_public_statuses', $allow );
 
 	try {
 		assertSame( 'draft', PostsQueryVars::parse( array( 'status' => 'draft' ) )['post_status'] );
 	} finally {
-		remove_filter( 'wpapi_posts_public_statuses', $allow );
+		remove_filter( 'wkr_posts_public_statuses', $allow );
 	}
 
 	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryVars::parse( array( 'status' => 'draft' ) ) );
@@ -236,7 +236,7 @@ test( 'Posts 接口：默认不公开 meta，terms 仍输出', static function (
 
 test( 'Posts 接口：白名单决定公开哪些 meta，缓存开关不影响输出', static function (): void {
 	$allow = static fn (): array => array( 'color' );
-	add_filter( 'wpapi_posts_public_meta', $allow );
+	add_filter( 'wkr_posts_public_meta', $allow );
 
 	try {
 		postsQueryFixture();
@@ -258,7 +258,7 @@ test( 'Posts 接口：白名单决定公开哪些 meta，缓存开关不影响�
 		assertSame( $item['meta'], $noCache['data']['items'][0]['meta'] );
 		assertSame( $item['terms'], $noCache['data']['items'][0]['terms'] );
 	} finally {
-		remove_filter( 'wpapi_posts_public_meta', $allow );
+		remove_filter( 'wkr_posts_public_meta', $allow );
 	}
 } );
 

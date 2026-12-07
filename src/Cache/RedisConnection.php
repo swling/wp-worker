@@ -11,7 +11,7 @@ use function apply_filters;
  * worker 内共享的 Redis 连接持有者。
  *
  * 默认连接参数由本类持有，不在 config.php 配置；少数环境可用
- * wpapi_redis_connection_params 覆盖，覆盖值参与连接标识计算。
+ * wkr_redis_connection_params 覆盖，覆盖值参与连接标识计算。
  * QueryCache 与 ObjectCache 都从这里取连接，避免同一进程对同一 Redis 出现两条长连接。
  * 连接按最终参数各持一条并常驻：多域名绑定不同 Redis 时交替请求只切换指针，
  * 不重复建连；读写失败时 drop() 丢弃当前标识的连接，下次 get() 重建。
@@ -132,7 +132,7 @@ final class RedisConnection {
 	 * @return array{host: string, port: int, password: string, database: int} 最终连接参数。
 	 */
 	private static function resolveParams( Config $config ): array {
-		$params = apply_filters( 'wpapi_redis_connection_params', static::DEFAULT_PARAMS, $config );
+		$params = apply_filters( 'wkr_redis_connection_params', static::DEFAULT_PARAMS, $config );
 
 		if ( ! is_array( $params ) ) {
 			return static::DEFAULT_PARAMS;

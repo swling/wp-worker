@@ -277,7 +277,7 @@ public function withMeta( array $meta ): static {
 
 Redis 连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 共用同一条，避免 worker 内出现两条长连接。`Application` 每请求注入同一份 `Config`；未经过 `Application` 的全局函数调用会退回读取 `config.php`。
 
-连接参数默认写在 `RedisConnection::DEFAULT_PARAMS`，`configure()` 每请求解析 `wpapi_redis_connection_params` 钩子并用最终参数计算连接标识，`get()` 按标识复用连接。
+连接参数默认写在 `RedisConnection::DEFAULT_PARAMS`，`configure()` 每请求解析 `wkr_redis_connection_params` 钩子并用最终参数计算连接标识，`get()` 按标识复用连接。
 
 `Application::handle()` 每请求开头调用 `QueryCache::resetStats()`，只重置 `meta.cache`，不重建连接。查询命中状态因此不会跨请求残留。
 
@@ -301,7 +301,7 @@ Redis 连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 
 12. 新增的缓存 / 连接对象是否为启动期共享、请求级状态是否每请求重置？本项目由 `QueryCache::resetStats()` 重置命中状态，连接本身保留。
 13. 缓存失效是否只递增代际键、不扫描或删除正文键？调用 `Invalidator::invalidate()` 后应能观察到代际键变化。
 14. Redis 不可用时是否绕过缓存直查数据库，而不是返回 500？
-15. 需要按站点区分主题钩子时，是否用 `WPAPI_THEME` 在启动期选定，而不是在请求里注册？
+15. 需要按站点区分主题钩子时，是否用 `WKR_THEME` 在启动期选定，而不是在请求里注册？
 
 ## 5. 已知边界与后续注意
 
@@ -345,7 +345,7 @@ docker run -e FRANKENPHP_CONFIG="worker /app/worker.php" ...
 `--watch` 适合开发阶段自动重启；生产环境修改代码或配置后需主动重启 worker。
 也可用 Caddy admin API 优雅重启：`curl -X POST http://localhost:2019/frankenphp/workers/restart`。
 
-多域名共用一套代码、按站点拆 worker 池并注入 `WPAPI_THEME` 的做法见
+多域名共用一套代码、按站点拆 worker 池并注入 `WKR_THEME` 的做法见
 `docs/15-多域名绑定配置.md`。
 
 ## 7. 相关文档

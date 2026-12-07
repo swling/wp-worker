@@ -12,18 +12,18 @@ auth、user、option、post、user_meta、post_meta。
 
 读取：
 
-- `wpapi_{object}_get_data`（filter）：`find()` / `get()` / `getBy()` 查库前触发，值为 `null`。回调返回非 null 即短路查询、直接作为结果返回；`acceptedArgs=2` 可再收 `$where` 条件数组。
-- `wpapi_{object}_insert_data`（filter）：`insert()` 写库前过滤待插入的关联数组，返回空数组则取消写入。
-- `wpapi_{object}_update_data`（filter）：`update()` 写库前过滤 `$data`，`acceptedArgs=2` 可再收 `$where`；返回空数组则取消更新。
+- `wkr_{object}_get_data`（filter）：`find()` / `get()` / `getBy()` 查库前触发，值为 `null`。回调返回非 null 即短路查询、直接作为结果返回；`acceptedArgs=2` 可再收 `$where` 条件数组。
+- `wkr_{object}_insert_data`（filter）：`insert()` 写库前过滤待插入的关联数组，返回空数组则取消写入。
+- `wkr_{object}_update_data`（filter）：`update()` 写库前过滤 `$data`，`acceptedArgs=2` 可再收 `$where`；返回空数组则取消更新。
 
 写入与删除的 action：
 
-- `wpapi_before_{object}_insert`：`insert()` 必填校验后、写库前，参数 `$data`。
-- `wpapi_after_{object}_inserted`：`insert()` 写库成功后，参数 `$id`、`$data`（`acceptedArgs=2`）。
-- `wpapi_before_{object}_update`：`update()` 与 `incMultiple()` 写库前，参数 `$data`、`$where`（`acceptedArgs=2`）。
-- `wpapi_after_{object}_updated`：两者写库后受影响行数大于 0 时触发，参数 `$where`、`$data`、`$affected`（`acceptedArgs=3`）。批量删除以外的批量更新只触发一次。
-- `wpapi_before_{object}_delete`：`delete()` 写库前，参数 `$where`。
-- `wpapi_after_{object}_deleted`：`delete()` 写库后受影响行数大于 0 时触发，参数 `$where`、`$affected`（`acceptedArgs=2`）。
+- `wkr_before_{object}_insert`：`insert()` 必填校验后、写库前，参数 `$data`。
+- `wkr_after_{object}_inserted`：`insert()` 写库成功后，参数 `$id`、`$data`（`acceptedArgs=2`）。
+- `wkr_before_{object}_update`：`update()` 与 `incMultiple()` 写库前，参数 `$data`、`$where`（`acceptedArgs=2`）。
+- `wkr_after_{object}_updated`：两者写库后受影响行数大于 0 时触发，参数 `$where`、`$data`、`$affected`（`acceptedArgs=3`）。批量删除以外的批量更新只触发一次。
+- `wkr_before_{object}_delete`：`delete()` 写库前，参数 `$where`。
+- `wkr_after_{object}_deleted`：`delete()` 写库后受影响行数大于 0 时触发，参数 `$where`、`$affected`（`acceptedArgs=2`）。
 
 `incMultiple()` 走的是 update 那对 action，`$data` 是列名到增量的映射，不是最终 SQL。
 
@@ -31,8 +31,8 @@ auth、user、option、post、user_meta、post_meta。
 
 `src/WP/Query/AbstractQuery.php` 的 `query()` 在四个点挂 filter，两个子类各有自己的标签。
 
-posts 四个：`wpapi_posts_pre_query`、`wpapi_posts_clauses`、`wpapi_posts_request`、`wpapi_posts_results`。
-users 四个：`wpapi_users_pre_query`、`wpapi_users_clauses`、`wpapi_users_request`、`wpapi_users_results`。
+posts 四个：`wkr_posts_pre_query`、`wkr_posts_clauses`、`wkr_posts_request`、`wkr_posts_results`。
+users 四个：`wkr_users_pre_query`、`wkr_users_clauses`、`wkr_users_request`、`wkr_users_results`。
 
 - `{object}_pre_query`：合并默认参数后、拼 SQL 前过滤查询参数，回调只收 `array $args`，返回数组作为最终参数（类似 WP 的 `pre_get_posts`，但改的是参数数组）；返回非数组抛 `InvalidArgumentException`。后续三个钩子、取行、结果预取都拿到最终参数。
 - `{object}_clauses`：过滤 `array( join, where, groupby, orderby, limit )`，拼 SQL 前改条件。
@@ -41,22 +41,22 @@ users 四个：`wpapi_users_pre_query`、`wpapi_users_clauses`、`wpapi_users_re
 
 后三个回调的第二个参数是最终查询参数 `array $args`，需 `acceptedArgs=2`。posts 列表内部先取 ID 再按主键回表：`pre_query` 与 `clauses` 只触发一次，`request` 与 `results` 只作用于最终取行查询，也各触发一次。users 仍是一条 SQL。
 
-`default-hooks.php` 已挂载一个实际用例：`wpapi_posts_clauses` 把搜索条件从标题加正文改成只匹配标题，做法是按参数重建条件片段做精确替换，不对插值后的 SQL 用正则。
+`default-hooks.php` 已挂载一个实际用例：`wkr_posts_clauses` 把搜索条件从标题加正文改成只匹配标题，做法是按参数重建条件片段做精确替换，不对插值后的 SQL 用正则。
 
 ## 3. 接口输出层（meta 白名单）
 
 meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪些 meta_key 对外输出：
 
-- `wpapi_posts_public_meta`（filter）：由 `PostDataLoader` 构造 `MetaDataLoader` 时注入，值为 `array()`。回调返回允许公开的 meta_key 数组，如 `array( 'color', 'price' )`。
-- `wpapi_users_public_meta`（filter）：由 `UserDataLoader` 构造 `MetaDataLoader` 时注入，用法同上，如 `array( 'locale' )`。
+- `wkr_posts_public_meta`（filter）：由 `PostDataLoader` 构造 `MetaDataLoader` 时注入，值为 `array()`。回调返回允许公开的 meta_key 数组，如 `array( 'color', 'price' )`。
+- `wkr_users_public_meta`（filter）：由 `UserDataLoader` 构造 `MetaDataLoader` 时注入，用法同上，如 `array( 'locale' )`。
 
 回调只取非空字符串作为键，其余忽略；返回空数组即不输出任何 meta。过滤发生在 `MetaDataLoader::meta()` 读取处，只影响对外输出，底层查询与内部读取不受限。每个 `MetaDataLoader` 实例只触发一次回调，结果在请求内复用。terms 不属于 meta，不受白名单影响。
 
 ## 4. 横切项
 
-- `wpapi_rate_limit_params`（filter）：`src/Cache/RateLimiter.php` 调用，值为 `array( max, window )`，`acceptedArgs=2` 再收接口完整类名 `$apiClass`。可按时类名分派放宽或关闭限流，`max<=0` 不限流，`window<1` 按 1 秒。详见 `docs/09-运维横切项.md`。
-- `wpapi_redis_connection_params`（filter）：`src/Cache/RedisConnection.php` 每请求配置连接时调用，值为 `array( host, port, password, database )`，`acceptedArgs=2` 再收当前 `Config`。返回数组作为最终连接参数并参与连接标识；返回非数组按类内默认值处理。默认连接参数不进 `config.php`，详见 `docs/07-Redis缓存与失效通知.md`。
-- `wpapi_response_ready`（action）：`src/Application.php` 响应已组装、尚未发送时触发，参数 `Request`、`Response`（`acceptedArgs=2`）。适合上报、通知等附加处理；要改响应请直接改接口类。预检请求短路时不触发。详见 `docs/10-Hook钩子.md` 第 5 节。
+- `wkr_rate_limit_params`（filter）：`src/Cache/RateLimiter.php` 调用，值为 `array( max, window )`，`acceptedArgs=2` 再收接口完整类名 `$apiClass`。可按时类名分派放宽或关闭限流，`max<=0` 不限流，`window<1` 按 1 秒。详见 `docs/09-运维横切项.md`。
+- `wkr_redis_connection_params`（filter）：`src/Cache/RedisConnection.php` 每请求配置连接时调用，值为 `array( host, port, password, database )`，`acceptedArgs=2` 再收当前 `Config`。返回数组作为最终连接参数并参与连接标识；返回非数组按类内默认值处理。默认连接参数不进 `config.php`，详见 `docs/07-Redis缓存与失效通知.md`。
+- `wkr_response_ready`（action）：`src/Application.php` 响应已组装、尚未发送时触发，参数 `Request`、`Response`（`acceptedArgs=2`）。适合上报、通知等附加处理；要改响应请直接改接口类。预检请求短路时不触发。详见 `docs/10-Hook钩子.md` 第 5 节。
 
 查询缓存另有 `Invalidator` 的对外失效方法，不是钩子，见 `docs/07-Redis缓存与失效通知.md`。
 
@@ -78,4 +78,4 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 - 查询层标签声明：`src/WP/Query/PostsQuery.php`、`src/WP/Query/UsersQuery.php` 的 `hooks()`；触发点在 `AbstractQuery::query()`
 - 数据访问层 `{object}` 取值：`src/WP/DB/` 各子类的 `$object`
 - 机制与约束：`docs/10-Hook钩子.md`
-- 项目级挂载点：`default-hooks.php`；主题级挂载点：`themes/{主题}/hooks.php`（按 `WPAPI_THEME` 启动期加载）
+- 项目级挂载点：`default-hooks.php`；主题级挂载点：`themes/{主题}/hooks.php`（按 `WKR_THEME` 启动期加载）

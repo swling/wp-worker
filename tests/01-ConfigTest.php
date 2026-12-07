@@ -46,13 +46,13 @@ test( 'Redis 默认参数内置，连接参数钩子可读取配置并覆盖', f
 	$default    = RedisConnection::identity();
 	$overridden = null;
 
-	add_filter( 'wpapi_redis_connection_params', $override, 10, 2 );
+	add_filter( 'wkr_redis_connection_params', $override, 10, 2 );
 
 	try {
 		RedisConnection::configure( $config );
 		$overridden = RedisConnection::identity();
 	} finally {
-		remove_filter( 'wpapi_redis_connection_params', $override, 10 );
+		remove_filter( 'wkr_redis_connection_params', $override, 10 );
 		RedisConnection::configure( $config );
 	}
 
@@ -72,13 +72,13 @@ test( '连接参数钩子返回非数组时沿用默认值', function (): void {
 	RedisConnection::configure( $config );
 	$default = RedisConnection::identity();
 
-	add_filter( 'wpapi_redis_connection_params', $override );
+	add_filter( 'wkr_redis_connection_params', $override );
 
 	try {
 		RedisConnection::configure( $config );
 		assertSame( $default, RedisConnection::identity() );
 	} finally {
-		remove_filter( 'wpapi_redis_connection_params', $override );
+		remove_filter( 'wkr_redis_connection_params', $override );
 		RedisConnection::configure( $config );
 	}
 } );

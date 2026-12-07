@@ -20,7 +20,7 @@ test( '域名指向不同 Redis 时各持一条连接，切回时复用', functi
 		return $params;
 	};
 
-	add_filter( 'wpapi_redis_connection_params', $override, 10, 2 );
+	add_filter( 'wkr_redis_connection_params', $override, 10, 2 );
 
 	try {
 		RedisConnection::configure( $a );
@@ -38,7 +38,7 @@ test( '域名指向不同 Redis 时各持一条连接，切回时复用', functi
 		assertSame( $connectionA, RedisConnection::get(), '切回原域名应复用旧连接' );
 		assertSame( 2, callsCount( 'connect' ) );
 	} finally {
-		remove_filter( 'wpapi_redis_connection_params', $override, 10 );
+		remove_filter( 'wkr_redis_connection_params', $override, 10 );
 		RedisConnection::configure( $a );
 	}
 } );

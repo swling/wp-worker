@@ -98,7 +98,7 @@ function usersApiResponse( array $query ): array {
 			'prefix'   => 'wp_',
 		),
 		'app'   => array(),
-		'cache' => array( 'enabled' => false, 'prefix' => 'wpapi:', 'ttl' => 300 ),
+		'cache' => array( 'enabled' => false, 'prefix' => 'wkr:', 'ttl' => 300 ),
 	) );
 	useConfig( $config );
 
@@ -170,7 +170,7 @@ test( 'UsersQuery：输出列收窄，不含敏感字段', static function (): v
 
 test( 'UsersQuery：批量预取 usermeta 与缓存开关', static function (): void {
 	$allow = static fn (): array => array( 'locale', 'level' );
-	add_filter( 'wpapi_users_public_meta', $allow );
+	add_filter( 'wkr_users_public_meta', $allow );
 
 	try {
 		$wpdb   = usersQueryFixture();
@@ -195,7 +195,7 @@ test( 'UsersQuery：批量预取 usermeta 与缓存开关', static function (): 
 		assertSame( array( 'locale' => array( 'zh_CN' ), 'level' => array( '5' ) ), $query->attachMeta( $noCacheRows )[0]['meta'] );
 		assertSame( $before + 4, $wpdb->medoo()->queryCount(), '3 个 user 各单查一次回填' );
 	} finally {
-		remove_filter( 'wpapi_users_public_meta', $allow );
+		remove_filter( 'wkr_users_public_meta', $allow );
 	}
 } );
 
@@ -212,14 +212,14 @@ test( 'UsersQuery：前置参数钩子在执行前改写参数', static function
 		return $args;
 	};
 
-	add_filter( 'wpapi_users_pre_query', $pre );
+	add_filter( 'wkr_users_pre_query', $pre );
 
 	try {
 		$before = $wpdb->medoo()->queryCount();
 		$rows   = $query->query();
 		$sqls   = $wpdb->medoo()->queryCount() - $before;
 	} finally {
-		remove_filter( 'wpapi_users_pre_query', $pre );
+		remove_filter( 'wkr_users_pre_query', $pre );
 	}
 
 	assertSame( array( 7 ), usersQueryIds( $rows ) );
@@ -257,7 +257,7 @@ test( 'UserMeta::queryByFieldIds：options 指定列与排序方向', static fun
 
 test( 'UserDataLoader：同一 meta_key 多值按插入顺序，首个值不反转', static function (): void {
 	$allow = static fn (): array => array( 'locale' );
-	add_filter( 'wpapi_users_public_meta', $allow );
+	add_filter( 'wkr_users_public_meta', $allow );
 
 	try {
 		$wpdb  = usersQueryFixture();
@@ -272,7 +272,7 @@ test( 'UserDataLoader：同一 meta_key 多值按插入顺序，首个值不反�
 		assertSame( array( 'locale' => array( 'zh_CN', 'en_US' ) ), $meta );
 		assertSame( 'zh_CN', $meta['locale'][0], '首个值应为最早插入的一条（ASC）' );
 	} finally {
-		remove_filter( 'wpapi_users_public_meta', $allow );
+		remove_filter( 'wkr_users_public_meta', $allow );
 	}
 } );
 
@@ -283,13 +283,13 @@ test( 'MetaDataLoader：白名单收窄、批量预取与单个回填', static f
 		new App\WP\DB\UserMeta(),
 		array(
 			'field'       => 'user_id',
-			'cache_group' => 'wpapi_test_meta',
-			'filter'      => 'wpapi_test_public_meta',
+			'cache_group' => 'wkr_test_meta',
+			'filter'      => 'wkr_test_public_meta',
 		)
 	);
 
 	$allow = static fn (): array => array( 'locale' );
-	add_filter( 'wpapi_test_public_meta', $allow );
+	add_filter( 'wkr_test_public_meta', $allow );
 
 	try {
 		$before = $wpdb->medoo()->queryCount();
@@ -305,7 +305,7 @@ test( 'MetaDataLoader：白名单收窄、批量预取与单个回填', static f
 		assertSame( array( 'locale' => array( 'en_US' ) ), $loader->meta( 9 ), '未预取单查回填' );
 		assertSame( $before + 2, $wpdb->medoo()->queryCount(), '未预取时单查一次' );
 	} finally {
-		remove_filter( 'wpapi_test_public_meta', $allow );
+		remove_filter( 'wkr_test_public_meta', $allow );
 	}
 } );
 
@@ -385,7 +385,7 @@ test( 'Users 接口：列表分页、meta 与搜索', static function (): void {
 
 test( 'Users 接口：白名单决定公开哪些 meta', static function (): void {
 	$allow = static fn (): array => array( 'locale' );
-	add_filter( 'wpapi_users_public_meta', $allow );
+	add_filter( 'wkr_users_public_meta', $allow );
 
 	try {
 		usersQueryFixture();
@@ -394,7 +394,7 @@ test( 'Users 接口：白名单决定公开哪些 meta', static function (): voi
 		assertSame( array( 'locale' => array( 'en_US' ) ), $first['meta'] );
 		assertFalse( array_key_exists( 'level', $first['meta'] ) );
 	} finally {
-		remove_filter( 'wpapi_users_public_meta', $allow );
+		remove_filter( 'wkr_users_public_meta', $allow );
 	}
 } );
 

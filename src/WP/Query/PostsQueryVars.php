@@ -365,7 +365,7 @@ final class PostsQueryVars {
 	 * @return array<int, string> 允许的状态列表
 	 */
 	private static function allowedStatuses(): array {
-		$statuses = apply_filters( 'wpapi_posts_public_statuses', static::DEFAULT_STATUSES );
+		$statuses = apply_filters( 'wkr_posts_public_statuses', static::DEFAULT_STATUSES );
 
 		if ( ! is_array( $statuses ) ) {
 			return static::DEFAULT_STATUSES;

@@ -10,7 +10,7 @@ declare( strict_types=1 );
  *
  * 示例：只放宽登录接口的限流（取消注释即可生效）
  *
- * add_filter( 'wpapi_rate_limit_params', static function ( array $params, string $class ): array {
+ * add_filter( 'wkr_rate_limit_params', static function ( array $params, string $class ): array {
  *     if ( $class === App\Api\Action\Auth\Login::class ) {
  *         $params['max']    = 100;
  *         $params['window'] = 60;
@@ -21,7 +21,7 @@ declare( strict_types=1 );
  *
  * 示例：Redis 连接参数默认写在 RedisConnection 类内，指向非默认实例时覆盖（取消注释即可生效）
  *
- * add_filter( 'wpapi_redis_connection_params', static function ( array $params, App\Config $config ): array {
+ * add_filter( 'wkr_redis_connection_params', static function ( array $params, App\Config $config ): array {
  *     $params['host'] = '10.0.0.2';
  *     $params['port'] = 6380;
  *
@@ -30,13 +30,13 @@ declare( strict_types=1 );
  *
  * 示例：响应就绪后执行附加处理（取消注释即可生效）
  *
- * add_action( 'wpapi_response_ready', static function ( App\Http\Request $request, App\Http\Response $response ): void {
+ * add_action( 'wkr_response_ready', static function ( App\Http\Request $request, App\Http\Response $response ): void {
  *     // 上报本次请求的路径与状态码，不改响应。
  * }, 10, 2 );
  *
  * 示例：执行前改写查询参数（取消注释即可生效）
  *
- * add_filter( 'wpapi_posts_pre_query', static function ( array $args ): array {
+ * add_filter( 'wkr_posts_pre_query', static function ( array $args ): array {
  *     $args['post_type'] = 'page';
  *
  *     return $args;
@@ -50,7 +50,7 @@ declare( strict_types=1 );
  * 把 where 里的原始片段精确替换为只查 title 的条件；第二参数为本次查询参数，需 acceptedArgs=2。
  * 不用正则改已插值的 SQL，避免搜索词里含引号或 OR 时误伤。
  */
-add_filter( 'wpapi_posts_clauses', static function ( array $clauses, array $args ): array {
+add_filter( 'wkr_posts_clauses', static function ( array $clauses, array $args ): array {
 	$search = (string) ( $args['s'] ?? '' );
 
 	if ( $search === '' ) {
@@ -86,5 +86,5 @@ add_filter( 'wpapi_posts_clauses', static function ( array $clauses, array $args
  * 回调第一个参数是上一轮过滤器的白名单（默认为空数组），这里直接返回要公开的键。
  * user 侧放行 description 与 wnd_meta，post 侧只放行 wnd_meta。
  */
-add_filter( 'wpapi_users_public_meta', static fn ( array $keys ): array => array( 'description', 'wnd_meta' ) );
-add_filter( 'wpapi_posts_public_meta', static fn ( array $keys ): array => array( 'wnd_meta' ) );
+add_filter( 'wkr_users_public_meta', static fn ( array $keys ): array => array( 'description', 'wnd_meta' ) );
+add_filter( 'wkr_posts_public_meta', static fn ( array $keys ): array => array( 'wnd_meta' ) );

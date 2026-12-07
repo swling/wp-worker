@@ -20,7 +20,7 @@ final class PostDataLoader {
 	/** 单条 IN 查询的 ID 上限。 */
 	private const CHUNK_SIZE = 100;
 
-	private const TERM_GROUP = 'wpapi_post_terms';
+	private const TERM_GROUP = 'wkr_post_terms';
 
 	private readonly Wpdb $wpdb;
 
@@ -39,8 +39,8 @@ final class PostDataLoader {
 		$this->wpdb       = $wpdb;
 		$this->metaLoader = new MetaDataLoader( new PostMeta(), array(
 			'field'       => 'post_id',
-			'cache_group' => 'wpapi_post_meta',
-			'filter'      => 'wpapi_posts_public_meta',
+			'cache_group' => 'wkr_post_meta',
+			'filter'      => 'wkr_posts_public_meta',
 		) );
 	}
 

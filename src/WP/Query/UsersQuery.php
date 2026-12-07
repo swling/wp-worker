@@ -13,10 +13,10 @@ use App\WP\DB\Wpdb;
  * 输出列在 selectColumns() 收窄，避免 user_pass / user_activation_key 等敏感列外泄。
  *
  * 扩展点：
- * - wpapi_users_pre_query：执行前过滤查询参数，返回数组作为最终参数；
- * - wpapi_users_clauses：过滤 array( join, where, groupby, orderby, limit )；
- * - wpapi_users_request：过滤最终 SQL 全文；
- * - wpapi_users_results：过滤结果行，供调用方按 ID 批量预热自定义统计。
+ * - wkr_users_pre_query：执行前过滤查询参数，返回数组作为最终参数；
+ * - wkr_users_clauses：过滤 array( join, where, groupby, orderby, limit )；
+ * - wkr_users_request：过滤最终 SQL 全文；
+ * - wkr_users_results：过滤结果行，供调用方按 ID 批量预热自定义统计。
  * clauses / request / results 的回调第二个参数是最终查询参数，需 acceptedArgs=2。
  */
 final class UsersQuery extends AbstractQuery {
@@ -132,10 +132,10 @@ final class UsersQuery extends AbstractQuery {
 	#[\Override]
 	protected function hooks(): array {
 		return array(
-			'pre_query' => 'wpapi_users_pre_query',
-			'clauses'   => 'wpapi_users_clauses',
-			'request'   => 'wpapi_users_request',
-			'results'   => 'wpapi_users_results',
+			'pre_query' => 'wkr_users_pre_query',
+			'clauses'   => 'wkr_users_clauses',
+			'request'   => 'wkr_users_request',
+			'results'   => 'wkr_users_results',
 		);
 	}
 

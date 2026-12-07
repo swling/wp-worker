@@ -109,7 +109,7 @@ final class Application {
 		$response = $response->withMeta( $this->buildMeta( $startedAt, $database ) );
 
 		// 8. 响应就绪 action：供外部做上报、记录等附加处理，不改响应。
-		Registry::doAction( 'wpapi_response_ready', $request, $response );
+		Registry::doAction( 'wkr_response_ready', $request, $response );
 
 		// 9. 发送：统一补 CORS 头；预检已短路，这里只处理正常响应。
 		Cors::apply( $request, $response )->send();

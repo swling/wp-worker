@@ -156,7 +156,7 @@ final class RecordingCacheBackend implements CacheBackend {
  * @param array<string, int> $generations
  */
 function cacheKey( array $input, array $generations ): string {
-	return GenerationKeys::cache( 'wpapi:', 'App\\Api\\Query\\Posts', $input, $generations );
+	return GenerationKeys::cache( 'wkr:', 'App\\Api\\Query\\Posts', $input, $generations );
 }
 
 test( '缓存键忽略参数与代际键的排列顺序', function (): void {
@@ -164,7 +164,7 @@ test( '缓存键忽略参数与代际键的排列顺序', function (): void {
 	$b = cacheKey( array( 'type' => 'post', 'page' => 2 ), array( 'a' => 1, 'b' => 2 ) );
 
 	assertSame( $a, $b );
-	assertNotSame( $a, GenerationKeys::table( 'wpapi:', 'posts' ) );
+	assertNotSame( $a, GenerationKeys::table( 'wkr:', 'posts' ) );
 	assertNotSame( $a, cacheKey( array( 'page' => 3, 'type' => 'post' ), array( 'b' => 2, 'a' => 1 ) ) );
 } );
 

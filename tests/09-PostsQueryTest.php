@@ -239,12 +239,12 @@ test( '输出列：omit_content 只去掉正文，两步查询与 -1 分支都�
 
 		return $captured;
 	};
-	add_filter( 'wpapi_posts_request', $capture );
+	add_filter( 'wkr_posts_request', $capture );
 
 	try {
 		$slim = ( new PostsQuery() )->query( array( 'p' => 1, 'omit_content' => true ) );
 	} finally {
-		remove_filter( 'wpapi_posts_request', $capture );
+		remove_filter( 'wkr_posts_request', $capture );
 	}
 
 	assertSame( array( 1 ), postsQueryIds( $slim ) );
@@ -272,14 +272,14 @@ test( '参数规整：先归一再过 pre_query，钩子收到规整后的参数
 		return $rows;
 	};
 
-	add_filter( 'wpapi_posts_pre_query', $pre );
-	add_filter( 'wpapi_posts_results', $results, 10, 2 );
+	add_filter( 'wkr_posts_pre_query', $pre );
+	add_filter( 'wkr_posts_results', $results, 10, 2 );
 
 	try {
 		$rows = ( new PostsQuery() )->query( array( 'p' => 1, 'omit_content' => 'true' ) );
 	} finally {
-		remove_filter( 'wpapi_posts_pre_query', $pre );
-		remove_filter( 'wpapi_posts_results', $results, 10 );
+		remove_filter( 'wkr_posts_pre_query', $pre );
+		remove_filter( 'wkr_posts_results', $results, 10 );
 	}
 
 	assertSame( true, $seenByPre, 'pre_query 看到的是 parseArgs 归一后的布尔值' );
@@ -303,15 +303,15 @@ test( 'SQL 钩子：子句过滤与最终语句过滤都生效', static function
 	};
 	$request = static fn ( string $sql, array $args ): string => $sql . ' /* captured */';
 
-	add_filter( 'wpapi_posts_clauses', $clauses, 10, 2 );
-	add_filter( 'wpapi_posts_request', $request, 10, 2 );
+	add_filter( 'wkr_posts_clauses', $clauses, 10, 2 );
+	add_filter( 'wkr_posts_request', $request, 10, 2 );
 
 	try {
 		assertSame( array( 2 ), postsQueryIds( $query->query( array( 'language' => 'Beta' ) ) ) );
 		assertTrue( str_contains( implode( "\n", array_column( $wpdb->queries, 0 ) ), '/* captured */' ) );
 	} finally {
-		remove_filter( 'wpapi_posts_clauses', $clauses, 10 );
-		remove_filter( 'wpapi_posts_request', $request, 10 );
+		remove_filter( 'wkr_posts_clauses', $clauses, 10 );
+		remove_filter( 'wkr_posts_request', $request, 10 );
 	}
 
 	assertSame( array( 5, 2, 1 ), postsQueryIds( $query->query() ) );
@@ -335,16 +335,16 @@ test( '前置参数钩子：改写参数后下游钩子与预取都收到最终�
 		return $rows;
 	};
 
-	add_filter( 'wpapi_posts_pre_query', $pre );
-	add_filter( 'wpapi_posts_results', $results, 10, 2 );
+	add_filter( 'wkr_posts_pre_query', $pre );
+	add_filter( 'wkr_posts_results', $results, 10, 2 );
 
 	try {
 		$before = $wpdb->medoo()->queryCount();
 		$rows   = $query->query( array( 'order' => 'ASC' ) );
 		$sqls   = $wpdb->medoo()->queryCount() - $before;
 	} finally {
-		remove_filter( 'wpapi_posts_pre_query', $pre );
-		remove_filter( 'wpapi_posts_results', $results, 10 );
+		remove_filter( 'wkr_posts_pre_query', $pre );
+		remove_filter( 'wkr_posts_results', $results, 10 );
 	}
 
 	assertSame( array( 3 ), postsQueryIds( $rows ) );
@@ -365,22 +365,22 @@ test( '前置参数钩子：空 ID 分支只触发一次，返回值非数组时
 		return $args;
 	};
 
-	add_filter( 'wpapi_posts_pre_query', $pre );
+	add_filter( 'wkr_posts_pre_query', $pre );
 
 	try {
 		assertSame( array(), $query->query( array( 'post__in' => array() ) ) );
 		assertSame( 1, $count );
 	} finally {
-		remove_filter( 'wpapi_posts_pre_query', $pre );
+		remove_filter( 'wkr_posts_pre_query', $pre );
 	}
 
 	$bad = static fn (): string => 'bad';
-	add_filter( 'wpapi_posts_pre_query', $bad );
+	add_filter( 'wkr_posts_pre_query', $bad );
 
 	try {
 		assertThrows( InvalidArgumentException::class, static fn () => $query->query() );
 	} finally {
-		remove_filter( 'wpapi_posts_pre_query', $bad );
+		remove_filter( 'wkr_posts_pre_query', $bad );
 	}
 } );
 
@@ -435,14 +435,14 @@ test( '两步查询：request 与 results 仍各触发一次', static function (
 		return $rows;
 	};
 
-	add_filter( 'wpapi_posts_request', $request );
-	add_filter( 'wpapi_posts_results', $results );
+	add_filter( 'wkr_posts_request', $request );
+	add_filter( 'wkr_posts_results', $results );
 
 	try {
 		( new PostsQuery() )->query();
 	} finally {
-		remove_filter( 'wpapi_posts_request', $request );
-		remove_filter( 'wpapi_posts_results', $results );
+		remove_filter( 'wkr_posts_request', $request );
+		remove_filter( 'wkr_posts_results', $results );
 	}
 
 	assertSame( 1, $requestCount );
@@ -458,12 +458,12 @@ test( '两步查询：空 ID 分支仍由基类触发一次 results，且不回�
 		return $rows;
 	};
 
-	add_filter( 'wpapi_posts_results', $results );
+	add_filter( 'wkr_posts_results', $results );
 
 	try {
 		$rows = ( new PostsQuery() )->query( array( 'post__in' => array() ) );
 	} finally {
-		remove_filter( 'wpapi_posts_results', $results );
+		remove_filter( 'wkr_posts_results', $results );
 	}
 
 	assertSame( array(), $rows );
@@ -487,7 +487,7 @@ test( '结果钩子：接收结果行与缓存参数并可改写返回值', stat
 		return array_slice( $rows, 0, 1 );
 	};
 
-	add_filter( 'wpapi_posts_results', $results, 10, 2 );
+	add_filter( 'wkr_posts_results', $results, 10, 2 );
 
 	try {
 		$rows = $query->query( array( 'post_type' => 'post' ) );
@@ -497,7 +497,7 @@ test( '结果钩子：接收结果行与缓存参数并可改写返回值', stat
 			'update_post_term_cache' => false,
 		) );
 	} finally {
-		remove_filter( 'wpapi_posts_results', $results, 10 );
+		remove_filter( 'wkr_posts_results', $results, 10 );
 	}
 
 	assertSame( 1, count( $rows ), '结果钩子返回值应成为最终查询结果' );
@@ -514,7 +514,7 @@ test( '结果钩子：接收结果行与缓存参数并可改写返回值', stat
 
 test( '批量预取：posts + meta + term 各一条 SQL，后续逐条读取不再查库', static function (): void {
 	$allow = static fn (): array => array( 'color', 'price' );
-	add_filter( 'wpapi_posts_public_meta', $allow );
+	add_filter( 'wkr_posts_public_meta', $allow );
 
 	try {
 		$wpdb   = postsQueryFixture();
@@ -542,13 +542,13 @@ test( '批量预取：posts + meta + term 各一条 SQL，后续逐条读取不�
 		assertSame( array( 'category' => array( $news, $featured ) ), $loader->terms( 1 ) );
 		assertSame( $reads, $wpdb->medoo()->queryCount(), '预取命中后不再查库' );
 	} finally {
-		remove_filter( 'wpapi_posts_public_meta', $allow );
+		remove_filter( 'wkr_posts_public_meta', $allow );
 	}
 } );
 
 test( '预取开关：关闭后不额外查询，读取按 post 单查回填', static function (): void {
 	$allow = static fn (): array => array( 'color' );
-	add_filter( 'wpapi_posts_public_meta', $allow );
+	add_filter( 'wkr_posts_public_meta', $allow );
 
 	try {
 		$wpdb   = postsQueryFixture();
@@ -575,13 +575,13 @@ test( '预取开关：关闭后不额外查询，读取按 post 单查回填', s
 		) );
 		assertSame( $before + 4, $wpdb->medoo()->queryCount(), '两个开关关闭时只查 posts' );
 	} finally {
-		remove_filter( 'wpapi_posts_public_meta', $allow );
+		remove_filter( 'wkr_posts_public_meta', $allow );
 	}
 } );
 
 test( '预取基于结果钩子改写后的行', static function (): void {
 	$allow = static fn (): array => array( 'color' );
-	add_filter( 'wpapi_posts_public_meta', $allow );
+	add_filter( 'wkr_posts_public_meta', $allow );
 
 	try {
 		$wpdb   = postsQueryFixture();
@@ -589,12 +589,12 @@ test( '预取基于结果钩子改写后的行', static function (): void {
 		$loader = new PostDataLoader();
 
 		$onlySecond = static fn ( array $rows ): array => array_slice( $rows, 1, 1 );
-		add_filter( 'wpapi_posts_results', $onlySecond, 10, 1 );
+		add_filter( 'wkr_posts_results', $onlySecond, 10, 1 );
 
 		try {
 			$rows = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC' ) );
 		} finally {
-			remove_filter( 'wpapi_posts_results', $onlySecond, 10 );
+			remove_filter( 'wkr_posts_results', $onlySecond, 10 );
 		}
 
 		assertSame( array( 2 ), postsQueryIds( $rows ) );
@@ -603,7 +603,7 @@ test( '预取基于结果钩子改写后的行', static function (): void {
 		assertSame( array( 'color' => array( 'red' ) ), $attached[0]['meta'] );
 		assertSame( $before, $wpdb->medoo()->queryCount(), '只有改写后的行被预取' );
 	} finally {
-		remove_filter( 'wpapi_posts_public_meta', $allow );
+		remove_filter( 'wkr_posts_public_meta', $allow );
 	}
 } );
 
@@ -649,14 +649,14 @@ test( 'tax_query：IN 走 term_taxonomy_id 索引与 GROUP BY', static function 
 		return $captured;
 	};
 
-	add_filter( 'wpapi_posts_request', $capture );
+	add_filter( 'wkr_posts_request', $capture );
 
 	try {
 		$rows = ( new PostsQuery() )->query( array(
 			'tax_query' => array( array( 'taxonomy' => 'category', 'terms' => array( 10 ) ) ),
 		) );
 	} finally {
-		remove_filter( 'wpapi_posts_request', $capture );
+		remove_filter( 'wkr_posts_request', $capture );
 	}
 
 	assertSame( array( 1 ), postsQueryIds( $rows ) );
@@ -675,7 +675,7 @@ test( 'tax_query：多个 IN 条款使用不同别名', static function (): void
 		return $captured;
 	};
 
-	add_filter( 'wpapi_posts_request', $capture );
+	add_filter( 'wkr_posts_request', $capture );
 
 	try {
 		$rows = ( new PostsQuery() )->query( array(
@@ -685,7 +685,7 @@ test( 'tax_query：多个 IN 条款使用不同别名', static function (): void
 			),
 		) );
 	} finally {
-		remove_filter( 'wpapi_posts_request', $capture );
+		remove_filter( 'wkr_posts_request', $capture );
 	}
 
 	assertSame( array( 1 ), postsQueryIds( $rows ) );
@@ -890,10 +890,10 @@ test( 'AbstractQuery：另一份绑定直接复用分页、排序与四组钩子
 		#[\Override]
 		protected function hooks(): array {
 			return array(
-				'pre_query' => 'wpapi_user_fixture_pre_query',
-				'clauses'   => 'wpapi_user_fixture_clauses',
-				'request'   => 'wpapi_user_fixture_request',
-				'results'   => 'wpapi_user_fixture_results',
+				'pre_query' => 'wkr_user_fixture_pre_query',
+				'clauses'   => 'wkr_user_fixture_clauses',
+				'request'   => 'wkr_user_fixture_request',
+				'results'   => 'wkr_user_fixture_results',
 			);
 		}
 
@@ -920,23 +920,23 @@ test( 'AbstractQuery：另一份绑定直接复用分页、排序与四组钩子
 	};
 	$request = static fn ( string $sql, array $args ): string => $sql . ' /* fixture */';
 
-	add_filter( 'wpapi_user_fixture_clauses', $clauses, 10, 2 );
-	add_filter( 'wpapi_user_fixture_request', $request, 10, 2 );
+	add_filter( 'wkr_user_fixture_clauses', $clauses, 10, 2 );
+	add_filter( 'wkr_user_fixture_request', $request, 10, 2 );
 
 	try {
 		assertSame( array( 9 ), $ids( $query->query( array( 'login' => 'carol' ) ) ) );
 		assertTrue( str_contains( $wpdb->last_query, '/* fixture */' ) );
 	} finally {
-		remove_filter( 'wpapi_user_fixture_clauses', $clauses, 10 );
-		remove_filter( 'wpapi_user_fixture_request', $request, 10 );
+		remove_filter( 'wkr_user_fixture_clauses', $clauses, 10 );
+		remove_filter( 'wkr_user_fixture_request', $request, 10 );
 	}
 
 	$pre = static fn ( array $args ): array => array_merge( $args, array( 'posts_per_page' => 2 ) );
-	add_filter( 'wpapi_user_fixture_pre_query', $pre );
+	add_filter( 'wkr_user_fixture_pre_query', $pre );
 
 	try {
 		assertSame( array( 7, 8 ), $ids( $query->query() ) );
 	} finally {
-		remove_filter( 'wpapi_user_fixture_pre_query', $pre );
+		remove_filter( 'wkr_user_fixture_pre_query', $pre );
 	}
 } );

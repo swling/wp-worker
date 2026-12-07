@@ -16,7 +16,7 @@ declare( strict_types=1 );
  * 缓存隔离是自动的：缓存键前缀 = 配置的 prefix + 数据库标识派生的盐，
  * 域名绑不同数据库即自动隔离，无需按域名手工设置 cache.prefix。
  * Redis 连接参数默认写在 RedisConnection 类内；指向非默认 Redis 时在
- * default-hooks.php 用 wpapi_redis_connection_params 钩子覆盖。
+ * default-hooks.php 用 wkr_redis_connection_params 钩子覆盖。
  */
 
 $db    = array(
@@ -40,7 +40,7 @@ $app   = array(
 );
 $cache = array(
 	'enabled' => filter_var( getenv( 'CACHE_ENABLED' ) ?: 'false', FILTER_VALIDATE_BOOLEAN ),
-	'prefix'  => getenv( 'CACHE_PREFIX' ) ?: 'wpapi:',
+	'prefix'  => getenv( 'CACHE_PREFIX' ) ?: 'wkr:',
 	'ttl'     => getenv( 'CACHE_TTL' ) !== false ? (int) getenv( 'CACHE_TTL' ) : 300,
 );
 

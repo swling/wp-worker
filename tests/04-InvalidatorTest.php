@@ -47,7 +47,7 @@ function removeTree( string $dir ): void {
  * @return array<string, mixed>
  */
 function probeInvalidator( string $mode ): array {
-	$root = sys_get_temp_dir() . '/wpapi-invalidator-' . bin2hex( random_bytes( 6 ) );
+	$root = sys_get_temp_dir() . '/wkr-invalidator-' . bin2hex( random_bytes( 6 ) );
 	$base = dirname( __DIR__ );
 
 	copyTree( $base . '/src', $root . '/src' );

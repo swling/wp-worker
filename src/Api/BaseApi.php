@@ -21,7 +21,7 @@ abstract class BaseApi {
 	protected array $methods = array( 'GET' );
 
 	// 限流阈值属于接口自身策略：默认 0 不限流，需要防刷的接口自己覆盖；
-	// 外部可用 wpapi_rate_limit_params 过滤器按接口类名调整。
+	// 外部可用 wkr_rate_limit_params 过滤器按接口类名调整。
 	protected int $rateLimitMax    = 0;
 	protected int $rateLimitWindow = 60;
 

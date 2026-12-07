@@ -19,10 +19,10 @@ use App\WP\DB\Wpdb;
  * posts_per_page 为 -1 时跳过拆分，避免拼出超长 IN。
  *
  * 扩展点：
- * - wpapi_posts_pre_query：执行前过滤查询参数，返回数组作为最终参数；
- * - wpapi_posts_clauses：过滤共享子句，两条 SQL 都使用过滤后的结果；
- * - wpapi_posts_request：过滤最终取行 SQL，ID 查询不过该钩子；
- * - wpapi_posts_results：过滤最终取行结果，仍只触发一次；
+ * - wkr_posts_pre_query：执行前过滤查询参数，返回数组作为最终参数；
+ * - wkr_posts_clauses：过滤共享子句，两条 SQL 都使用过滤后的结果；
+ * - wkr_posts_request：过滤最终取行 SQL，ID 查询不过该钩子；
+ * - wkr_posts_results：过滤最终取行结果，仍只触发一次；
  *   结果钩子返回后本类再按开关预取 meta / term，预热的是最终返回的行。
  * clauses / request / results 的回调第二个参数是最终查询参数，需 acceptedArgs=2。
  */
@@ -270,10 +270,10 @@ final class PostsQuery extends AbstractQuery {
 	#[\Override]
 	protected function hooks(): array {
 		return array(
-			'pre_query' => 'wpapi_posts_pre_query',
-			'clauses'   => 'wpapi_posts_clauses',
-			'request'   => 'wpapi_posts_request',
-			'results'   => 'wpapi_posts_results',
+			'pre_query' => 'wkr_posts_pre_query',
+			'clauses'   => 'wkr_posts_clauses',
+			'request'   => 'wkr_posts_request',
+			'results'   => 'wkr_posts_results',
 		);
 	}
 

@@ -28,8 +28,8 @@ final class UserDataLoader {
 
 		$this->metaLoader = new MetaDataLoader( new UserMeta(), array(
 			'field'       => 'user_id',
-			'cache_group' => 'wpapi_user_meta',
-			'filter'      => 'wpapi_users_public_meta',
+			'cache_group' => 'wkr_user_meta',
+			'filter'      => 'wkr_users_public_meta',
 		) );
 	}
 
