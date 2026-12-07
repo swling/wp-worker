@@ -69,15 +69,14 @@ final class UsersQuery extends AbstractQuery {
 	}
 
 	/**
-	 * 结果钩子之后按缓存开关预取 usermeta；参数已由基类 pre_query 钩子改写。
+	 * 结果钩子之后按缓存开关预取 usermeta；参数已由基类规整。
 	 *
 	 * @param array<int, array<string, mixed>> $rows 经过 results 钩子的结果行
-	 * @param array<string, mixed>             $args 经过 pre_query 钩子的查询参数
 	 * @return array<int, array<string, mixed>> 最终返回的结果行
 	 */
 	#[\Override]
-	protected function afterQuery( array $rows, array $args ): array {
-		$this->loader->prime( $rows, $args );
+	protected function afterQuery( array $rows ): array {
+		$this->loader->prime( $rows, $this->args );
 
 		return $rows;
 	}
@@ -143,11 +142,10 @@ final class UsersQuery extends AbstractQuery {
 	/**
 	 * 收集 users 字段与公共的 meta_query / date_query 条件。
 	 *
-	 * @param array<string, mixed> $args 已合并默认值的查询参数
 	 * @return array<int, string> 已转义的条件片段
 	 */
 	#[\Override]
-	protected function where( array $args ): array {
-		return array_merge( $this->fields->build( $args ), $this->commonWhere( $args ) );
+	protected function where(): array {
+		return array_merge( $this->fields->build( $this->args ), $this->commonWhere() );
 	}
 }

@@ -13,7 +13,8 @@ use function apply_filters;
  *
  * 子类只提供对象绑定、钩子名与自己的 WHERE 条件；排序、meta_query、date_query
  * 由基类统一处理，查询结果行执行后交给子类的 results 钩子。pre_query 在执行前
- * 把合并默认值后的参数交给钩子改写；posts / users / comments 的编排类共用这份逻辑。
+ * 把合并默认值后的参数交给钩子改写；规整后的最终参数存为实例属性，供下游各环节直接读取。
+ * posts / users / comments 的编排类共用这份逻辑。
  */
 abstract class AbstractQuery {
 	/** @var array<string, mixed> */
@@ -27,6 +28,9 @@ abstract class AbstractQuery {
 	protected readonly Wpdb $wpdb;
 
 	protected readonly QueryBindings $bindings;
+
+	/** @var array<string, mixed> 合并默认值、经 parseArgs() 规整并由 pre_query 钩子改写后的最终参数 */
+	protected array $args = array();
 
 	private readonly OrderQuery $order;
 
@@ -52,63 +56,75 @@ abstract class AbstractQuery {
 	}
 
 	/**
-	 * 合并默认参数后先由 pre_query 钩子改写，再执行查询并触发 results 钩子。
+	 * 合并默认参数后先由 parseArgs() 原地规整，再由 pre_query 钩子改写为最终参数，然后执行查询并触发 results 钩子。
 	 *
+	 * 最终参数存于 $args，下游各环节直接读取，不再层层传递。
 	 * 子类通过 execute() 提供取行方式（含两步查询），不再自行触发结果钩子。
 	 *
 	 * @param array<string, mixed> $args 查询参数
 	 * @return array<int, array<string, mixed>> 查询结果；无匹配时为空数组
 	 */
 	public function query( array $args = array() ): array {
-		$args = array_merge( static::DEFAULT_ARGS, $args );
-		$args = apply_filters( $this->hooks()['pre_query'], $args );
+		$this->args = array_merge( static::DEFAULT_ARGS, $args );
+		$this->parseArgs();
 
-		if ( ! is_array( $args ) ) {
+		$filtered = apply_filters( $this->hooks()['pre_query'], $this->args );
+
+		if ( ! is_array( $filtered ) ) {
 			throw new InvalidArgumentException( '查询参数钩子必须返回数组' );
 		}
 
-		$rows = $this->execute( $args );
-		$rows = apply_filters( $this->hooks()['results'], $rows, $args );
+		$this->args = $filtered;
 
-		return $this->afterQuery( $rows, $args );
+		$rows = $this->execute();
+		$rows = apply_filters( $this->hooks()['results'], $rows, $this->args );
+
+		return $this->afterQuery( $rows );
 	}
+
+	/**
+	 * 原地规整 $args；在默认值合并之后、pre_query 钩子之前调用。
+	 *
+	 * 基类默认不做处理，子类直接改写自己负责的键。pre_query 钩子及下游各环节看到的都是规整后的参数，
+	 * 钩子写入的值按最终形态使用，不再二次规整。
+	 *
+	 * @return void
+	 */
+	protected function parseArgs(): void {}
 
 	/**
 	 * 结果钩子之后的扩展点：子类按最终参数预热关联数据。
 	 *
 	 * @param array<int, array<string, mixed>> $rows 经过 results 钩子的结果行
-	 * @param array<string, mixed>             $args 经过 pre_query 钩子的查询参数
 	 * @return array<int, array<string, mixed>> 最终返回的结果行
 	 */
-	protected function afterQuery( array $rows, array $args ): array {
+	protected function afterQuery( array $rows ): array {
 		return $rows;
 	}
 
 	/**
 	 * 取回未经结果钩子过滤的结果行；默认用单条 SQL 完成。
 	 *
-	 * @param array<string, mixed> $args 已合并默认值的查询参数
 	 * @return array<int, array<string, mixed>> 原始查询结果
 	 */
-	protected function execute( array $args ): array {
-		$clauses = $this->makeClauses( $args );
+	protected function execute(): array {
+		$clauses = $this->makeClauses();
 
-		return $this->runClauses( $clauses, $args );
+		return $this->runClauses( $clauses );
 	}
 
 	/**
 	 * 组装并过滤 SQL 子句；子类做两步查询时共用这份结果。
 	 *
-	 * @param array<string, mixed> $args 已合并默认值的查询参数
 	 * @return array<string, string> 经过 clauses 钩子的 join / where / groupby / orderby / limit
 	 */
-	protected function makeClauses( array $args ): array {
-		if ( ! isset( $args['orderby'] ) ) {
-			$args['orderby'] = $this->bindings->orderColumns[0];
+	protected function makeClauses(): array {
+		if ( ! isset( $this->args['orderby'] ) ) {
+			$this->args['orderby'] = $this->bindings->orderColumns[0];
 		}
 
-		$extra = $this->objectClauses( $args );
-		$where = $this->whereString( $args );
+		$extra = $this->objectClauses();
+		$where = $this->whereString();
 
 		if ( $extra['where'] !== '' ) {
 			$where = $where === '' ? $extra['where'] : $where . ' AND ' . $extra['where'];
@@ -118,11 +134,11 @@ abstract class AbstractQuery {
 			'join'    => $extra['join'],
 			'where'   => $where,
 			'groupby' => $extra['groupby'],
-			'orderby' => $this->order->build( $args ),
-			'limit'   => $this->limit( $args ),
+			'orderby' => $this->order->build( $this->args ),
+			'limit'   => $this->limit(),
 		);
 
-		return apply_filters( $this->hooks()['clauses'], $clauses, $args );
+		return apply_filters( $this->hooks()['clauses'], $clauses, $this->args );
 	}
 
 	/**
@@ -131,12 +147,11 @@ abstract class AbstractQuery {
 	 * results 钩子由 query() 在所有取行路径之后统一触发。
 	 *
 	 * @param array<string, string> $clauses SQL 子句
-	 * @param array<string, mixed>  $args    查询参数
 	 * @return array<int, array<string, mixed>> 原始查询结果
 	 */
-	protected function runClauses( array $clauses, array $args ): array {
+	protected function runClauses( array $clauses ): array {
 		$sql = $this->buildSql( $clauses );
-		$sql = apply_filters( $this->hooks()['request'], $sql, $args );
+		$sql = apply_filters( $this->hooks()['request'], $sql, $this->args );
 
 		return $this->wpdb->get_results( $sql, ARRAY_A );
 	}
@@ -159,31 +174,28 @@ abstract class AbstractQuery {
 	/**
 	 * 由子类收集字段与对象专属条件的 WHERE 片段。
 	 *
-	 * @param array<string, mixed> $args 已合并默认值的查询参数
 	 * @return array<int, string> 已转义的条件片段
 	 */
-	abstract protected function where( array $args ): array;
+	abstract protected function where(): array;
 
 	/**
 	 * 对象专属的 JOIN / WHERE / GROUP BY 片段；默认没有附加片段。
 	 *
-	 * @param array<string, mixed> $args 已合并默认值的查询参数
 	 * @return array{join: string, where: string, groupby: string} 附加到主查询的片段
 	 */
-	protected function objectClauses( array $args ): array {
+	protected function objectClauses(): array {
 		return array( 'join' => '', 'where' => '', 'groupby' => '' );
 	}
 
 	/**
 	 * meta_query / date_query 的公共 WHERE 片段。
 	 *
-	 * @param array<string, mixed> $args 已合并默认值的查询参数
 	 * @return array<int, string> 已转义的条件片段
 	 */
-	protected function commonWhere( array $args ): array {
+	protected function commonWhere(): array {
 		$where = array();
-		$meta  = $this->meta->build( $args['meta_query'] ?? array() );
-		$date  = $this->date->build( $args['date_query'] ?? array() );
+		$meta  = $this->meta->build( $this->args['meta_query'] ?? array() );
+		$date  = $this->date->build( $this->args['date_query'] ?? array() );
 
 		if ( $meta !== null ) {
 			$where[] = $meta;
@@ -199,11 +211,10 @@ abstract class AbstractQuery {
 	/**
 	 * 把条件片段拼成 WHERE 子句字符串。
 	 *
-	 * @param array<string, mixed> $args 已合并默认值的查询参数
 	 * @return string WHERE 子句；无条件时为空字符串
 	 */
-	private function whereString( array $args ): string {
-		$where = $this->where( $args );
+	private function whereString(): string {
+		$where = $this->where();
 
 		return $where === array() ? '' : implode( ' AND ', $where );
 	}
@@ -211,11 +222,10 @@ abstract class AbstractQuery {
 	/**
 	 * 计算 LIMIT 片段；posts_per_page 为 -1 时不限制行数。
 	 *
-	 * @param array<string, mixed> $args 已合并默认值的查询参数
 	 * @return string LIMIT 片段，不分页时为空字符串
 	 */
-	protected function limit( array $args ): string {
-		$perPage = (int) $args['posts_per_page'];
+	protected function limit(): string {
+		$perPage = (int) $this->args['posts_per_page'];
 
 		if ( $perPage === -1 ) {
 			return '';
@@ -225,10 +235,10 @@ abstract class AbstractQuery {
 			throw new InvalidArgumentException( 'posts_per_page 必须为正整数或 -1' );
 		}
 
-		$offset = $args['offset'];
+		$offset = $this->args['offset'];
 
 		if ( $offset === null ) {
-			$paged = (int) $args['paged'];
+			$paged = (int) $this->args['paged'];
 
 			if ( $paged < 1 ) {
 				throw new InvalidArgumentException( 'paged 必须为正整数' );

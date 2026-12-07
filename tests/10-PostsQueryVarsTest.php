@@ -261,3 +261,20 @@ test( 'Posts 接口：白名单决定公开哪些 meta，缓存开关不影响�
 		remove_filter( 'wpapi_posts_public_meta', $allow );
 	}
 } );
+
+test( 'PostsQueryVars：omit_content 布尔转换', static function (): void {
+	assertTrue( PostsQueryVars::parse( array( 'omit_content' => 'true' ) )['omit_content'] );
+	assertFalse( PostsQueryVars::parse( array( 'omit_content' => 'false' ) )['omit_content'] );
+} );
+
+test( 'Posts 接口：omit_content 开启后正文不落地', static function (): void {
+	postsQueryFixture();
+
+	$full = postsApiResponse( array( 'post__in' => '1' ) )['data']['items'][0];
+	assertTrue( array_key_exists( 'post_content', $full ) );
+
+	$slim = postsApiResponse( array( 'post__in' => '1', 'omit_content' => 'true' ) )['data']['items'][0];
+	assertFalse( array_key_exists( 'post_content', $slim ) );
+	assertSame( $full['post_title'], $slim['post_title'] );
+	assertSame( $full['terms'], $slim['terms'] );
+} );

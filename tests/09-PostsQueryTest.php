@@ -227,6 +227,69 @@ test( 'PostsQuery：输出列收窄，不含敏感字段', static function (): v
 	assertSame( 'secret_hash', $wpdb->medoo()->get( 'posts', 'post_password', array( 'ID' => 1 ) ) );
 } );
 
+test( '输出列：omit_content 只去掉正文，两步查询与 -1 分支都生效', static function (): void {
+	postsQueryFixture();
+
+	$full = ( new PostsQuery() )->query( array( 'p' => 1 ) );
+	assertTrue( array_key_exists( 'post_content', $full[0] ), '默认仍取正文' );
+
+	$sql     = '';
+	$capture = static function ( string $captured ) use ( &$sql ): string {
+		$sql = $captured;
+
+		return $captured;
+	};
+	add_filter( 'wpapi_posts_request', $capture );
+
+	try {
+		$slim = ( new PostsQuery() )->query( array( 'p' => 1, 'omit_content' => true ) );
+	} finally {
+		remove_filter( 'wpapi_posts_request', $capture );
+	}
+
+	assertSame( array( 1 ), postsQueryIds( $slim ) );
+	assertFalse( array_key_exists( 'post_content', $slim[0] ) );
+	assertSame( 'Alpha', $slim[0]['post_title'] );
+	assertFalse( str_contains( $sql, 'post_content' ), $sql );
+
+	$all = ( new PostsQuery() )->query( array( 'posts_per_page' => -1, 'omit_content' => true ) );
+	assertFalse( array_key_exists( 'post_content', $all[0] ), '-1 分支同样生效' );
+} );
+
+test( '参数规整：先归一再过 pre_query，钩子收到规整后的参数', static function (): void {
+	postsQueryFixture();
+
+	$seenByPre = null;
+	$pre       = static function ( array $args ) use ( &$seenByPre ): array {
+		$seenByPre = $args['omit_content'];
+
+		return array_merge( $args, array( 'omit_content' => true ) );
+	};
+	$seen      = null;
+	$results   = static function ( array $rows, array $args ) use ( &$seen ): array {
+		$seen = $args;
+
+		return $rows;
+	};
+
+	add_filter( 'wpapi_posts_pre_query', $pre );
+	add_filter( 'wpapi_posts_results', $results, 10, 2 );
+
+	try {
+		$rows = ( new PostsQuery() )->query( array( 'p' => 1, 'omit_content' => 'true' ) );
+	} finally {
+		remove_filter( 'wpapi_posts_pre_query', $pre );
+		remove_filter( 'wpapi_posts_results', $results, 10 );
+	}
+
+	assertSame( true, $seenByPre, 'pre_query 看到的是 parseArgs 归一后的布尔值' );
+	assertFalse( array_key_exists( 'post_content', $rows[0] ), '钩子写入的布尔开关已生效' );
+	assertSame( true, $seen['omit_content'], 'results 钩子收到最终参数' );
+
+	$rows = ( new PostsQuery() )->query( array( 'p' => 1, 'omit_content' => 'false' ) );
+	assertTrue( array_key_exists( 'post_content', $rows[0] ), '字符串 false 不开启' );
+} );
+
 test( 'SQL 钩子：子句过滤与最终语句过滤都生效', static function (): void {
 	$wpdb  = postsQueryFixture();
 	$query = new PostsQuery();
@@ -835,8 +898,8 @@ test( 'AbstractQuery：另一份绑定直接复用分页、排序与四组钩子
 		}
 
 		#[\Override]
-		protected function where( array $args ): array {
-			return $this->commonWhere( $args );
+		protected function where(): array {
+			return $this->commonWhere();
 		}
 	};
 

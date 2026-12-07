@@ -74,10 +74,11 @@ final class PostsQueryVars {
 		'cache_results',
 		'update_post_meta_cache',
 		'update_post_term_cache',
+		'omit_content',
 	);
 
 	/** @var array<int, string> */
-	private const BOOL_KEYS = array( 'cache_results', 'update_post_meta_cache', 'update_post_term_cache' );
+	private const BOOL_KEYS = array( 'cache_results', 'update_post_meta_cache', 'update_post_term_cache', 'omit_content' );
 
 	/** @var array<int, string> */
 	private const JSON_KEYS = array( 'meta_query', 'tax_query', 'date_query' );

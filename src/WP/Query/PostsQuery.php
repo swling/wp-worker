@@ -10,10 +10,12 @@ use App\WP\DB\Wpdb;
  *
  * 只保留 posts 专属部分：默认参数、posts 字段条件、tax_query、绑定、钩子名与输出列白名单。
  * 分页、SQL 拼装、排序、meta_query / date_query 由 AbstractQuery 统一处理。
- * 输出列在 selectColumns() 收窄，排除 post_password / post_content_filtered 等不宜外泄的列。
+ * 输出列在 selectColumns() 收窄，排除 post_password / post_content_filtered 等不宜外泄的列；
+ * omit_content 可再去掉 post_content，供列表页省掉正文的读取开销。
  *
  * 列表查询分两步：先用共享子句只取 ID，再按主键 IN 回表取完整行并按 ID 序列还原顺序。
- * 这样 GROUP BY / ORDER BY 的临时表不带 post_content 等大字段，回表只走主键。
+ * 这样 GROUP BY / ORDER BY 的临时表不带 post_content 等大字段，回表只走主键；
+ * omit_content 开启后回表也不读正文。
  * posts_per_page 为 -1 时跳过拆分，避免拼出超长 IN。
  *
  * 扩展点：
@@ -32,6 +34,7 @@ final class PostsQuery extends AbstractQuery {
 		'cache_results'          => true,
 		'update_post_meta_cache' => true,
 		'update_post_term_cache' => true,
+		'omit_content'           => false,
 		'order'                  => 'DESC',
 		'posts_per_page'         => 10,
 		'paged'                  => 1,
@@ -91,15 +94,26 @@ final class PostsQuery extends AbstractQuery {
 	}
 
 	/**
-	 * 结果钩子之后按缓存开关预取 meta / term；参数已由基类 pre_query 钩子改写。
+	 * 把 omit_content 归一成布尔，供无参的 selectColumns() 读取。
+	 *
+	 * @return void
+	 */
+	#[\Override]
+	protected function parseArgs(): void {
+		if ( is_string( $this->args['omit_content'] ?? null ) ) {
+			$this->args['omit_content'] = $this->args['omit_content'] === 'true';
+		}
+	}
+
+	/**
+	 * 结果钩子之后按缓存开关预取 meta / term；参数已由基类规整。
 	 *
 	 * @param array<int, array<string, mixed>> $rows 经过 results 钩子的结果行
-	 * @param array<string, mixed>             $args 经过 pre_query 钩子的查询参数
 	 * @return array<int, array<string, mixed>> 最终返回的结果行
 	 */
 	#[\Override]
-	protected function afterQuery( array $rows, array $args ): array {
-		$this->loader->prime( $rows, $args );
+	protected function afterQuery( array $rows ): array {
+		$this->loader->prime( $rows, $this->args );
 
 		return $rows;
 	}
@@ -107,23 +121,22 @@ final class PostsQuery extends AbstractQuery {
 	/**
 	 * 先取 ID 再按主键批量取行；空 ID 直接返回空数组，结果钩子由基类统一触发。
 	 *
-	 * @param array<string, mixed> $args 已合并默认值的查询参数
 	 * @return array<int, array<string, mixed>> 原始查询结果行
 	 */
 	#[\Override]
-	protected function execute( array $args ): array {
-		if ( (int) $args['posts_per_page'] === -1 ) {
-			return parent::execute( $args );
+	protected function execute(): array {
+		if ( (int) $this->args['posts_per_page'] === -1 ) {
+			return parent::execute();
 		}
 
-		$clauses = $this->makeClauses( $args );
+		$clauses = $this->makeClauses();
 		$ids     = $this->queryIds( $clauses );
 
 		if ( $ids === array() ) {
 			return array();
 		}
 
-		$rows = $this->queryRows( $clauses, $ids, $args );
+		$rows = $this->queryRows( $clauses, $ids );
 
 		return $this->sortRowsByIds( $rows, $ids );
 	}
@@ -150,10 +163,9 @@ final class PostsQuery extends AbstractQuery {
 	 *
 	 * @param array<string, string> $clauses 已过滤的 SQL 子句
 	 * @param array<int, int>       $ids     主键列表
-	 * @param array<string, mixed>  $args    查询参数
 	 * @return array<int, array<string, mixed>> 未排序的结果行
 	 */
-	private function queryRows( array $clauses, array $ids, array $args ): array {
+	private function queryRows( array $clauses, array $ids ): array {
 		$condition = $this->idColumn() . ' IN (' . implode( ', ', $ids ) . ')';
 
 		if ( $clauses['where'] !== '' ) {
@@ -163,7 +175,7 @@ final class PostsQuery extends AbstractQuery {
 		$clauses['where'] = $condition;
 		$clauses['limit'] = 'LIMIT ' . count( $ids );
 
-		return $this->runClauses( $clauses, $args );
+		return $this->runClauses( $clauses );
 	}
 
 	/**
@@ -216,16 +228,20 @@ final class PostsQuery extends AbstractQuery {
 	}
 
 	/**
-	 * 输出列收窄到白名单，排除 post_password 等不宜外泄的列。
+	 * 输出列收窄到白名单，排除 post_password 等不宜外泄的列；omit_content 再去掉正文。
 	 *
 	 * @return string SELECT 与 FROM 之间的列表达式
 	 */
 	#[\Override]
 	protected function selectColumns(): string {
 		$table   = $this->bindings->table;
-		$columns = array_map( static fn ( string $column ): string => $table . '.' . $column, static::OUTPUT_COLUMNS );
+		$columns = static::OUTPUT_COLUMNS;
 
-		return implode( ', ', $columns );
+		if ( ! empty( $this->args['omit_content'] ) ) {
+			$columns = array_values( array_diff( $columns, array( 'post_content' ) ) );
+		}
+
+		return implode( ', ', array_map( static fn ( string $column ): string => $table . '.' . $column, $columns ) );
 	}
 
 	/**
@@ -264,23 +280,21 @@ final class PostsQuery extends AbstractQuery {
 	/**
 	 * 收集 posts 字段与公共的 meta_query / date_query 条件。
 	 *
-	 * @param array<string, mixed> $args 已合并默认值的查询参数
 	 * @return array<int, string> 已转义的条件片段
 	 */
 	#[\Override]
-	protected function where( array $args ): array {
-		return array_merge( $this->fields->build( $args ), $this->commonWhere( $args ) );
+	protected function where(): array {
+		return array_merge( $this->fields->build( $this->args ), $this->commonWhere() );
 	}
 
 	/**
 	 * tax_query 的 JOIN / WHERE / GROUP BY 片段。
 	 *
-	 * @param array<string, mixed> $args 已合并默认值的查询参数
 	 * @return array{join: string, where: string, groupby: string} 附加到主查询的片段
 	 */
 	#[\Override]
-	protected function objectClauses( array $args ): array {
-		$tax = $this->tax->build( $args['tax_query'] ?? array() );
+	protected function objectClauses(): array {
+		$tax = $this->tax->build( $this->args['tax_query'] ?? array() );
 
 		if ( $tax === null ) {
 			return array( 'join' => '', 'where' => '', 'groupby' => '' );

@@ -38,6 +38,8 @@ ID、user_login、user_nicename、user_email、user_url、user_registered、disp
 
 ## 4. 查询参数与 SQL 钩子
 
+最终参数存为基类的 `$args` 属性，下游各环节直接读取。默认值合并后先由基类 `parseArgs()` 原地规整，再过前置钩子；users 未覆写，需要归一自己的参数时覆写它并直接改 `$this->args`，见 `docs/12` 第 3 节。
+
 四个过滤器与 posts 同名规则：
 
 - `wpapi_users_pre_query`：合并默认参数后、执行前过滤查询参数，回调只收 `array $args` 并返回最终数组。
