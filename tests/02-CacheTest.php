@@ -196,6 +196,53 @@ test( '未声明依赖表与未启用 Redis 时不走缓存', function (): void 
 	assertSame( array(), Redis::$calls );
 } );
 
+test( 'TTL 非正数时完全绕过查询缓存', function (): void {
+	resetCacheState();
+	useConfig( cacheFixture() );
+	$backend = new RecordingCacheBackend();
+	CacheBackendFactory::setBackend( $backend );
+
+	try {
+		$cache  = new QueryCache();
+		$calls  = 0;
+		$loader = static function () use ( &$calls ): array {
+			++$calls;
+			return array( 'items' => array( 1 ) );
+		};
+		$input  = array( 'page' => 1 );
+
+		// 先写一条正常缓存，确认关闭后不会读到旧值。
+		$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loader );
+		assertSame( 'miss', QueryCache::meta()['cache'] );
+		$before = count( $backend->calls );
+
+		$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 0, $loader );
+		assertSame( 'skipped', QueryCache::meta()['cache'] );
+		assertSame( 2, $calls, 'TTL 为 0 时直接查库，不读旧缓存' );
+		assertSame( $before, count( $backend->calls ), 'TTL 为 0 时不访问后端' );
+
+		$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, -1, $loader );
+		assertSame( 'skipped', QueryCache::meta()['cache'] );
+		assertSame( 3, $calls );
+
+		// 全局 TTL 为 0 同样关闭；接口显式指定正值仍能读到旧缓存。
+		$values                 = fixtureConfig();
+		$values['cache']['ttl'] = 0;
+		CacheBackendFactory::configure( Config::fromArray( $values ) );
+
+		$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, null, $loader );
+		assertSame( 'skipped', QueryCache::meta()['cache'] );
+		assertSame( 4, $calls );
+
+		$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loader );
+		assertSame( 'hit', QueryCache::meta()['cache'], '接口级正值覆盖全局关闭值' );
+		assertSame( 4, $calls );
+	} finally {
+		CacheBackendFactory::setBackend( null );
+		useConfig( cacheFixture() );
+	}
+} );
+
 test( '首次查询回填，第二次命中，不重复查库', function (): void {
 	skipIfNoFakeRedis();
 	resetCacheState();

@@ -41,7 +41,7 @@ $app   = array(
 $cache = array(
 	'enabled' => filter_var( getenv( 'CACHE_ENABLED' ) ?: 'false', FILTER_VALIDATE_BOOLEAN ),
 	'prefix'  => getenv( 'CACHE_PREFIX' ) ?: 'wpapi:',
-	'ttl'     => (int) ( getenv( 'CACHE_TTL' ) ?: 300 ),
+	'ttl'     => getenv( 'CACHE_TTL' ) !== false ? (int) getenv( 'CACHE_TTL' ) : 300,
 );
 
 // 按域名覆盖：域名统一小写、去掉端口后精确匹配。需要时取消注释并按实际域名修改。

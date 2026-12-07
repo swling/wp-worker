@@ -29,7 +29,7 @@ final class QueryCache {
 	 * 本次请求的缓存状态，随响应 meta 输出。每个值只表达一种情形：
 	 *
 	 * none：本请求未走查询缓存层（Action / Endpoint / Health / 错误响应）；
-	 * skipped：走了查询接口，但接口声明不缓存（cacheEnabled=false 或 cacheTables() 为空）；
+	 * skipped：走了查询接口，但接口声明不缓存（cacheEnabled=false、cacheTables() 为空或 TTL 非正数）；
 	 * off：持久化后端未启用；
 	 * unavailable：后端已启用但连不上或读写失败，会记错误日志；
 	 * hit：命中缓存；miss：未命中并已回填。
@@ -64,19 +64,27 @@ final class QueryCache {
 	 * 被 QueryApi::execute() 调用：$tables 来自 cacheTables()，$class 是当前接口类，
 	 * 两者连同 $input 共同决定缓存键，避免不同接口或参数串键。
 	 * $tables 为空（单条查询默认如此）时不走缓存，直接执行 $loader。
-	 * $ttl 来自接口的 cacheTtl()，null 时用全局配置；不参与缓存键，只影响写入时长。
+	 * $ttl 来自接口的 cacheTtl()，null 时用全局配置；非正数时不读不写，完全绕过缓存。
+	 * 正值不参与缓存键，只影响写入时长。
 	 * $loader 抛 HttpException 时不会回填，404 等错误结果不会被缓存。
 	 * 读缓存失败只查一次库；写缓存失败时数据已拿到，直接返回，不重复查库。
 	 *
 	 * @param array<int, string>              $tables 依赖的表名（不含 wp_）；空数组表示不缓存，直接查库。
 	 * @param string                          $class  接口类名，参与缓存键计算。
 	 * @param array<string, mixed>            $input  规范化后的查询参数，参与缓存键计算。
-	 * @param ?int                            $ttl    本接口的缓存秒数；null 表示使用全局配置。
+	 * @param ?int                            $ttl    本接口的缓存秒数；null 表示使用全局配置，非正数表示关闭。
 	 * @param callable(): array<string, mixed> $loader 未命中时执行的查询回调，即子类的 query()。
 	 * @return array<string, mixed> 查询结果；本次状态写入 meta（hit / miss / skipped / off / unavailable）。
 	 */
 	public function getOrLoad( array $tables, string $class, array $input, ?int $ttl, callable $loader ): array {
 		if ( $tables === array() ) {
+			static::$meta = array( 'cache' => 'skipped' );
+			return $loader();
+		}
+
+		$baseTtl = $ttl ?? CacheBackendFactory::defaultTtl();
+
+		if ( $baseTtl <= 0 ) {
 			static::$meta = array( 'cache' => 'skipped' );
 			return $loader();
 		}
@@ -114,7 +122,7 @@ final class QueryCache {
 		// 写入失败只影响本次缓存，数据已在手上，不重复查库。
 		try {
 			$payload = json_encode( $data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR );
-			$backend->set( $key, $payload, $this->ttl( $ttl ), null );
+			$backend->set( $key, $payload, $this->ttl( $baseTtl ), null );
 		} catch ( CacheBackendException | JsonException $e ) {
 			static::$meta = array( 'cache' => 'unavailable' );
 			Logger::error( '写入查询缓存失败：' . $e->getMessage() );
@@ -154,11 +162,10 @@ final class QueryCache {
 	/**
 	 * 基础 TTL 加 ±10% 随机抖动，避免同一批键同时过期造成雪崩。
 	 *
-	 * @param ?int $base 本接口指定的秒数；null 时用 config.php 的全局值。
+	 * @param int $base 本接口或全局配置指定的秒数；调用前已确认大于 0。
 	 * @return int 本次写入的实际秒数，最小为 1。
 	 */
-	private function ttl( ?int $base ): int {
-		$base  = $base ?? CacheBackendFactory::defaultTtl();
+	private function ttl( int $base ): int {
 		$delta = random_int( -static::JITTER_PERCENT, static::JITTER_PERCENT );
 
 		return max( 1, $base + (int) round( $base * $delta / 100 ) );
