@@ -62,7 +62,7 @@
 
 	<section class="card">
 		<h2>续签测试</h2>
-		<p class="meta">服务端在令牌剩余有效期 ≤ <code>token_renew_before</code> 时返回 <code>X-Renewed-Token</code>，公开接口也适用。默认 30 天 / 7 天，刚登录不会触发；本地验证把 <code>token_renew_before</code> 配成不小于 <code>token_ttl</code>（例如 TTL 3 天、阈值 7 天），重新登录后每次请求都会续签，配置下一次请求即生效。</p>
+		<p class="meta">服务端在令牌剩余有效期 ≤ <code>token_renew_before</code> 时续签，公开接口也适用。本页走 Bearer 模式，只有 Bearer 请求会返回 <code>X-Renewed-Token</code>；浏览器 cookie 路径不输出该头。默认 30 天 / 7 天，刚登录不会触发；本地验证可临时把 <code>token_renew_before</code> 配成不小于 <code>token_ttl</code>（例如 TTL 3 天、阈值 7 天），验证完请恢复默认值。配置下一次请求即生效。</p>
 		<div class="actions">
 			<button id="renewBtn" type="button">检测是否续签</button>
 		</div>
@@ -78,7 +78,7 @@
 		<pre id="response">暂无请求。</pre>
 	</section>
 
-	<p class="hint">两个接口地址都需填完整 URL（含 <code>/api/...</code>），页面不会拼接路径；通过 HTTP 打开时会自动填入当前站点下的地址，以 <code>file://</code> 打开时请按占位符手动填写。跨域部署时需在 CORS 中暴露 <code>X-Renewed-Token</code>。Token 只保留在当前页面，不写入本地存储。</p>
+	<p class="hint">本页是 Bearer 兼容测试，不代表浏览器 cookie 路径。两个接口地址都需填完整 URL（含 <code>/api/...</code>），页面不会拼接路径；通过 HTTP 打开时会自动填入当前站点下的地址，以 <code>file://</code> 打开时请按占位符手动填写。跨域部署时需在 CORS 中暴露 <code>X-Renewed-Token</code>。Token 只保留在当前页面，不写入本地存储。</p>
 	<p class="hint"><a href="index.html">← 返回测试页索引</a></p>
 </main>
 

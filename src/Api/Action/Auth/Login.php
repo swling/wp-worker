@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Api\Action\Auth;
 
 use App\Api\ActionApi;
+use App\Auth\Token;
 use App\WP\Auth;
 use App\Http\HttpException;
 use App\Http\Request;
@@ -52,6 +53,8 @@ final class Login extends ActionApi {
 		if ( $token === null ) {
 			throw HttpException::unauthorized( 'invalid_credentials', '用户名或密码错误' );
 		}
+
+		Token::issue( $token );
 
 		return array( 'token' => $token );
 	}

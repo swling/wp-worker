@@ -129,3 +129,23 @@ test( '剩余有效期充足时不续签', function (): void {
 
 	assertSame( null, Token::renewedToken() );
 } );
+
+test( '到期秒不再有效，cookie 与 Bearer 来源可区分', function (): void {
+	$config = tokenConfig( 120, 60 );
+	Token::configure( $config );
+	assertSame( null, bearerClaims( tokenFor( $config, 9, time() ) ) );
+
+	Token::configure( $config );
+	withBearer(
+		Token::sign( 9 ),
+		static fn ( Request $request ): ?array => Token::claimsFromRequest( $request )
+	);
+	assertTrue( Token::requestUsesBearer() );
+
+	Token::configure( $config );
+	withCookie(
+		Token::sign( 9 ),
+		static fn ( Request $request ): ?array => Token::claimsFromRequest( $request )
+	);
+	assertFalse( Token::requestUsesBearer() );
+} );

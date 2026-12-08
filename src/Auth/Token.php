@@ -4,14 +4,16 @@ declare( strict_types=1 );
 namespace App\Auth;
 
 use App\Config;
+use App\Http\Cookie;
 use App\Http\Request;
 
 /**
  * 无状态签名令牌（id|exp|hmac）。
  *
  * 签名密钥从数据库配置派生（dbIdentity 用 dbPassword 做 HMAC），多域名各自
- * 隔离，无需 WP cookie 盐。令牌校验只读字符串，不查库、不读 WP 用户表；
- * 临近过期时签发新令牌，经 X-Renewed-Token 响应头交给前端替换。
+ * 隔离，无需 WP cookie 盐。令牌校验只读字符串，不查库、不读 WP 用户表。
+ * 浏览器令牌走 httpOnly cookie，服务端签发与续签时写出 cookie；同时保留
+ * Authorization: Bearer 读取，供非浏览器客户端与既有调用方使用。
  */
 final class Token {
 	private static string $secret           = '';
@@ -19,7 +21,10 @@ final class Token {
 	private static int    $tokenRenewBefore = 3600 * 24 * 7;
 
 	// 请求级状态：configure() 每请求重置，不跨请求残留。
-	private static ?string $renewedToken = null;
+	private static ?string $renewedToken  = null;
+	private static ?string $issuedToken   = null;
+	private static bool    $clearCookie   = false;
+	private static bool    $bearerUsed    = false;
 
 	/**
 	 * 每请求注入配置：签名密钥与令牌有效期；重置请求级续签状态。
@@ -32,6 +37,9 @@ final class Token {
 		static::$tokenRenewBefore = $config->tokenRenewBefore;
 
 		static::$renewedToken = null;
+		static::$issuedToken  = null;
+		static::$clearCookie  = false;
+		static::$bearerUsed   = false;
 	}
 
 	/**
@@ -39,6 +47,52 @@ final class Token {
 	 */
 	public static function renewedToken(): ?string {
 		return static::$renewedToken;
+	}
+
+	/**
+	 * 登录成功后登记待写入 cookie 的令牌。
+	 * @param string $token 新签发的令牌
+	 * @return void 无返回值
+	 */
+	public static function issue( string $token ): void {
+		static::$issuedToken = $token;
+	}
+
+	/**
+	 * 登记本次请求需要清除 cookie。
+	 * @return void 无返回值
+	 */
+	public static function clear(): void {
+		static::$clearCookie = true;
+	}
+
+	/**
+	 * @return bool 本次请求是否需要清除 cookie
+	 */
+	public static function shouldClearCookie(): bool {
+		return static::$clearCookie;
+	}
+
+	/**
+	 * @return bool 本次请求是否用 Authorization: Bearer 提供令牌
+	 */
+	public static function requestUsesBearer(): bool {
+		return static::$bearerUsed;
+	}
+
+	/**
+	 * 汇总本次请求要写入 cookie 的令牌：登录签发优先，其次续签；两者皆无返回 null。
+	 * @return ?string 待写入 cookie 的令牌，无需写入返回 null
+	 */
+	public static function cookieToken(): ?string {
+		return static::$issuedToken ?? static::$renewedToken;
+	}
+
+	/**
+	 * @return int 令牌有效期秒数，供 cookie 的 Max-Age 使用
+	 */
+	public static function ttl(): int {
+		return static::$tokenTtl;
 	}
 
 	/**
@@ -84,11 +138,19 @@ final class Token {
 	}
 
 	/**
-	 * 从 Authorization: Bearer <token> 取出令牌。
+	 * 取请求令牌：优先 httpOnly cookie，其次 Authorization: Bearer。
+	 * cookie 是浏览器路径；Bearer 保留给非浏览器客户端与既有调用方。
 	 * @param Request $request 当前请求
 	 * @return ?string 请求携带的令牌字符串，缺失返回 null
 	 */
 	private static function tokenFromRequest( Request $request ): ?string {
+		static::$bearerUsed = false;
+
+		$cookie = $request->cookie( Cookie::TOKEN_NAME );
+		if ( $cookie !== null && $cookie !== '' ) {
+			return $cookie;
+		}
+
 		$header = $request->header( 'Authorization' );
 		if ( $header === null ) {
 			return null;
@@ -98,8 +160,13 @@ final class Token {
 		}
 
 		$token = substr( $header, 7 );
+		if ( $token === '' ) {
+			return null;
+		}
 
-		return $token === '' ? null : $token;
+		static::$bearerUsed = true;
+
+		return $token;
 	}
 
 	/**
@@ -121,7 +188,7 @@ final class Token {
 		}
 
 		$expiry = (int) $parts[1];
-		if ( $expiry < time() ) {
+		if ( $expiry <= time() ) {
 			return null;
 		}
 

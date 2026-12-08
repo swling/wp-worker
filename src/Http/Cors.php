@@ -4,11 +4,11 @@ declare( strict_types=1 );
 namespace App\Http;
 
 /**
- * 跨域响应头处理：默认允许任意 Origin，Bearer 令牌鉴权不依赖 cookie。
+ * 跨域响应头处理：面向不带凭证的 Bearer 客户端，默认允许任意 Origin。
  *
  * 只处理响应头，不参与鉴权与业务。预检在路由前短路为 204，不建立数据库连接。
- * 用 Allow-Origin: * 而不是回显 Origin：不配 credentials，浏览器允许带
- * Authorization 头的跨域请求；将来若引入 cookie 鉴权，才需要改成回显 Origin 并加 Vary。
+ * 用 Allow-Origin: * 而不是回显 Origin：不配 credentials，跨站浏览器请求不会
+ * 携带本站 cookie；写操作另由 BaseApi 的同源校验拦截，cookie 路径不跨域。
  */
 final class Cors {
 	private const EXPOSE_HEADERS = 'X-Renewed-Token';

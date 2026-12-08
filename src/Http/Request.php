@@ -80,6 +80,72 @@ final class Request {
 	}
 
 	/**
+	 * 是否 HTTPS 请求：X-Forwarded-Proto 取最右侧值（最近一跳反代追加），
+	 * 再看 HTTPS 服务器变量；最右侧优先可避免客户端伪造首段值。
+	 * @return bool https 请求返回 true
+	 */
+	public function isSecure(): bool {
+		$forwarded = $this->header( 'X-Forwarded-Proto' );
+		if ( $forwarded !== null && $forwarded !== '' ) {
+			$parts = array_map( 'trim', explode( ',', $forwarded ) );
+
+			return strtolower( (string) end( $parts ) ) === 'https';
+		}
+
+		$https = $_SERVER['HTTPS'] ?? '';
+
+		return is_scalar( $https ) && strtolower( (string) $https ) !== '' && strtolower( (string) $https ) !== 'off';
+	}
+
+	/**
+	 * 浏览器请求是否来自本站：POST 用它挡跨站表单与脚本。
+	 * 没有 Origin / Referer 的服务器客户端视为可信；两者都有时以 Origin 为准。
+	 * @return bool 来源缺失、同源或非浏览器请求返回 true
+	 */
+	public function isSameOrigin(): bool {
+		$source = $this->header( 'Origin' );
+		if ( $source === null || $source === '' ) {
+			$source = $this->header( 'Referer' );
+		}
+		if ( $source === null || $source === '' ) {
+			return true;
+		}
+
+		$origin = parse_url( $source );
+		$host   = parse_url( '//' . ( $_SERVER['HTTP_HOST'] ?? '' ) );
+		if ( ! is_array( $origin ) || ! is_array( $host ) ) {
+			return false;
+		}
+
+		$originHost = strtolower( (string) ( $origin['host'] ?? '' ) );
+		$localHost  = strtolower( (string) ( $host['host'] ?? '' ) );
+		if ( $originHost === '' || $localHost === '' || $originHost !== $localHost ) {
+			return false;
+		}
+
+		$originScheme = strtolower( (string) ( $origin['scheme'] ?? '' ) );
+		if ( $originScheme !== '' && $originScheme !== ( $this->isSecure() ? 'https' : 'http' ) ) {
+			return false;
+		}
+
+		$originPort = (int) ( $origin['port'] ?? ( $originScheme === 'https' ? 443 : 80 ) );
+		$localPort  = (int) ( $host['port'] ?? ( $this->isSecure() ? 443 : 80 ) );
+
+		return $originPort === $localPort;
+	}
+
+	/**
+	 * 读取单个 cookie：非标量返回 null。
+	 * @param string $name cookie 名称
+	 * @return ?string cookie 值，缺失或非标量返回 null
+	 */
+	public function cookie( string $name ): ?string {
+		$value = $_COOKIE[ $name ] ?? null;
+
+		return is_scalar( $value ) ? (string) $value : null;
+	}
+
+	/**
 	 * 客户端 IP：Cloudflare 反代时取 CF-Connecting-IP，供限流与日志共用。
 	 *
 	 * 只有同时带 CF-RAY 才信任该头：未走 Cloudflare 时可伪造它绕过按 IP 计数。

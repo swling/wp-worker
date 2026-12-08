@@ -6,6 +6,7 @@ namespace App\Api;
 use App\Auth\Token;
 use App\Cache\RateLimiter;
 use App\DB\Database;
+use App\Http\Cookie;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Http\Response;
@@ -41,16 +42,33 @@ abstract class BaseApi {
 	 */
 	final public function handle( Request $request ): Response {
 		$this->checkMethod( $request );
+		if ( $request->method() === 'POST' && ! $request->isSameOrigin() ) {
+			throw HttpException::forbidden( 'invalid_origin', '请求来源不被允许' );
+		}
+
 		RateLimiter::check( $request, $this->rateLimitMax, $this->rateLimitWindow, static::class );
 		Token::refreshFromRequest( $request );
 		$this->checkAccess( $request );
 
 		$input = $this->validate( $request );
 		$response = $this->respond( $this->execute( $input ) );
-		$renewedToken = Token::renewedToken();
 
-		if ( $renewedToken !== null ) {
+		// 浏览器令牌走 httpOnly cookie；只有 Bearer 客户端才回读续签头，
+		// 避免同源脚本借普通 API 响应拿到可长期使用的令牌。
+		$renewedToken = Token::renewedToken();
+		if ( $renewedToken !== null && Token::requestUsesBearer() ) {
 			$response = $response->withHeader( 'X-Renewed-Token', $renewedToken );
+		}
+
+		if ( Token::shouldClearCookie() && ! Token::requestUsesBearer() ) {
+			return Cookie::forget( $response->withHeader( 'Cache-Control', 'no-store' ), $request );
+		}
+
+		$cookieToken = Token::requestUsesBearer() ? null : Token::cookieToken();
+		if ( $cookieToken !== null ) {
+			$response = $response->withHeader( 'Cache-Control', 'no-store' );
+
+			return Cookie::attach( $response, $request, $cookieToken, Token::ttl() );
 		}
 
 		return $response;
