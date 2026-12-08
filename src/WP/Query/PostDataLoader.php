@@ -100,6 +100,20 @@ final class PostDataLoader {
 	}
 
 	/**
+	 * 读取一个 post 的公开 meta；未预取时单查一次并回填。
+	 *
+	 * 只返回 wkr_posts_public_meta 白名单内的键，整组为 meta_key => 值列表。
+	 *
+	 * @param int $postId 文章 ID。
+	 * @return array<string, array<int, mixed>> 公开 meta 映射，无公开项时为空数组。
+	 */
+	public function meta( int $postId ): array {
+		$meta = $this->metaLoader->meta( $postId );
+
+		return is_array( $meta ) ? $meta : array();
+	}
+
+	/**
 	 * 给结果行挂上公开 meta / term，供接口直接输出。
 	 *
 	 * 默认开关下 prime() 已把数据放进请求内 store，这里只读内存；若调用方关闭了

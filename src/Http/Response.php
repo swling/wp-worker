@@ -40,6 +40,13 @@ final class Response {
 	}
 
 	/**
+	 * @return int HTTP 状态码
+	 */
+	public function status(): int {
+		return $this->status;
+	}
+
+	/**
 	 * 构造成功响应：msg 固定为 success，业务数据放在 data。
 	 * @param mixed $data 响应数据
 	 * @param int $status HTTP 状态码

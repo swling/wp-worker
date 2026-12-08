@@ -1,0 +1,322 @@
+<?php
+declare( strict_types=1 );
+
+namespace App\Frontend;
+
+use App\Http\Request;
+use App\Http\Response;
+
+/**
+ * 用户前端与管理面板的 HTML 页面路由。
+ *
+ * 路径只负责定位页面模板：管理面板固定走根目录 admin/，全域名共用；
+ * 用户前端走 themes/{主题}/，主题由启动期 WKR_THEME 决定。
+ * 两段的路径第一段是 taxonomy 或主题 config.php 配的 URL 段，第二段是 slug 或 ID / post_name；
+ * 一段的路径交给声明为根目录的 post_type 按 post_name 匹配。
+ */
+final class PageRouter {
+	private const ADMIN_PREFIX = '/admin';
+
+	private readonly ContentResolver $resolver;
+
+	/**
+	 * @param ?ContentResolver $resolver 数据查询封装，缺省按当前连接创建
+	 */
+	public function __construct( ?ContentResolver $resolver = null ) {
+		$this->resolver = $resolver ?? new ContentResolver();
+	}
+
+	/**
+	 * 分发前端请求：首页、分类列表、内容详情与 404。
+	 * @param Request $request 当前请求
+	 * @return Response 页面 HTML 响应
+	 */
+	public function dispatch( Request $request ): Response {
+		$path = $request->path();
+
+		if ( static::isAdminPath( $path ) ) {
+			return $this->renderAdmin( $request );
+		}
+
+		$segments = static::split( $path );
+
+		if ( $segments === array() ) {
+			return $this->renderHome( $request );
+		}
+
+		if ( count( $segments ) === 1 ) {
+			$response = $this->renderRootPage( $request, $segments[0] );
+
+			if ( $response !== null ) {
+				return $response;
+			}
+		}
+
+		if ( count( $segments ) === 2 ) {
+			$response = $this->renderArchiveOrDetail( $request, $segments[0], $segments[1] );
+
+			if ( $response !== null ) {
+				return $response;
+			}
+		}
+
+		return $this->renderNotFound( $request );
+	}
+
+	/**
+	 * 首页：固定使用主题的 pages/index.php。
+	 * @param Request $request 当前请求
+	 * @return Response 首页 HTML 响应
+	 */
+	private function renderHome( Request $request ): Response {
+		$routes = Theme::routes();
+		$paged  = static::paged( $request );
+		$vars   = static::makeVars( $request, 'home', array( 'paged' => $paged ), false );
+		$page   = $this->resolver->postsForHome( $routes['home_post_types'], $routes['per_page']['home'], $paged );
+		$vars   = static::withPage( $vars, $page, $paged );
+		$vars   = apply_filters( 'wkr_frontend_view_vars', $vars, $request );
+
+		return PageRenderer::renderTheme( Theme::root() . '/pages/index.php', $vars );
+	}
+
+	/**
+	 * 单段路径：按主题声明为根目录的 post_type 与 post_name 查页面。
+	 * @param Request $request 当前请求
+	 * @param string $slug URL 中的 post_name
+	 * @return ?Response 匹配成功返回页面响应，未匹配返回 null
+	 */
+	private function renderRootPage( Request $request, string $slug ): ?Response {
+		$types = Permalink::rootPostTypes();
+
+		if ( $types === array() ) {
+			return null;
+		}
+
+		$post = $this->resolver->rootPost( $types, $slug );
+
+		if ( $post === null ) {
+			return null;
+		}
+
+		return $this->renderSingle( $request, (string) $post['post_type'], array( 'slug' => $slug ), $post );
+	}
+
+	/**
+	 * 两段路径：按主题声明判定 taxonomy 列表或 post_type 详情，再查数据；
+	 * 未声明段、标识形态不符或数据不存在时返回 null，由分发入口转 404。
+	 *
+	 * taxonomy 与 URL 段同名时 taxonomy 优先，该类型的详情页不可达。
+	 *
+	 * @param Request $request 当前请求
+	 * @param string $type 路径第一段，taxonomy 或主题声明的 URL 段
+	 * @param string $value 路径第二段，taxonomy 的 slug 或 post_type 声明的唯一标识
+	 * @return ?Response 匹配成功返回页面响应，未匹配返回 null
+	 */
+	private function renderArchiveOrDetail( Request $request, string $type, string $value ): ?Response {
+		$routes = Theme::routes();
+
+		// taxonomy 与 URL 段同名时 taxonomy 优先，该类型的详情页不可达。
+		if ( isset( $routes['taxonomies'][ $type ] ) ) {
+			$term = $this->resolver->term( $type, $value );
+
+			if ( $term === null ) {
+				return null;
+			}
+
+			$paged = static::paged( $request );
+			$vars  = static::makeVars(
+				$request,
+				'archive',
+				array(
+					'taxonomy' => $type,
+					'slug'     => $value,
+					'paged'    => $paged,
+				),
+				false
+			);
+			foreach ( $vars['route']['params'] as $key => $param ) {
+				$vars[ $key ] = $param;
+			}
+
+			$vars['term'] = $term;
+			$page         = $this->resolver->postsForTerm( $term, $routes['taxonomies'][ $type ], $routes['per_page']['archive'], $paged );
+			$vars         = static::withPage( $vars, $page, $paged );
+			$vars         = apply_filters( 'wkr_frontend_view_vars', $vars, $request );
+			$file         = Theme::root() . '/pages/' . $type . '.php';
+
+			if ( ! is_file( $file ) ) {
+				$file = Theme::root() . '/pages/archive.php';
+			}
+
+			return PageRenderer::renderTheme( $file, $vars );
+		}
+
+		$postType = Permalink::typeForSegment( $type );
+
+		if ( $postType === '' ) {
+			return null;
+		}
+
+		$ident = Permalink::resolve( Permalink::identifierStyle( $postType ), $value );
+
+		if ( $ident === null ) {
+			return null;
+		}
+
+		$post = $this->resolver->post( $postType, $ident );
+
+		if ( $post === null ) {
+			return null;
+		}
+
+		return $this->renderSingle( $request, $postType, array( $ident['param'] => $value ), $post );
+	}
+
+	/**
+	 * 详情页共用渲染：路由参数、meta / term 与模板定位由命中数据决定。
+	 *
+	 * @param Request $request 当前请求
+	 * @param string $postType 命中的内容类型
+	 * @param array<string, mixed> $params id 或 slug 路由参数
+	 * @param array<string, mixed> $post 命中的文章行
+	 * @return Response 详情页 HTML 响应
+	 */
+	private function renderSingle( Request $request, string $postType, array $params, array $post ): Response {
+		$routes = Theme::routes();
+		$vars   = static::makeVars(
+			$request,
+			'single',
+			array( 'post_type' => $postType ) + $params,
+			false
+		);
+
+		foreach ( $vars['route']['params'] as $key => $param ) {
+			$vars[ $key ] = $param;
+		}
+
+		$vars['post']  = $post;
+		$vars['meta']  = $this->resolver->metaForPost( (int) $post['ID'] );
+		$vars['terms'] = $this->resolver->termsForPost( (int) $post['ID'], array_keys( $routes['taxonomies'] ) );
+		$vars          = apply_filters( 'wkr_frontend_view_vars', $vars, $request );
+		$file          = Theme::root() . '/pages/' . $postType . '.php';
+
+		if ( ! is_file( $file ) ) {
+			$file = Theme::root() . '/pages/single.php';
+		}
+
+		return PageRenderer::renderTheme( $file, $vars );
+	}
+
+	/**
+	 * 管理面板：/admin 及其子路径统一渲染 admin/index.php，不参与主题切换。
+	 * @param Request $request 当前请求
+	 * @return Response 管理面板 HTML 响应
+	 */
+	private function renderAdmin( Request $request ): Response {
+		$vars = static::makeVars(
+			$request,
+			'admin',
+			array( 'segments' => static::split( $request->path() ) ),
+			true
+		);
+		$vars = apply_filters( 'wkr_admin_view_vars', $vars, $request );
+
+		return PageRenderer::render( dirname( __DIR__, 2 ) . '/admin/index.php', $vars );
+	}
+
+	/**
+	 * 404：使用主题自己的 pages/404.php，缺失时由渲染器给简易正文。
+	 * @param Request $request 当前请求
+	 * @return Response 404 HTML 响应
+	 */
+	private function renderNotFound( Request $request ): Response {
+		$vars = static::makeVars( $request, 'not_found', array(), false );
+		$vars = apply_filters( 'wkr_frontend_view_vars', $vars, $request );
+
+		return PageRenderer::renderTheme( Theme::root() . '/pages/404.php', $vars, 404 );
+	}
+
+	/**
+	 * 模板变量的固定骨架；内容类型专属参数由调用方补进去。
+	 *
+	 * @param Request $request 当前请求
+	 * @param string $type 路由类型：home / archive / single / admin / not_found
+	 * @param array<string, mixed> $params 路由参数
+	 * @param bool $isAdmin 是否管理面板
+	 * @return array<string, mixed> 模板变量
+	 */
+	private static function makeVars( Request $request, string $type, array $params, bool $isAdmin ): array {
+		return array(
+			'request' => $request,
+			'theme'   => Theme::name(),
+			'isAdmin' => $isAdmin,
+			'route'   => array(
+				'path'   => $request->path(),
+				'type'   => $type,
+				'params' => $params,
+			),
+		);
+	}
+
+	/**
+	 * 读取分页页码；查询串里的 paged 非正整数时回落到第一页。
+	 * @param Request $request 当前请求
+	 * @return int 当前页码，至少为 1
+	 */
+	private static function paged( Request $request ): int {
+		$raw = $request->queryString( 'paged', '1' );
+
+		if ( $raw === null || ! ctype_digit( $raw ) ) {
+			return 1;
+		}
+
+		$paged = (int) $raw;
+
+		return $paged > 0 ? $paged : 1;
+	}
+
+	/**
+	 * 把列表查询结果与页码写进模板变量；首页与分类页共用。
+	 * @param array<string, mixed> $vars 模板变量
+	 * @param array{items: array<int, array<string, mixed>>, has_more: bool} $page 查询结果
+	 * @param int $paged 当前页码
+	 * @return array<string, mixed> 补齐分页字段的模板变量
+	 */
+	private static function withPage( array $vars, array $page, int $paged ): array {
+		$vars['posts']    = $page['items'];
+		$vars['paged']    = $paged;
+		$vars['has_more'] = $page['has_more'];
+
+		return $vars;
+	}
+
+	/**
+	 * 管理面板路径识别；Application 的入口分流也用这一处规则。
+	 * @param string $path 请求路径
+	 * @return bool 是否管理面板路径
+	 */
+	public static function isAdminPath( string $path ): bool {
+		return $path === static::ADMIN_PREFIX || str_starts_with( $path, static::ADMIN_PREFIX . '/' );
+	}
+
+	/**
+	 * 拆成非空路径段并解码；路径首尾的斜杠不参与匹配。
+	 *
+	 * 模板链接生成时对 slug 做 rawurlencode()，这里必须对称解码后才能查库。
+	 * 用 rawurldecode() 保留路径里的加号原义，与查询串的加号表示空格不同。
+	 *
+	 * @param string $path 请求路径
+	 * @return array<int, string> 解码后的路径段列表
+	 */
+	private static function split( string $path ): array {
+		$segments = array();
+
+		foreach ( explode( '/', trim( $path, '/' ) ) as $segment ) {
+			if ( $segment !== '' ) {
+				$segments[] = rawurldecode( $segment );
+			}
+		}
+
+		return $segments;
+	}
+}

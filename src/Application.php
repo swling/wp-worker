@@ -8,6 +8,7 @@ use App\Cache\CacheBackendFactory;
 use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
 use App\DB\Database;
+use App\Frontend\PageRouter;
 use App\Http\Cors;
 use App\Http\Request;
 use App\Http\Response;
@@ -128,7 +129,27 @@ final class Application {
 	}
 
 	/**
-	 * 分发路由并把未预期异常转成 500；Router 已转换 HttpException。
+	 * 入口分流：admin 恒定走前端，api_only 站点的其余路径全走 API。
+	 * admin 路径的识别仍由前端路由器提供，避免前缀规则出现两份。
+	 *
+	 * @param string $path 请求路径
+	 * @param bool $apiOnly 是否为纯 API 站点
+	 * @return bool true 走 API 路由，false 走前端路由
+	 */
+	public static function isApiPath( string $path, bool $apiOnly ): bool {
+		if ( PageRouter::isAdminPath( $path ) ) {
+			return false;
+		}
+
+		if ( $apiOnly ) {
+			return true;
+		}
+
+		return $path === '/api' || str_starts_with( $path, '/api/' );
+	}
+
+	/**
+	 * 按路径分流到 API 或前端，并把未预期异常转成 500；Router 已转换 HttpException。
 	 *
 	 * @param Request $request 当前请求
 	 * @param Database $database 当前请求使用的数据库连接
@@ -139,7 +160,11 @@ final class Application {
 			// 旧代码习惯直接引用全局 $wpdb；建连失败等异常统一走下面的兜底。
 			$GLOBALS['wpdb'] = $database->wpdb();
 
-			return ( new Router( $database, $this->config->apiOnly ) )->dispatch( $request );
+			if ( static::isApiPath( $request->path(), $this->config->apiOnly ) ) {
+				return ( new Router( $database, $this->config->apiOnly ) )->dispatch( $request );
+			}
+
+			return ( new PageRouter() )->dispatch( $request );
 		} catch ( Throwable $e ) {
 			// Router 已转换 HttpException；这里只兜底未预期异常，debug 模式才暴露具体消息。
 			Logger::exception( $e );

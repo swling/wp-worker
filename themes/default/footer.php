@@ -1,0 +1,84 @@
+<?php
+/**
+ * default 主题公共页脚，所有前端页面共用。
+ *
+ * 耗时、SQL 明细与 $view 变量只在 debug 下取：REQUEST_TIME_FLOAT 由 PHP 在请求开始写入，
+ * 查询日志由 $GLOBALS['wpdb'] 的连接记录，变量来自渲染器传入的同一个 $view。框架不参与展示。
+ *
+ * @var array{
+ *     request: App\Http\Request,
+ *     theme: string,
+ *     isAdmin: bool,
+ *     route: array{path: string, type: string, params: array<string, mixed>}
+ * } $view
+ */
+$debug    = \App\Config::fromFile()->debug;
+$duration = round( ( microtime( true ) - ( $_SERVER['REQUEST_TIME_FLOAT'] ?? microtime( true ) ) ) * 1000, 3 );
+$queries  = $debug && isset( $GLOBALS['wpdb'] ) ? $GLOBALS['wpdb']->medoo()->loggedQueries() : array();
+$format   = static function ( mixed $value ): string {
+	if ( $value === null ) {
+		return 'null';
+	}
+	if ( is_bool( $value ) ) {
+		return $value ? 'true' : 'false';
+	}
+	if ( is_scalar( $value ) ) {
+		return (string) $value;
+	}
+
+	return print_r( $value, true );
+};
+?>
+</main>
+<footer>
+<p><?= htmlspecialchars( $view['theme'], ENT_QUOTES, 'UTF-8' ) ?> · 公共页脚</p>
+<p>耗时：<?= sprintf( '%.3f', $duration ) ?> ms</p>
+<?php if ( $debug ) : ?>
+<style>
+.wkr-sql { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.wkr-sql th, .wkr-sql td { padding: 4px 8px; border-bottom: 1px solid #ddd; text-align: left; vertical-align: top; }
+.wkr-sql th:first-child, .wkr-sql td:first-child { width: 3em; text-align: center; color: #999; }
+.wkr-sql th:last-child, .wkr-sql td:last-child { width: 7em; background: #f7f7f7; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wkr-sql code { word-break: break-all; }
+.wkr-view th:nth-child(2), .wkr-view td:nth-child(2) { width: 10em; }
+.wkr-view th:last-child, .wkr-view td:last-child { width: auto; background: transparent; text-align: left; white-space: normal; }
+.wkr-view td code { white-space: pre-wrap; }
+</style>
+<details>
+<summary>SQL <?= count( $queries ) ?> 条</summary>
+<table class="wkr-sql">
+<thead>
+<tr><th>#</th><th>语句</th><th>耗时</th></tr>
+</thead>
+<tbody>
+<?php foreach ( $queries as $index => $query ) : ?>
+	<tr>
+		<td><?= $index + 1 ?></td>
+		<td><code><?= htmlspecialchars( $query['sql'], ENT_QUOTES, 'UTF-8' ) ?></code></td>
+		<td><?= sprintf( '%.3f', $query['duration'] ) ?> ms</td>
+	</tr>
+<?php endforeach; ?>
+</tbody>
+</table>
+</details>
+<details>
+<summary>视图变量 <?= count( $view ) ?> 项</summary>
+<table class="wkr-sql wkr-view">
+<thead>
+<tr><th>#</th><th>变量</th><th>值</th></tr>
+</thead>
+<tbody>
+<?php $index = 0; foreach ( $view as $key => $value ) : ?>
+	<tr>
+		<td><?= ++$index ?></td>
+		<td><code><?= htmlspecialchars( (string) $key, ENT_QUOTES, 'UTF-8' ) ?></code></td>
+		<td><code><?= htmlspecialchars( $format( $value ), ENT_QUOTES, 'UTF-8' ) ?></code></td>
+	</tr>
+<?php endforeach; ?>
+</tbody>
+</table>
+</details>
+<?php endif; ?>
+</footer>
+</body>
+</html>

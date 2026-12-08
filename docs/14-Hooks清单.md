@@ -60,7 +60,16 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 
 查询缓存另有 `Invalidator` 的对外失效方法，不是钩子，见 `docs/07-Redis缓存与失效通知.md`。
 
-## 5. 开发功能时如何预想扩展点
+## 5. 前端页面层
+
+页面模板渲染前各触发一个 filter，值为模板变量数组：
+
+- `wkr_frontend_view_vars`（filter）：`PageRouter` 渲染用户前端页面时触发，`acceptedArgs=2` 再收 `Request`，回调返回数组作为最终模板变量。
+- `wkr_admin_view_vars`（filter）：渲染管理面板时触发，用法同上；管理面板不随主题切换，这个标签适合项目级统一注入。
+
+模板变量先放固定的 `request` / `theme` / `isAdmin` / `route`，再由路由追加 taxonomy、slug、post_type、id 等参数。主题自己的回调写在 `themes/{主题}/hooks.php`，项目级回调写在 `default-hooks.php`。页面与模板查找规则见 `docs/16-前端路由.md`。
+
+## 6. 开发功能时如何预想扩展点
 
 新增一个类或一条流程时，按下面的顺序判断要不要留钩子，只留真实会被用到的点，不为假想需求预埋：
 
@@ -71,9 +80,9 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 5. 需要多个参数时，在注册处显式声明 `acceptedArgs`，别让回调靠猜；参数顺序一旦发布就不要改。
 6. 对照本文前几节，同类的点直接复用现有标签，不要为新接口另起一套命名。数据访问层用 `{object}` 规则，查询层沿用 `{object}_pre_query / clauses / request / results` 四段式。
 
-## 6. 代码位置
+## 7. 代码位置
 
-- 清单对应的触发点：`src/DB/Row.php`、`src/WP/Query/AbstractQuery.php`、`src/Cache/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`
+- 清单对应的触发点：`src/DB/Row.php`、`src/WP/Query/AbstractQuery.php`、`src/Cache/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`、`src/Frontend/PageRouter.php`
 - meta 白名单触发点：`src/WP/Query/MetaDataLoader.php` 的 `publicMetaKeys()`，filter 名由 `PostDataLoader` / `UserDataLoader` 构造时以 `filter` 选项传入。
 - 查询层标签声明：`src/WP/Query/PostsQuery.php`、`src/WP/Query/UsersQuery.php` 的 `hooks()`；触发点在 `AbstractQuery::query()`
 - 数据访问层 `{object}` 取值：`src/WP/DB/` 各子类的 `$object`

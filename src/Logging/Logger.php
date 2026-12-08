@@ -9,8 +9,8 @@ use Throwable;
 /**
  * 统一日志出口：业务错误、PHP 错误 / 异常 / 致命错误、慢查询都走这里。
  *
- * 日志写项目 logs/ 子目录，不写系统日志：按类别命名，即 error.log / php.log /
- * exception.log / fatal.log / slow.log。相对路径按项目根目录解析，绝对路径按原样使用；
+ * 日志写项目 logs/ 子目录，不写系统日志：按类别命名，即 error.log / warning.log /
+ * php.log / exception.log / fatal.log / slow.log。相对路径按项目根目录解析，绝对路径按原样使用；
  * 目录会自动创建。多域名共用一份部署日志，不按域名分文件。每条日志带上客户端 IP
  * 与请求地址，便于从日志反查是哪次请求触发的。
  *
@@ -45,6 +45,15 @@ final class Logger {
 	 */
 	public static function error( string $message ): void {
 		static::write( 'error', $message );
+	}
+
+	/**
+	 * 不改变运行行为的配置警告；由调用方按 debug 开关决定是否记录。
+	 * @param string $message 警告描述
+	 * @return void 无返回值
+	 */
+	public static function warning( string $message ): void {
+		static::write( 'warning', $message );
 	}
 
 	/**
