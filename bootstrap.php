@@ -31,6 +31,7 @@ spl_autoload_register(
 require_once __DIR__ . '/src/Function/cache.php';
 require_once __DIR__ . '/src/Function/frontend.php';
 require_once __DIR__ . '/src/Function/hook.php';
+require_once __DIR__ . '/src/Function/i18n.php';
 require_once __DIR__ . '/src/Function/meta.php';
 
 // 外部挂载点：先加载函数层，挂载代码才能直接调用 add_filter()。
