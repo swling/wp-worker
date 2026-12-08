@@ -15,12 +15,15 @@ use ReflectionClass;
  *
  * 路径只负责定位接口类：普通模式下 /api/ 后的每一段拼成 App\Api\...\Class；
  * 纯 API 站点（app.api_only）直接把整个路径拼成类路径，不再要求 /api 前缀。
+ * /api 之后紧跟 extra 段时，按主题 API 解析成 App\Theme\Api\...\Class，
+ * 类文件由当前主题目录加载；该规则对所有 API 类型生效，模块、查询、动作一致。
  * 完整路径必须精确对应一个存在的类，否则 404。
  * 所有业务参数一律走查询串，路径里不出现参数段。
  * 接口抛出的 HttpException 在此统一转成错误响应；其它异常继续冒泡给 Application。
  */
 final class Router {
-	private const API_PREFIX = '/api';
+	private const API_PREFIX   = '/api';
+	private const EXTRA_SEGMENT = 'extra';
 
 	private readonly Database $database;
 
@@ -157,17 +160,24 @@ final class Router {
 	}
 
 	/**
-	 * 把一组路径段拼成 App\Api\...\Class。
+	 * 把一组路径段拼成 App\Api\...\Class 或 App\Theme\Api\...\Class。
 	 *
-	 * 任何一段不合法时返回 null。
+	 * extra 段固定在 /api 之后的第一段，标记主题 API，本身不进入类名；
+	 * 其余段统一按 PascalCase 解析，任何一段不合法时返回 null。
 	 *
 	 * @param array<int, string> $parts
 	 * @return class-string|null
 	 */
 	private function buildClass( array $parts ): ?string {
 		$names = array();
+		$theme = false;
 
-		foreach ( $parts as $part ) {
+		foreach ( $parts as $index => $part ) {
+			if ( $index === 0 && $part === static::EXTRA_SEGMENT ) {
+				$theme = true;
+				continue;
+			}
+
 			$name = static::normalizeSegment( $part );
 
 			if ( $name === null ) {
@@ -177,7 +187,9 @@ final class Router {
 			$names[] = $name;
 		}
 
-		return 'App\\Api\\' . implode( '\\', $names );
+		$prefix = $theme ? 'App\\Theme\\Api\\' : 'App\\Api\\';
+
+		return $prefix . implode( '\\', $names );
 	}
 
 	/**

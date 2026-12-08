@@ -10,16 +10,30 @@ require_once __DIR__ . '/src/Medoo/Medoo.php';
 
 spl_autoload_register(
 	static function ( string $class ): void {
-		$prefix = 'App\\';
+		$themePrefix = 'App\\Theme\\';
+		$prefix      = 'App\\';
+		$root        = 'src/';
+
+		// 主题类走当前主题目录：去掉 App\Theme\ 后与核心类同形，只是根目录不同。
+		if ( str_starts_with( $class, $themePrefix ) ) {
+			$theme = \App\Frontend\Theme::name();
+
+			if ( $theme === '' ) {
+				return;
+			}
+
+			$prefix = $themePrefix;
+			$root   = 'themes/' . $theme . '/';
+		}
 
 		// 非本项目命名空间交给其它自动加载器处理。
 		if ( ! str_starts_with( $class, $prefix ) ) {
 			return;
 		}
 
-		// 类名按命名空间映射为 src/ 下的文件路径，存在才加载。
+		// 类名即文件名：命名空间映射为目录，存在才加载。
 		$relative = substr( $class, strlen( $prefix ) );
-		$path     = __DIR__ . '/src/' . str_replace( '\\', '/', $relative ) . '.php';
+		$path     = __DIR__ . '/' . $root . str_replace( '\\', '/', $relative ) . '.php';
 
 		if ( is_file( $path ) ) {
 			require_once $path;
