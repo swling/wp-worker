@@ -13,13 +13,13 @@
  */
 ?>
 <!doctype html>
-<html lang="zh-CN">
+<html lang="<?= htmlspecialchars( wkrLocale(), ENT_QUOTES, 'UTF-8' ) ?>">
 <head>
 <meta charset="utf-8">
 <title><?= htmlspecialchars( (string) ( $view['title'] ?? $view['heading'] ?? $view['theme'] . ' · ' . $view['route']['type'] ), ENT_QUOTES, 'UTF-8' ) ?></title>
 </head>
 <body>
 <header>
-	<a href="/"><?= htmlspecialchars( $view['theme'], ENT_QUOTES, 'UTF-8' ) ?> · 公共头部</a>
+	<a href="/"><?= htmlspecialchars( $view['theme'], ENT_QUOTES, 'UTF-8' ) ?> · <?= __( 'Common header', 'default' ) ?></a>
 </header>
 <main>

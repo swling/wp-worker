@@ -52,7 +52,7 @@ final class ContentResolver {
 
 	/**
 	 * 按 post_name 查根目录页面，可在主题声明的多个根类型中匹配一篇已发布内容。
-	 * 多个根类型用了同一个 slug 时按 ID 倒序取最新一篇，避免结果依赖数据库返回顺序。
+	 * 多个根类型用了同一个 slug 时按发布日期倒序取最新一篇，避免结果依赖数据库返回顺序。
 	 *
 	 * @param array<int, string> $postTypes 主题声明为根目录的内容类型
 	 * @param string $slug URL 中的 post_name
@@ -68,7 +68,7 @@ final class ContentResolver {
 				'post_name'   => $slug,
 				'post_type'   => $postTypes,
 				'post_status' => 'publish',
-				'ORDER'       => array( 'ID' => 'DESC' ),
+				'ORDER'       => array( 'post_date' => 'DESC' ),
 			)
 		);
 	}

@@ -16,7 +16,7 @@
  * } $view
  */
 ?>
-<h1>default · 内容详情</h1>
+<h1>default · <?= __( 'Post', 'default' ) ?></h1>
 <p>post_type: <?= htmlspecialchars( $view['post_type'], ENT_QUOTES, 'UTF-8' ) ?></p>
 <p>id: <?= htmlspecialchars( $view['id'] ?? '-', ENT_QUOTES, 'UTF-8' ) ?></p>
 <p>slug: <?= htmlspecialchars( $view['slug'] ?? '-', ENT_QUOTES, 'UTF-8' ) ?></p>

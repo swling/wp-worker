@@ -3,19 +3,21 @@ declare( strict_types=1 );
 
 namespace App\Frontend;
 
+use App\Http\Cookie;
 use App\Http\Request;
 use App\Http\Response;
 
 /**
  * 用户前端与管理面板的 HTML 页面路由。
  *
- * 路径只负责定位页面模板：管理面板固定走根目录 admin/，全域名共用；
+ * 路径只负责定位页面模板：管理面板走 ADMIN_PATH 定义的目录，全域名共用；
  * 用户前端走 themes/{主题}/，主题由启动期 WKR_THEME 决定。
  * 两段的路径第一段是 taxonomy 或主题 config.php 配的 URL 段，第二段是 slug 或 ID / post_name；
  * 一段的路径交给声明为根目录的 post_type 按 post_name 匹配。
  */
 final class PageRouter {
-	private const ADMIN_PREFIX = '/admin';
+	/** 管理面板路径：URL 前缀与站点根目录下的模板目录名共用这一处定义。 */
+	public const ADMIN_PATH = '/dashboard';
 
 	private readonly ContentResolver $resolver;
 
@@ -208,7 +210,7 @@ final class PageRouter {
 	}
 
 	/**
-	 * 管理面板：/admin 及其子路径统一渲染 admin/index.php，不参与主题切换。
+	 * 管理面板：ADMIN_PATH 及其子路径统一渲染面板入口，不参与主题切换。
 	 * @param Request $request 当前请求
 	 * @return Response 管理面板 HTML 响应
 	 */
@@ -219,9 +221,10 @@ final class PageRouter {
 			array( 'segments' => static::split( $request->path() ) ),
 			true
 		);
+		$vars['adminPath'] = static::ADMIN_PATH;
 		$vars = apply_filters( 'wkr_admin_view_vars', $vars, $request );
 
-		return PageRenderer::render( dirname( __DIR__, 2 ) . '/admin/index.php', $vars );
+		return PageRenderer::render( dirname( __DIR__, 2 ) . static::ADMIN_PATH . '/index.php', $vars );
 	}
 
 	/**
@@ -296,7 +299,7 @@ final class PageRouter {
 	 * @return bool 是否管理面板路径
 	 */
 	public static function isAdminPath( string $path ): bool {
-		return $path === static::ADMIN_PREFIX || str_starts_with( $path, static::ADMIN_PREFIX . '/' );
+		return $path === static::ADMIN_PATH || str_starts_with( $path, static::ADMIN_PATH . '/' );
 	}
 
 	/**

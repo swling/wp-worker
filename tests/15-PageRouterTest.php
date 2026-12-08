@@ -313,18 +313,178 @@ test( '未匹配路径走主题 404 模板', function (): void {
 	assertTrue( str_contains( frontendBody( '/post/1/2' ), 'default · 404' ) );
 } );
 
-test( '管理面板统一走根目录入口，不随主题变化', function (): void {
-	$index   = frontendBody( '/admin' );
-	$subpage = frontendBody( '/admin/settings' );
+test( '前台译文直接写入 HTML 源码，复数按数量选择形式', function (): void {
+	$zh = frontendBody( '/' );
 
-	assertTrue( str_contains( $index, '<h1>管理面板</h1>' ) );
-	assertTrue( str_contains( $index, 'path: /admin' ) );
-	assertTrue( str_contains( $subpage, 'path: /admin/settings' ) );
+	assertTrue( str_contains( $zh, 'default · 首页' ) );
+	assertTrue( str_contains( $zh, 'common header' ) === false );
+	assertTrue( str_contains( $zh, '公共头部' ) );
+
+	$en = frontendBody( '/', 'default', true, array( 'lang' => 'en_US' ) );
+
+	assertTrue( str_contains( $en, 'default · Home' ) );
+	assertTrue( str_contains( $en, 'Common header' ) );
+	assertTrue( str_contains( $en, '公共头部' ) === false );
+} );
+
+test( '管理面板统一走根目录入口，不随主题变化', function (): void {
+	$index   = frontendBody( PageRouter::ADMIN_PATH );
+	$subpage = frontendBody( PageRouter::ADMIN_PATH . '/settings' );
+
+	assertTrue( str_contains( $index, '<title>管理面板</title>' ) );
+	assertTrue( str_contains( $index, 'topbar-title">管理面板</h1>' ) );
+	assertTrue( str_contains( $index, '路径: ' . PageRouter::ADMIN_PATH ) );
+	assertTrue( str_contains( $subpage, '路径: ' . PageRouter::ADMIN_PATH . '/settings' ) );
+} );
+
+test( '管理面板外壳引入 Bulma 与前端架构资源', function (): void {
+	$body = frontendBody( PageRouter::ADMIN_PATH );
+
+	assertTrue( str_contains( $body, 'bulma@1.0.2/css/bulma.min.css' ) );
+	assertTrue( str_contains( $body, 'fontawesome-free@6.7.2/css/all.min.css' ) );
+	assertTrue( str_contains( $body, PageRouter::ADMIN_PATH . '/app.css' ) );
+	assertTrue( str_contains( $body, '/assets/wkr.js' ) );
+	assertTrue( str_contains( $body, PageRouter::ADMIN_PATH . '/app.js' ) );
+	assertFalse( str_contains( $body, '/assets/modules.js' ) );
+	assertTrue( str_contains( $body, 'vue.global.prod.js' ) );
+	assertTrue( str_contains( $body, 'window.WKR_ADMIN_BASE = "' . PageRouter::ADMIN_PATH . '";' ) );
+	assertTrue( str_contains( $body, 'window.WKR_ADMIN_MENU' ) );
+	assertFalse( str_contains( $body, 'window.WKR_ADMIN_MODULES' ) );
+	assertFalse( str_contains( $body, 'window.WKR_MODULES_MANIFEST' ) );
+	assertFalse( str_contains( $body, 'window.WKR_ADMIN_STRINGS' ) );
+	assertTrue( str_contains( $body, 'window.WKR_ADMIN_ROUTE' ) );
+	assertTrue( str_contains( $body, 'window.WKR_ADMIN_TYPES' ) );
+	assertTrue( str_contains( $body, 'window.WKR_ADMIN_LOCALE' ) );
+	assertTrue( str_contains( $body, 'window.WKR_ADMIN_LOCALES' ) );
+	assertTrue( str_contains( $body, 'window.WKR_ADMIN_PER_PAGE' ) );
+	assertTrue( str_contains( $body, 'window.WKR_ADMIN_PER_PAGE = 20;' ) );
+	assertTrue( str_contains( $body, '"value":"zh_CN"' ) );
+	assertTrue( str_contains( $body, 'language-switch' ) );
+	assertTrue( str_contains( $body, 'fa-right-from-bracket' ) );
+	assertTrue( str_contains( $body, 'aria-label="退出"' ) );
+	assertTrue( str_contains( $body, 'hrefFor( item.id )' ) );
+	assertTrue( str_contains( $body, 'ref="moduleHost"' ) );
+	assertTrue( str_contains( $body, 'fa-solid fa-bars' ) );
+	assertTrue( str_contains( $body, '"icon":"gauge-high"' ) );
+	assertFalse( str_contains( $body, 'icon-sprite' ) );
+	assertTrue( str_contains( $body, '"label":"概览"' ) );
+	assertFalse( str_contains( $body, 'wkrAdminE' ) );
+} );
+
+test( '列表每页条数默认 20，可用 filter 定制且至少为 1', function (): void {
+	assertTrue( str_contains( frontendBody( PageRouter::ADMIN_PATH ), 'window.WKR_ADMIN_PER_PAGE = 20;' ) );
+
+	$set = static fn (): int => 50;
+
+	add_filter( 'wkr_admin_per_page', $set );
+
+	try {
+		assertTrue( str_contains( frontendBody( PageRouter::ADMIN_PATH ), 'window.WKR_ADMIN_PER_PAGE = 50;' ) );
+	} finally {
+		remove_filter( 'wkr_admin_per_page', $set );
+	}
+
+	$zero = static fn (): int => 0;
+
+	add_filter( 'wkr_admin_per_page', $zero );
+
+	try {
+		assertTrue( str_contains( frontendBody( PageRouter::ADMIN_PATH ), 'window.WKR_ADMIN_PER_PAGE = 1;' ) );
+	} finally {
+		remove_filter( 'wkr_admin_per_page', $zero );
+	}
+} );
+
+test( '语言来源按 GET、cookie、浏览器头、默认值依次解析', function (): void {
+	$get       = $_GET;
+	$cookie    = $_COOKIE;
+	$header    = $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? null;
+	$queryLang = static fn ( string $lang ): string => frontendBody( PageRouter::ADMIN_PATH, 'default', true, array( 'lang' => $lang ) );
+
+	try {
+		$_GET                            = array( 'lang' => 'en' );
+		$_COOKIE['wkr_lang']             = 'zh_CN';
+		$_SERVER['HTTP_ACCEPT_LANGUAGE'] = 'zh-CN,zh;q=0.9';
+
+		assertTrue( str_contains( $queryLang( 'en' ), '<html lang="en_US">' ) );
+		assertTrue( str_contains( $queryLang( 'zh_TW' ), '<html lang="zh_CN">' ) );
+
+		$_GET = array();
+
+		assertTrue( str_contains( frontendBody( PageRouter::ADMIN_PATH ), '<html lang="zh_CN">' ) );
+
+		$_COOKIE['wkr_lang'] = 'en_US';
+
+		assertTrue( str_contains( frontendBody( PageRouter::ADMIN_PATH ), '<html lang="en_US">' ) );
+
+		unset( $_COOKIE['wkr_lang'] );
+		$_SERVER['HTTP_ACCEPT_LANGUAGE'] = 'en-US,en;q=0.9';
+
+		assertTrue( str_contains( frontendBody( PageRouter::ADMIN_PATH ), '<html lang="en_US">' ) );
+
+		$_SERVER['HTTP_ACCEPT_LANGUAGE'] = 'fr-FR,fr;q=0.9';
+
+		assertTrue( str_contains( frontendBody( PageRouter::ADMIN_PATH ), '<html lang="zh_CN">' ) );
+	} finally {
+		$_GET    = $get;
+		$_COOKIE = $cookie;
+
+		if ( $header === null ) {
+			unset( $_SERVER['HTTP_ACCEPT_LANGUAGE'] );
+		} else {
+			$_SERVER['HTTP_ACCEPT_LANGUAGE'] = $header;
+		}
+	}
+} );
+
+test( '翻译函数按域读取英文原文词表，复数与回落符合 WP 语义', function (): void {
+	assertTrue( __( 'Admin', 'wkr' ) === '管理面板' );
+	assertTrue( __( 'Home', 'default' ) === '首页' );
+	assertTrue( __( 'Unlisted text', 'wkr' ) === 'Unlisted text' );
+	assertTrue( __( 'Unlisted text', 'missing' ) === 'Unlisted text' );
+	assertTrue( esc_html__( '<img>', 'wkr' ) === '&lt;img&gt;' );
+	assertTrue( wkrStrings( 'missing' ) === array() );
+	assertTrue( _n( 'SQL {n} query', 'SQL {n} queries', 1, 'default' ) === 'SQL {n} 条' );
+	assertTrue( is_file( dirname( __DIR__ ) . '/languages/wkr/zh_CN.php' ) );
+	assertTrue( is_file( dirname( __DIR__ ) . '/themes/default/languages/zh_CN.php' ) );
+	assertFalse( is_file( dirname( __DIR__ ) . '/languages/wkr/en_US.php' ) );
+	assertFalse( is_file( dirname( __DIR__ ) . '/themes/default/languages/en_US.php' ) );
+
+	$locale = static fn (): string => 'en_US';
+
+	add_filter( 'wkr_locale', $locale );
+
+	try {
+		assertTrue( __( 'Admin', 'wkr' ) === 'Admin' );
+		assertTrue( __( 'Home', 'default' ) === 'Home' );
+		assertTrue( _n( 'SQL {n} query', 'SQL {n} queries', 1, 'default' ) === 'SQL {n} query' );
+		assertTrue( _n( 'SQL {n} query', 'SQL {n} queries', 3, 'default' ) === 'SQL {n} queries' );
+	} finally {
+		remove_filter( 'wkr_locale', $locale );
+	}
+} );
+
+test( '管理面板语言由 filter 切换并进入词条与页面语言', function (): void {
+	$locale = static fn (): string => 'en_US';
+
+	add_filter( 'wkr_locale', $locale );
+
+	try {
+		$body = frontendBody( PageRouter::ADMIN_PATH );
+
+		assertTrue( str_contains( $body, '<html lang="en_US">' ) );
+		assertTrue( str_contains( $body, '<title>Admin</title>' ) );
+		assertTrue( str_contains( $body, '"label":"Overview"' ) );
+		assertTrue( str_contains( $body, 'topbar-title">Admin</h1>' ) );
+		assertTrue( str_contains( $body, '控制台' ) === false );
+	} finally {
+		remove_filter( 'wkr_locale', $locale );
+	}
 } );
 
 test( '入口分流：admin 恒定走前端，api_only 其余路径走 API', function (): void {
-	assertFalse( Application::isApiPath( '/admin', false ) );
-	assertFalse( Application::isApiPath( '/admin/settings', true ) );
+	assertFalse( Application::isApiPath( PageRouter::ADMIN_PATH, false ) );
+	assertFalse( Application::isApiPath( PageRouter::ADMIN_PATH . '/settings', true ) );
 	assertFalse( Application::isApiPath( '/', false ) );
 	assertFalse( Application::isApiPath( '/category/news', false ) );
 	assertTrue( Application::isApiPath( '/api/query/posts', false ) );
@@ -342,7 +502,7 @@ test( '视图变量钩子可给首页与管理面板注入变量', function (): 
 
 	try {
 		assertTrue( str_contains( frontendBody( '/' ), '前端钩子' ) );
-		assertTrue( str_contains( frontendBody( '/admin' ), '管理钩子' ) );
+		assertTrue( str_contains( frontendBody( PageRouter::ADMIN_PATH ), '管理钩子' ) );
 	} finally {
 		remove_filter( 'wkr_frontend_view_vars', $front );
 		remove_filter( 'wkr_admin_view_vars', $admin );
@@ -353,7 +513,7 @@ test( 'default 主题公共头部与页脚覆盖前端页面，不进入管理�
 	assertTrue( str_contains( frontendBody( '/' ), 'default · 公共头部' ) );
 	assertTrue( str_contains( frontendBody( '/post/1' ), 'default · 公共页脚' ) );
 	assertTrue( str_contains( frontendBody( '/category/missing' ), 'default · 公共页脚' ) );
-	assertFalse( str_contains( frontendBody( '/admin' ), 'default · 公共页脚' ) );
+	assertFalse( str_contains( frontendBody( PageRouter::ADMIN_PATH ), 'default · 公共页脚' ) );
 } );
 
 test( '列表查询保留默认 meta / term 预取', function (): void {
@@ -585,15 +745,15 @@ test( '页面模板缺失时正文与状态码都是 404', function (): void {
 	}
 } );
 
-test( '根目录同 slug 多篇文章时固定取 ID 最大的一篇', function (): void {
+test( '根目录同 slug 多篇文章时按发布日期取最新一篇', function (): void {
 	$rows = array(
 		'posts' => array(
-			array( 'ID' => 97, 'post_title' => 'Low', 'post_name' => 'shared', 'post_type' => 'page', 'post_status' => 'publish' ),
-			array( 'ID' => 98, 'post_title' => 'High', 'post_name' => 'shared', 'post_type' => 'page', 'post_status' => 'publish' ),
+			array( 'ID' => 97, 'post_title' => 'Old', 'post_name' => 'shared', 'post_type' => 'page', 'post_status' => 'publish', 'post_date' => '2026-01-01 00:00:00' ),
+			array( 'ID' => 98, 'post_title' => 'New', 'post_name' => 'shared', 'post_type' => 'page', 'post_status' => 'publish', 'post_date' => '2026-02-01 00:00:00' ),
 		),
 	);
 	$body = responseBody( frontendResponse( '/shared', 'default', array( 'rows' => $rows ) ) );
 
-	assertTrue( str_contains( $body, 'title: High' ) );
-	assertFalse( str_contains( $body, 'title: Low' ) );
+	assertTrue( str_contains( $body, 'title: New' ) );
+	assertFalse( str_contains( $body, 'title: Old' ) );
 } );

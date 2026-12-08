@@ -31,8 +31,8 @@ $format   = static function ( mixed $value ): string {
 ?>
 </main>
 <footer>
-<p><?= htmlspecialchars( $view['theme'], ENT_QUOTES, 'UTF-8' ) ?> · 公共页脚</p>
-<p>耗时：<?= sprintf( '%.3f', $duration ) ?> ms</p>
+<p><?= htmlspecialchars( $view['theme'], ENT_QUOTES, 'UTF-8' ) ?> · <?= __( 'Common footer', 'default' ) ?></p>
+<p><?= __( 'Time: ', 'default' ) ?><?= sprintf( '%.3f', $duration ) ?> ms</p>
 <?php if ( $debug ) : ?>
 <style>
 .wkr-sql { width: 100%; border-collapse: collapse; table-layout: fixed; }
@@ -45,10 +45,10 @@ $format   = static function ( mixed $value ): string {
 .wkr-view td code { white-space: pre-wrap; }
 </style>
 <details>
-<summary>SQL <?= count( $queries ) ?> 条</summary>
+<summary><?= str_replace( '{n}', (string) count( $queries ), _n( 'SQL {n} query', 'SQL {n} queries', count( $queries ), 'default' ) ) ?></summary>
 <table class="wkr-sql">
 <thead>
-<tr><th>#</th><th>语句</th><th>耗时</th></tr>
+<tr><th>#</th><th><?= __( 'Query', 'default' ) ?></th><th><?= __( 'Time', 'default' ) ?></th></tr>
 </thead>
 <tbody>
 <?php foreach ( $queries as $index => $query ) : ?>
@@ -62,10 +62,10 @@ $format   = static function ( mixed $value ): string {
 </table>
 </details>
 <details>
-<summary>视图变量 <?= count( $view ) ?> 项</summary>
+<summary><?= str_replace( '{n}', (string) count( $view ), __( 'View variables: {n} items', 'default' ) ) ?></summary>
 <table class="wkr-sql wkr-view">
 <thead>
-<tr><th>#</th><th>变量</th><th>值</th></tr>
+<tr><th>#</th><th><?= __( 'Variable', 'default' ) ?></th><th><?= __( 'Value', 'default' ) ?></th></tr>
 </thead>
 <tbody>
 <?php $index = 0; foreach ( $view as $key => $value ) : ?>

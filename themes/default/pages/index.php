@@ -14,7 +14,7 @@
  * } $view
  */
 ?>
-<h1>default · 首页</h1>
+<h1>default · <?= __( 'Home', 'default' ) ?></h1>
 <p><?= htmlspecialchars( $view['heading'] ?? $view['route']['path'], ENT_QUOTES, 'UTF-8' ) ?></p>
 <ul>
 <?php foreach ( $view['posts'] as $post ) : ?>
@@ -23,9 +23,9 @@
 </ul>
 <nav>
 <?php if ( $view['paged'] > 1 ) : ?>
-	<a href="<?= wkr_paged_url( $view['paged'] - 1 ) ?>">上一页</a>
+	<a href="<?= wkr_paged_url( $view['paged'] - 1 ) ?>"><?= __( 'Previous', 'default' ) ?></a>
 <?php endif; ?>
 <?php if ( $view['has_more'] ) : ?>
-	<a href="<?= wkr_paged_url( $view['paged'] + 1 ) ?>">下一页</a>
+	<a href="<?= wkr_paged_url( $view['paged'] + 1 ) ?>"><?= __( 'Next', 'default' ) ?></a>
 <?php endif; ?>
 </nav>

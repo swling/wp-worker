@@ -43,7 +43,7 @@ users 四个：`wkr_users_pre_query`、`wkr_users_clauses`、`wkr_users_request`
 
 `default-hooks.php` 已挂载一个实际用例：`wkr_posts_clauses` 把搜索条件从标题加正文改成只匹配标题，做法是按参数重建条件片段做精确替换，不对插值后的 SQL 用正则。
 
-## 3. 接口输出层（meta 白名单）
+## 3. 接口输出层（白名单）
 
 meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪些 meta_key 对外输出：
 
@@ -51,6 +51,10 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 - `wkr_users_public_meta`（filter）：由 `UserDataLoader` 构造 `MetaDataLoader` 时注入，用法同上，如 `array( 'locale' )`。
 
 回调只取非空字符串作为键，其余忽略；返回空数组即不输出任何 meta。过滤发生在 `MetaDataLoader::meta()` 读取处，只影响对外输出，底层查询与内部读取不受限。每个 `MetaDataLoader` 实例只触发一次回调，结果在请求内复用。terms 不属于 meta，不受白名单影响。
+
+文章状态默认只放行 `publish`：
+
+- `wkr_posts_public_statuses`（filter）：`src/WP/Query/PostsQueryVars.php` 校验公开请求的状态参数时触发，值为 `array( 'publish' )`。回调返回允许的状态数组，非数组回落默认值。只影响公开请求，`context=admin` 的管理员查询不走这里。
 
 ## 4. 横切项
 
@@ -60,6 +64,15 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 
 查询缓存另有 `Invalidator` 的对外失效方法，不是钩子，见 `docs/07-Redis缓存与失效通知.md`。
 
+翻译前后台共用一套，四个 filter 都在 `src/Function/i18n.php`：
+
+- `wkr_locales`（filter）：值为 `array( 'zh_CN', 'en_US' )`，回调返回可用语言标识数组。
+- `wkr_locale`（filter）：值为按 GET `lang`、cookie、浏览器头、默认值依次解析出的语言标识，最后覆盖。
+- `wkr_strings`（filter）：值为当前域词表数组，`acceptedArgs=3` 再收 `$locale`、`$domain`；可运行时覆盖词条。
+- `wkr_plural_index`（filter）：值为复数形式下标，`acceptedArgs=4` 再收 `$number`、`$count`、`$locale`；可扩展其它语言的复数规则。
+
+原文统一写英文，译文在 PHP 渲染阶段写入 HTML；详见 `docs/16-前端路由.md` 与 `docs/17-管理面板.md`。
+
 ## 5. 前端页面层
 
 页面模板渲染前各触发一个 filter，值为模板变量数组：
@@ -68,6 +81,11 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 - `wkr_admin_view_vars`（filter）：渲染管理面板时触发，用法同上；管理面板不随主题切换，这个标签适合项目级统一注入。
 
 模板变量先放固定的 `request` / `theme` / `isAdmin` / `route`，再由路由追加 taxonomy、slug、post_type、id 等参数。主题自己的回调写在 `themes/{主题}/hooks.php`，项目级回调写在 `default-hooks.php`。页面与模板查找规则见 `docs/16-前端路由.md`。
+
+模块按类自动加载、路径直接解析，没有模块注册钩子；主题模块走 extra 路径、自带模板，不覆盖核心模块，不用 filter。详见 `docs/20-模块系统.md`。面板另有两个 filter：
+
+- `wkr_admin_menu`（filter）：`dashboard/index.php` 核心菜单数组，回调追加自己的菜单项后返回整份数组。主题在 hooks.php 里用它加入 extra 模块入口，不必改面板文件。
+- `wkr_admin_per_page`（filter）：`dashboard/index.php` 列表每页条数，默认 20，回调返回正整数；主题可用它按站点调整列表密度。详见 `docs/17-管理面板.md`。
 
 ## 6. 开发功能时如何预想扩展点
 
@@ -83,7 +101,8 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 ## 7. 代码位置
 
 - 清单对应的触发点：`src/DB/Row.php`、`src/WP/Query/AbstractQuery.php`、`src/Cache/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`、`src/Frontend/PageRouter.php`
-- meta 白名单触发点：`src/WP/Query/MetaDataLoader.php` 的 `publicMetaKeys()`，filter 名由 `PostDataLoader` / `UserDataLoader` 构造时以 `filter` 选项传入。
+- 翻译 filter 触发点：`src/Function/i18n.php`；面板菜单与每页条数 filter 触发点：`dashboard/index.php`
+- meta 白名单触发点：`src/WP/Query/MetaDataLoader.php` 的 `publicMetaKeys()`，filter 名由 `PostDataLoader` / `UserDataLoader` 构造时以 `filter` 选项传入；状态白名单触发点：`src/WP/Query/PostsQueryVars.php` 的 `allowedStatuses()`。
 - 查询层标签声明：`src/WP/Query/PostsQuery.php`、`src/WP/Query/UsersQuery.php` 的 `hooks()`；触发点在 `AbstractQuery::query()`
 - 数据访问层 `{object}` 取值：`src/WP/DB/` 各子类的 `$object`
 - 机制与约束：`docs/10-Hook钩子.md`

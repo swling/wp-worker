@@ -23,14 +23,8 @@ abstract class ModuleApi extends BaseApi {
 	/** @var string 前端渲染器类型：html 走模板挂载，form 走表单渲染。 */
 	protected string $type = 'html';
 
-	/** @var string 模块脚本的站点根路径，空表示无脚本。 */
-	protected string $script = '';
-
-	/** @var array<int, string> 模块脚本的前置依赖路径。 */
+	/** @var array<int, string> 模块脚本的前置依赖路径；脚本与样式按模块目录约定，不在这里声明。 */
 	protected array $deps = array();
-
-	/** @var string 模块样式的站点根路径，空表示无样式。 */
-	protected string $style = '';
 
 	/**
 	 * 参数校验：模块自己解释查询串，这里只做透传。
@@ -54,11 +48,7 @@ abstract class ModuleApi extends BaseApi {
 		return array(
 			'type'      => $this->type,
 			'structure' => $this->build( $input ),
-			'assets'    => array(
-				'script' => $this->script,
-				'deps'   => $this->deps,
-				'style'  => $this->style,
-			),
+			'assets'    => $this->assets(),
 		);
 	}
 
@@ -90,6 +80,56 @@ abstract class ModuleApi extends BaseApi {
 	}
 
 	/**
+	 * 模块目录：按类名所属命名空间定位，核心类在 src/Api/Module，主题类在 themes/{主题}/Api/Module。
+	 * 模板、脚本、样式都放这里，固定文件名 view.php / script.js / style.css；
+	 * 返回绝对路径与站点根路径，类名不含 Api\Module 段时均为空串。
+	 *
+	 * @return array{file: string, url: string} 模块目录的绝对路径与站点根路径
+	 */
+	final protected static function directory(): array {
+		$class  = static::class;
+		$marker = '\\Api\\Module\\';
+		$offset = strpos( $class, $marker );
+
+		if ( $offset === false ) {
+			return array( 'file' => '', 'url' => '' );
+		}
+
+		$parts = explode( '\\', substr( $class, $offset + strlen( $marker ) ) );
+		$path  = implode( '/', $parts );
+		$theme = str_starts_with( $class, 'App\\Theme\\' );
+		$base  = $theme
+			? 'themes/' . Theme::name() . '/Api/Module/'
+			: 'src/Api/Module/';
+
+		return array(
+			'file' => dirname( __DIR__, 2 ) . '/' . $base . $path,
+			'url'  => '/' . $base . $path,
+		);
+	}
+
+	/**
+	 * 前端资源：script.js / style.css 按目录约定，文件存在才下发地址；deps 由子类按需声明。
+	 * @return array<string, mixed> script / deps / style
+	 */
+	private function assets(): array {
+		$dir = static::directory();
+
+		if ( $dir['file'] === '' ) {
+			return array( 'script' => '', 'deps' => $this->deps, 'style' => '' );
+		}
+
+		$script = is_file( $dir['file'] . '/script.js' ) ? $dir['url'] . '/script.js' : '';
+		$style  = is_file( $dir['file'] . '/style.css' ) ? $dir['url'] . '/style.css' : '';
+
+		return array(
+			'script' => $script,
+			'deps'   => $this->deps,
+			'style'  => $style,
+		);
+	}
+
+	/**
 	 * 渲染模块模板：按类名所属命名空间定位唯一模板，核心类读核心目录，主题类读主题目录。
 	 *
 	 * 对齐 wnd-frontend 的 Wnd_Module_Vue::get_file_path()：id 即类名，模板随类走。
@@ -98,22 +138,14 @@ abstract class ModuleApi extends BaseApi {
 	 * @param array<string, mixed> $params 模板参数
 	 * @return string 已翻译的模板正文
 	 */
-	final protected static function template( array $params = array() ): string {
-		$class  = static::class;
-		$marker = '\\Api\\Module\\';
-		$offset = strpos( $class, $marker );
+	final protected static function renderTemplate( array $params = array() ): string {
+		$dir  = static::directory();
 
-		if ( $offset === false ) {
+		if ( $dir['file'] === '' ) {
 			return '';
 		}
 
-		$parts   = explode( '\\', substr( $class, $offset + strlen( $marker ) ) );
-		$path    = implode( '/', $parts ) . '/view.php';
-		$root    = dirname( __DIR__, 2 );
-		$theme   = str_starts_with( $class, 'App\\Theme\\' );
-		$file    = $theme
-			? $root . '/themes/' . Theme::name() . '/Api/Module/' . $path
-			: $root . '/src/Api/Module/' . $path;
+		$file = $dir['file'] . '/view.php';
 
 		if ( ! is_file( $file ) ) {
 			return '';

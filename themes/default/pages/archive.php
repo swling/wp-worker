@@ -16,7 +16,7 @@
  * } $view
  */
 ?>
-<h1>default · 分类列表</h1>
+<h1>default · <?= __( 'Archive', 'default' ) ?></h1>
 <p>taxonomy: <?= htmlspecialchars( $view['taxonomy'], ENT_QUOTES, 'UTF-8' ) ?></p>
 <p>slug: <?= htmlspecialchars( $view['slug'], ENT_QUOTES, 'UTF-8' ) ?></p>
 <p>term: <?= htmlspecialchars( (string) $view['term']['name'], ENT_QUOTES, 'UTF-8' ) ?></p>
@@ -27,9 +27,9 @@
 </ul>
 <nav>
 <?php if ( $view['paged'] > 1 ) : ?>
-	<a href="<?= wkr_paged_url( $view['paged'] - 1 ) ?>">上一页</a>
+	<a href="<?= wkr_paged_url( $view['paged'] - 1 ) ?>"><?= __( 'Previous', 'default' ) ?></a>
 <?php endif; ?>
 <?php if ( $view['has_more'] ) : ?>
-	<a href="<?= wkr_paged_url( $view['paged'] + 1 ) ?>">下一页</a>
+	<a href="<?= wkr_paged_url( $view['paged'] + 1 ) ?>"><?= __( 'Next', 'default' ) ?></a>
 <?php endif; ?>
 </nav>
