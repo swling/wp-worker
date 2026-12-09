@@ -86,6 +86,25 @@ test( '列表筛选变化经公共层回写参数，普通页面仍可本地重�
 	assertTrue( str_contains( $shell, 'setParamsChangeHandler( function ( modulePath, moduleParams )' ) );
 } );
 
+test( 'Posts 搜索仅在回车时提交且 URL 参数移除后同步清空', function (): void {
+	$root     = dirname( __DIR__ );
+	$template = (string) file_get_contents( $root . '/src/Api/Module/Posts/view.php' );
+	$script   = (string) file_get_contents( $root . '/src/Api/Module/Posts/script.js' );
+	$common   = (string) file_get_contents( $root . '/assets/wkr.js' );
+
+	assertTrue( str_contains( $template, 'v-model="searchDraft"' ) );
+	assertTrue( str_contains( $template, '@keydown.enter.prevent="update( { search: searchDraft } )"' ) );
+	assertFalse( str_contains( $template, '@keyup=' ) );
+	assertTrue( str_contains( $template, 'v-if="filters.search"' ) );
+	assertTrue( str_contains( $template, 'class="tag is-info is-light"' ) );
+	assertTrue( str_contains( $template, 'aria-label="' ) );
+	assertTrue( str_contains( $template, '@click="clearSearch"' ) );
+	assertTrue( str_contains( $script, "'filters.search'( value )" ) );
+	assertTrue( str_contains( $script, "this.searchDraft = '';" ) );
+	assertTrue( str_contains( $script, "this.update( { search: '' } );" ) );
+	assertTrue( str_contains( $common, 'moduleState.params = Object.assign( {}, params || {} );' ) );
+} );
+
 test( '模块重复注册保留首次实现并告警', function (): void {
 	$common = (string) file_get_contents( dirname( __DIR__ ) . '/assets/wkr.js' );
 

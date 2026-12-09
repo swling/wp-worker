@@ -28,11 +28,19 @@
 					? this.moduleData.types
 					: [ 'post', 'page' ];
 
-				return { types: types };
+				return {
+					types: types,
+					searchDraft: String( this.params.search || '' ),
+				};
 			},
 			computed: {
 				orderValue() {
 					return this.filters.orderby + ':' + this.filters.order;
+				},
+			},
+			watch: {
+				'filters.search'( value ) {
+					this.searchDraft = value;
 				},
 			},
 			methods: {
@@ -43,6 +51,10 @@
 					const parts = String( value ).split( ':' );
 
 					this.update( { orderby: parts[ 0 ], order: parts[ 1 ] } );
+				},
+				clearSearch() {
+					this.searchDraft = '';
+					this.update( { search: '' } );
 				},
 				termText( item ) {
 					const groups = Object.keys( item.terms || {} );

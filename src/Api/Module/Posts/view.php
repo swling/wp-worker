@@ -20,8 +20,19 @@
 		</div>
 		<div class="field is-flex-grow-1">
 			<label class="label"><?= __( 'Search', 'wkr' ) ?></label>
-			<input class="input is-small" type="search" :value="filters.search"
-				placeholder="<?= esc_attr__( 'Title keyword, press Enter to search', 'wkr' ) ?>" @keyup="update( { search: $event.target.value } )">
+			<div class="field has-addons">
+				<div class="control is-expanded">
+					<div v-if="filters.search" class="input is-small is-flex is-align-items-center">
+						<span class="tag is-info is-light">
+							{{ filters.search }}
+							<button class="delete is-small" type="button" aria-label="<?= esc_attr__( 'Clear', 'wkr' ) ?>"
+								@click="clearSearch"></button>
+						</span>
+					</div>
+					<input v-else class="input is-small" type="search" v-model="searchDraft"
+						placeholder="<?= esc_attr__( 'Title keyword, press Enter to search', 'wkr' ) ?>" @keydown.enter.prevent="update( { search: searchDraft } )">
+				</div>
+			</div>
 		</div>
 	</div>
 	<div v-if="loading" class="notice"><?= __( 'Loading…', 'wkr' ) ?></div>

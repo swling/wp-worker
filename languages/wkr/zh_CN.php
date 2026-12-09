@@ -14,6 +14,7 @@ return array(
 	'Admin'                            => '管理面板',
 	'Cache'                            => '缓存',
 	'Capabilities'                     => '能力',
+	'Clear'                            => '清空',
 	'Close menu'                       => '关闭菜单',
 	'Console'                          => '控制台',
 	'Current user'                     => '当前用户',

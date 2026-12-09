@@ -454,17 +454,8 @@
 			moduleState.revision += 1;
 		};
 
-		moduleHandle.setParams = function ( paramPatch ) {
-			Object.keys( paramPatch || {} ).forEach( function ( paramName ) {
-				const paramValue = paramPatch[ paramName ];
-
-				if ( paramValue === '' || paramValue === null || paramValue === undefined ) {
-					delete moduleState.params[ paramName ];
-					return;
-				}
-
-				moduleState.params[ paramName ] = paramValue;
-			} );
+		moduleHandle.setParams = function ( params ) {
+			moduleState.params = Object.assign( {}, params || {} );
 			moduleState.revision += 1;
 		};
 
