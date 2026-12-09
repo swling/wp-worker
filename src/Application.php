@@ -15,7 +15,7 @@ use App\Http\Response;
 use App\Hook\Registry;
 use App\Logging\ErrorHandler;
 use App\Logging\Logger;
-use App\WP\Auth;
+use App\Auth\Auth;
 use Exception;
 use Throwable;
 

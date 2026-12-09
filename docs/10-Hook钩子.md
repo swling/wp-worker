@@ -133,4 +133,4 @@ add_filter( 'wkr_rate_limit_params', static function ( array $params, string $cl
 - 主题级挂载点：`themes/{主题}/hooks.php`，由 `bootstrap.php` 按 `WKR_THEME` 加载
 - 响应就绪 action：`src/Application.php` 的 `handle()`
 - 限流接入点：`src/Cache/RateLimiter.php` 的 `check()`；`src/Api/BaseApi.php` 传入接口类名
-- 公开可查询的 status：`src/WP/Query/PostsQueryVars.php` 的 `normalizeStatus()` 触发 `wkr_posts_public_statuses`，默认值为 `array( 'publish' )`；回调接收并返回状态数组，可追加 `draft` 等状态
+- 公开可查询的 status：`src/DB/Query/PostsQueryVars.php` 的 `normalizeStatus()` 触发 `wkr_posts_public_statuses`，默认值为 `array( 'publish' )`；回调接收并返回状态数组，可追加 `draft` 等状态

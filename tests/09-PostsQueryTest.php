@@ -2,15 +2,15 @@
 declare( strict_types=1 );
 
 use App\DB\LoggedMedoo;
-use App\WP\DB\Wpdb;
-use App\WP\Query\AbstractQuery;
-use App\WP\Query\DateQuery;
-use App\WP\Query\MetaQuery;
-use App\WP\Query\OrderQuery;
-use App\WP\Query\PostDataLoader;
-use App\WP\Query\PostsFieldQuery;
-use App\WP\Query\PostsQuery;
-use App\WP\Query\QueryBindings;
+use App\DB\Table\Wpdb;
+use App\DB\Query\AbstractQuery;
+use App\DB\Query\DateQuery;
+use App\DB\Query\MetaQuery;
+use App\DB\Query\OrderQuery;
+use App\DB\Query\PostDataLoader;
+use App\DB\Query\PostsFieldQuery;
+use App\DB\Query\PostsQuery;
+use App\DB\Query\QueryBindings;
 
 /**
  * posts 查询类测试：用 SQLite 内存库跑通真实 SQL，不依赖本机 MySQL。

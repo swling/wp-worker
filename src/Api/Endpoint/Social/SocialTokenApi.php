@@ -6,7 +6,7 @@ namespace App\Api\Endpoint\Social;
 use App\Api\EndpointApi;
 use App\Auth\Token;
 use App\Http\Request;
-use App\WP\SocialLogin;
+use App\Auth\SocialLogin;
 
 /**
  * 站外应用签发令牌节点基类，对应 wnd-frontend 的 Wnd_Issue_Token_Abstract。

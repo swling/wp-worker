@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-use App\WP\Query\PostsQuery;
+use App\DB\Query\PostsQuery;
 
 /**
  * 验证根目录 default-hooks.php 的 wkr_posts_clauses filter 在真实查询链路中生效：

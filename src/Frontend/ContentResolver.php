@@ -3,10 +3,10 @@ declare( strict_types=1 );
 
 namespace App\Frontend;
 
-use App\WP\DB\Posts;
-use App\WP\DB\Terms;
-use App\WP\Query\PostDataLoader;
-use App\WP\Query\PostsQuery;
+use App\DB\Table\Posts;
+use App\DB\Table\Terms;
+use App\DB\Query\PostDataLoader;
+use App\DB\Query\PostsQuery;
 
 /**
  * 前端页面的唯一数据入口。

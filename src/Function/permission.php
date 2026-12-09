@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-use App\WP\Auth;
+use App\Auth\Auth;
 
 /**
  * 权限判断全局函数。

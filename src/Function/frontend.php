@@ -2,7 +2,7 @@
 declare( strict_types=1 );
 
 use App\Frontend\Permalink;
-use App\WP\Taxonomies;
+use App\Schema\Taxonomies;
 
 /**
  * 主题模板的常用函数。

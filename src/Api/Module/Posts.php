@@ -4,7 +4,7 @@ declare( strict_types=1 );
 namespace App\Api\Module;
 
 use App\Api\ModuleApi;
-use App\WP\PostTypes;
+use App\Schema\PostTypes;
 
 /**
  * 文章列表模块：GET /api/module/posts。

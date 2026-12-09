@@ -5,7 +5,7 @@ use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
 use App\Http\Request;
-use App\WP\Auth;
+use App\Auth\Auth;
 
 /**
  * 全局权限函数：读请求级身份，覆盖未登录默认值、角色与能力、对象级能力。

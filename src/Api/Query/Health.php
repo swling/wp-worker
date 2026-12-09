@@ -5,9 +5,11 @@ namespace App\Api\Query;
 
 use App\Api\QueryApi;
 use App\Application;
-use App\Health\Probe;
+use App\Cache\CacheBackendException;
+use App\Cache\CacheBackendFactory;
 use App\Http\Request;
 use App\Http\Response;
+use Throwable;
 
 /**
  * GET /api/query/health
@@ -33,18 +35,50 @@ final class Health extends QueryApi {
 	 */
 	#[\Override]
 	protected function query( array $input ): array {
-		$health = Probe::check( $this->database );
+		$db    = $this->probeDatabase();
+		$redis = $this->probeCache();
 
 		return array(
 			'pong'     => true,
 			'name'     => (string) $input['name'],
-			'status'   => $health['status'],
+			'status'   => $db === 'ok' && $redis !== 'error' ? 'ok' : 'degraded',
 			'requests' => Application::requestCount(),
 			'checks'   => array(
-				'db'    => $health['db'],
-				'redis' => $health['redis'],
+				'db'    => $db,
+				'redis' => $redis,
 			),
 		);
+	}
+
+	/**
+	 * 用最轻量的 SELECT 1 验证连接可用；失败作为状态数据返回，不抛异常。
+	 * @return string 数据库状态：ok 或 error
+	 */
+	private function probeDatabase(): string {
+		try {
+			$this->database->connection()->query( 'SELECT 1' );
+			return 'ok';
+		} catch ( Throwable ) {
+			return 'error';
+		}
+	}
+
+	/**
+	 * 后端未启用时按 disabled 处理；探测失败记为 error。
+	 * @return string 缓存后端状态：ok / disabled / error
+	 */
+	private function probeCache(): string {
+		$backend = CacheBackendFactory::current();
+
+		if ( $backend === null ) {
+			return 'disabled';
+		}
+
+		try {
+			return $backend->ping() ? 'ok' : 'error';
+		} catch ( CacheBackendException ) {
+			return 'error';
+		}
 	}
 
 	/**

@@ -4,7 +4,7 @@ declare( strict_types=1 );
 namespace App\Api\Query;
 
 use App\Api\QueryApi;
-use App\WP\DB\Posts;
+use App\DB\Table\Posts;
 use App\Http\HttpException;
 use App\Http\Request;
 

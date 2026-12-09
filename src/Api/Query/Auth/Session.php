@@ -5,8 +5,8 @@ namespace App\Api\Query\Auth;
 
 use App\Api\QueryApi;
 use App\Http\Request;
-use App\WP\Auth;
-use App\WP\CapabilityMap;
+use App\Auth\Auth;
+use App\Auth\CapabilityMap;
 
 /**
  * GET /api/query/auth/session

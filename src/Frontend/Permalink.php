@@ -3,13 +3,13 @@ declare( strict_types=1 );
 
 namespace App\Frontend;
 
-use App\WP\PostTypes;
+use App\Schema\PostTypes;
 
 /**
  * 详情页 URL 的唯一来源。
  *
  * URL 第一段与标识字段按主题 config.php 的 post_types 声明解释：第一段缺省用类型名，
- * 空串表示根目录单段页面 /{post_name}。内容类型声明本身由 App\WP\PostTypes
+ * 空串表示根目录单段页面 /{post_name}。内容类型声明本身由 App\Schema\PostTypes
  * 提供；本类只做 URL 的正反向解析与编码，taxonomy 优先由 PageRouter 判定。
  */
 final class Permalink {

@@ -5,23 +5,23 @@
 
 ## 1. 职责划分
 
-- `src/WP/Query/AbstractQuery.php`：编排基类，统一默认值合并、分页、SQL 拼装、钩子触发与 meta / date 条件收集。
-- `src/WP/Query/PostsQuery.php`：posts 默认参数、posts 字段条件、tax_query、绑定、钩子名与输出列白名单。
-- `src/WP/Query/PostsFieldQuery.php`：posts 表字段条件，如类型、状态、作者、父子关系、包含排除、搜索。
-- `src/WP/Query/OrderQuery.php`：orderby / order，排序字段走白名单。
-- `src/WP/Query/TaxQuery.php`：tax_query 参数，生成分类关联条件。
-- `src/WP/Query/MetaQuery.php`：meta_query 参数，生成 meta 表关联条件。
-- `src/WP/Query/DateQuery.php`：date_query 参数，生成日期范围条件。
-- `src/WP/Query/QueryBindings.php`：表名、主键、外键与字段白名单，由调用方注入条件类。
-- `src/WP/Query/PostDataLoader.php`：结果集的 meta / term 批量预取与按 post_id 读取；meta 部分委托 `MetaDataLoader`，term 联表查询留在本类。
-- `src/WP/Query/PostsQueryVars.php`：GET 查询串到查询参数的转换器，见第 8 节。
+- `src/DB/Query/AbstractQuery.php`：编排基类，统一默认值合并、分页、SQL 拼装、钩子触发与 meta / date 条件收集。
+- `src/DB/Query/PostsQuery.php`：posts 默认参数、posts 字段条件、tax_query、绑定、钩子名与输出列白名单。
+- `src/DB/Query/PostsFieldQuery.php`：posts 表字段条件，如类型、状态、作者、父子关系、包含排除、搜索。
+- `src/DB/Query/OrderQuery.php`：orderby / order，排序字段走白名单。
+- `src/DB/Query/TaxQuery.php`：tax_query 参数，生成分类关联条件。
+- `src/DB/Query/MetaQuery.php`：meta_query 参数，生成 meta 表关联条件。
+- `src/DB/Query/DateQuery.php`：date_query 参数，生成日期范围条件。
+- `src/DB/Query/QueryBindings.php`：表名、主键、外键与字段白名单，由调用方注入条件类。
+- `src/DB/Query/PostDataLoader.php`：结果集的 meta / term 批量预取与按 post_id 读取；meta 部分委托 `MetaDataLoader`，term 联表查询留在本类。
+- `src/DB/Query/PostsQueryVars.php`：GET 查询串到查询参数的转换器，见第 8 节。
 
 构造函数从 `$GLOBALS['wpdb']` 取当前域名连接，与 `Row` 一致；多域名下无需传参。
 
 ## 2. 用法
 
 ```php
-$query = new App\WP\Query\PostsQuery();
+$query = new App\DB\Query\PostsQuery();
 $posts = $query->query( array(
 	'post_type'      => 'post',
 	'post_status'    => 'publish',
@@ -158,7 +158,7 @@ $posts = $query->query( array(
 `PostsQuery` 已注入 posts 绑定；查 comments 时传另一份即可，条件类不用改：
 
 ```php
-$bindings = new App\WP\Query\QueryBindings( array(
+$bindings = new App\DB\Query\QueryBindings( array(
 	'table'        => $wpdb->comments,
 	'primaryKey'   => 'comment_ID',
 	'metaTable'    => $wpdb->commentmeta,
@@ -167,7 +167,7 @@ $bindings = new App\WP\Query\QueryBindings( array(
 	'dateColumns'  => array( 'comment_date' ),
 ) );
 
-$where = ( new App\WP\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
+$where = ( new App\DB\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
 	array( 'key' => 'rating', 'value' => 5, 'type' => 'NUMERIC' ),
 ) );
 ```
@@ -179,7 +179,7 @@ $where = ( new App\WP\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
 
 ## 8. GET 参数转换
 
-`src/WP/Query/PostsQueryVars.php` 把 HTTP 查询串转成 `PostsQuery` 参数，参数形态转换与合规校验都在这里完成，接口层不再重复校验；不查库、不判权限。转换规则参考 Wnd 的 `parse_query_vars`：
+`src/DB/Query/PostsQueryVars.php` 把 HTTP 查询串转成 `PostsQuery` 参数，参数形态转换与合规校验都在这里完成，接口层不再重复校验；不查库、不判权限。转换规则参考 Wnd 的 `parse_query_vars`：
 
 - 短别名：`type`→`post_type`、`status`→`post_status`、`search`→`s`、`pages` / `page`→`paged`、`number` / `per_page`→`posts_per_page`。
 - 前缀：`_post_{field}` 映射 posts 字段，`_meta_{key}` 映射等值或存在性条款（值 `exists` / `not_exists` 转 `EXISTS` / `NOT EXISTS`），`_term_{taxonomy}` 映射分类条款（数字按 `term_id`，否则按 `slug`）。
@@ -234,5 +234,5 @@ postmeta 默认一个都不对外公开。要放行某些键，在 `default-hook
 
 ## 12. 代码位置与测试
 
-实现位于 `src/WP/Query/`，钩子标签在 `PostsQuery::hooks()` 声明，四个钩子都在 `AbstractQuery::query()` 触发。
+实现位于 `src/DB/Query/`，钩子标签在 `PostsQuery::hooks()` 声明，四个钩子都在 `AbstractQuery::query()` 触发。
 回归测试 `tests/09-PostsQueryTest.php` 用 SQLite 内存库验证字段条件、排序分页、四组钩子，tax_query / meta_query / date_query 各运算符，批量预取的 SQL 条数与开关，以及用 users / comments 绑定复用条件类；`tests/10-PostsQueryVarsTest.php` 覆盖转换器规则与 posts 接口端到端查询。运行方式见 `docs/00-文档导航.md`。

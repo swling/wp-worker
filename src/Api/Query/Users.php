@@ -6,8 +6,8 @@ namespace App\Api\Query;
 use App\Api\QueryApi;
 use App\Http\HttpException;
 use App\Http\Request;
-use App\WP\Query\UsersQuery;
-use App\WP\Query\UsersQueryVars;
+use App\DB\Query\UsersQuery;
+use App\DB\Query\UsersQueryVars;
 use InvalidArgumentException;
 
 /**

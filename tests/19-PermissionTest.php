@@ -5,9 +5,9 @@ use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
 use App\Http\Request;
-use App\WP\Auth;
-use App\WP\AuthUser;
-use App\WP\CapabilityMap;
+use App\Auth\Auth;
+use App\Auth\AuthUser;
+use App\Auth\CapabilityMap;
 
 /**
  * 权限判断：从 usermeta 读角色到 AuthUser::can 判断的整条链路。

@@ -3,8 +3,8 @@ declare( strict_types=1 );
 
 use App\Frontend\Permalink;
 use App\Frontend\Theme;
-use App\WP\PostTypes;
-use App\WP\Taxonomies;
+use App\Schema\PostTypes;
+use App\Schema\Taxonomies;
 
 /**
  * 内容类型声明封装：全量读取、双向关联、默认回落与职责边界。

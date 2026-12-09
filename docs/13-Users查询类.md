@@ -4,17 +4,17 @@
 
 ## 1. 类与职责
 
-- `src/WP/Query/UsersQuery.php`：编排类，提供 users 绑定、钩子名、默认参数与输出列白名单。
-- `src/WP/Query/UsersFieldQuery.php`：users 表字段条件，如主键、包含排除、登录名、邮箱、显示名与搜索。
-- `src/WP/Query/UserDataLoader.php`：结果集的 usermeta 批量预取与按 user_id 读取 meta；meta 链路委托共用的 `MetaDataLoader`。
-- `src/WP/Query/UsersQueryVars.php`：GET 查询串到查询参数的转换器。
+- `src/DB/Query/UsersQuery.php`：编排类，提供 users 绑定、钩子名、默认参数与输出列白名单。
+- `src/DB/Query/UsersFieldQuery.php`：users 表字段条件，如主键、包含排除、登录名、邮箱、显示名与搜索。
+- `src/DB/Query/UserDataLoader.php`：结果集的 usermeta 批量预取与按 user_id 读取 meta；meta 链路委托共用的 `MetaDataLoader`。
+- `src/DB/Query/UsersQueryVars.php`：GET 查询串到查询参数的转换器。
 
 排序、分页、SQL 拼装、meta_query / date_query 由 `AbstractQuery` 统一处理；表、主键、外键与字段白名单由 `UsersQuery::makeBindings()` 注入。
 
 ## 2. 用法
 
 ```php
-$query = new App\WP\Query\UsersQuery();
+$query = new App\DB\Query\UsersQuery();
 $users = $query->query( array(
 	'include'        => array( 2, 3 ),
 	'orderby'        => 'user_registered',
@@ -90,4 +90,4 @@ GET /api/query/users?date_query=[{"after":"2026-01-01 00:00:00"}]
 
 ## 9. 代码位置与测试
 
-实现位于 `src/WP/Query/` 与 `src/Api/Query/Users.php`。回归测试 `tests/11-UsersQueryTest.php` 覆盖字段条件、搜索、meta_query / date_query、输出列白名单、批量预取开关、参数转换与接口端到端。运行方式见 `docs/00-文档导航.md`。
+实现位于 `src/DB/Query/` 与 `src/Api/Query/Users.php`。回归测试 `tests/11-UsersQueryTest.php` 覆盖字段条件、搜索、meta_query / date_query、输出列白名单、批量预取开关、参数转换与接口端到端。运行方式见 `docs/00-文档导航.md`。

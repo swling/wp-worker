@@ -4,7 +4,7 @@ declare( strict_types=1 );
 namespace App\Api\Action\User;
 
 use App\Api\UserActionApi;
-use App\WP\Auth;
+use App\Auth\Auth;
 use App\Http\Request;
 
 /**

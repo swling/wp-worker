@@ -6,7 +6,7 @@ namespace App\Frontend;
 use App\Http\Cookie;
 use App\Http\Request;
 use App\Http\Response;
-use App\WP\Taxonomies;
+use App\Schema\Taxonomies;
 
 /**
  * 用户前端与管理面板的 HTML 页面路由。

@@ -6,9 +6,9 @@ use App\DB\Database;
 use App\DB\LoggedMedoo;
 use App\Http\Request;
 use App\Router;
-use App\WP\DB\Wpdb;
-use App\WP\Query\UsersQuery;
-use App\WP\Query\UsersQueryVars;
+use App\DB\Table\Wpdb;
+use App\DB\Query\UsersQuery;
+use App\DB\Query\UsersQueryVars;
 
 /**
  * 独立的 users 查询夹具：SQLite 内存库建完整 users 列，验证敏感列不外泄。
@@ -229,7 +229,7 @@ test( 'UsersQuery：前置参数钩子在执行前改写参数', static function
 
 test( 'UserMeta::queryByFieldIds：options 指定列与排序方向', static function (): void {
 	usersQueryFixture();
-	$metas = new App\WP\DB\UserMeta();
+	$metas = new App\DB\Table\UserMeta();
 
 	$rows = $metas->queryByFieldIds(
 		'user_id',
@@ -279,8 +279,8 @@ test( 'UserDataLoader：同一 meta_key 多值按插入顺序，首个值不反�
 test( 'MetaDataLoader：白名单收窄、批量预取与单个回填', static function (): void {
 	$wpdb = usersQueryFixture();
 
-	$loader = new App\WP\Query\MetaDataLoader(
-		new App\WP\DB\UserMeta(),
+	$loader = new App\DB\Query\MetaDataLoader(
+		new App\DB\Table\UserMeta(),
 		array(
 			'field'       => 'user_id',
 			'cache_group' => 'wkr_test_meta',
@@ -312,7 +312,7 @@ test( 'MetaDataLoader：白名单收窄、批量预取与单个回填', static f
 test( 'MetaDataLoader：配置项缺失抛参数异常', static function (): void {
 	usersQueryFixture();
 
-	assertThrows( InvalidArgumentException::class, static fn () => new App\WP\Query\MetaDataLoader( new App\WP\DB\UserMeta(), array() ) );
+	assertThrows( InvalidArgumentException::class, static fn () => new App\DB\Query\MetaDataLoader( new App\DB\Table\UserMeta(), array() ) );
 } );
 
 test( 'UsersQueryVars：短别名、前缀与布尔字符串', static function (): void {

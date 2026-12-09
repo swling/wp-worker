@@ -5,7 +5,7 @@ use App\Config;
 use App\DB\Database;
 use App\Http\Request;
 use App\Router;
-use App\WP\Query\PostsQueryVars;
+use App\DB\Query\PostsQueryVars;
 
 /**
  * 执行 Posts 接口并取回响应信封；Redis 关闭以绕过 QueryCache。

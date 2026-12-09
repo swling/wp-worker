@@ -6,8 +6,8 @@ namespace App\Api\Query;
 use App\Api\QueryApi;
 use App\Http\HttpException;
 use App\Http\Request;
-use App\WP\Query\PostsQuery;
-use App\WP\Query\PostsQueryVars;
+use App\DB\Query\PostsQuery;
+use App\DB\Query\PostsQueryVars;
 use InvalidArgumentException;
 
 /**

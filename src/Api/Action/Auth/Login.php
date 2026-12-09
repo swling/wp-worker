@@ -5,7 +5,7 @@ namespace App\Api\Action\Auth;
 
 use App\Api\ActionApi;
 use App\Auth\Token;
-use App\WP\Auth;
+use App\Auth\Auth;
 use App\Http\HttpException;
 use App\Http\Request;
 

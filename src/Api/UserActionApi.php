@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Api;
 
-use App\WP\Auth;
+use App\Auth\Auth;
 use App\Http\Request;
 
 /**
