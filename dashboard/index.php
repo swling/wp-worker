@@ -41,6 +41,12 @@ $menu = array(
 		'group' => __( 'Manage', 'wkr' ),
 		'icon'  => 'file-lines',
 	),
+	array(
+		'id'    => 'permissions',
+		'label' => __( 'Permissions', 'wkr' ),
+		'group' => __( 'Test', 'wkr' ),
+		'icon'  => 'key',
+	),
 );
 
 $menu = (array) apply_filters( 'wkr_admin_menu', $menu );

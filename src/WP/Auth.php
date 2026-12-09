@@ -98,6 +98,10 @@ final class Auth {
 	 * @return ?AuthUser 鉴权通过的用户，未登录或令牌无效返回 null
 	 */
 	public static function user( Request $request, Database $database ): ?AuthUser {
+		if ( static::$current !== null ) {
+			return static::$current;
+		}
+
 		$claims = Token::claimsFromRequest( $request );
 		if ( $claims === null ) {
 			return null;

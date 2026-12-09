@@ -31,4 +31,15 @@ final class AuthUser {
 	public function hasRole( string $role ): bool {
 		return in_array( $role, $this->roles, true );
 	}
+
+	/**
+	 * 判断当前用户是否具备某项能力；对象级能力按作者归属判断。
+	 *
+	 * @param string $capability 能力名，如 edit_posts 或 edit_post
+	 * @param ?int $objectAuthorId 对象作者 ID；不传表示只判基础能力
+	 * @return bool 是否具备该能力
+	 */
+	public function can( string $capability, ?int $objectAuthorId = null ): bool {
+		return CapabilityMap::can( $this->roles, $capability, $objectAuthorId, $this->id );
+	}
 }

@@ -47,6 +47,7 @@ require_once __DIR__ . '/src/Function/frontend.php';
 require_once __DIR__ . '/src/Function/hook.php';
 require_once __DIR__ . '/src/Function/i18n.php';
 require_once __DIR__ . '/src/Function/meta.php';
+require_once __DIR__ . '/src/Function/permission.php';
 
 // 外部挂载点：先加载函数层，挂载代码才能直接调用 add_filter()。
 // 文件缺失时跳过，避免部署时漏带定制代码导致启动失败。

@@ -103,16 +103,19 @@ final class Application {
 		QueryCache::resetStats();
 		ObjectCache::resetRuntime();
 
-		// 6. 路由分发：未预期异常由 dispatch() 转成 500，debug 模式才暴露消息。
+		// 6. 身份解析：一次填充请求级用户，供全局权限函数与后续鉴权共用；无令牌不查库。
+		Auth::user( $request, $database );
+
+		// 7. 路由分发：未预期异常由 dispatch() 转成 500，debug 模式才暴露消息。
 		$response = $this->dispatch( $request, $database );
 
-		// 7. 响应元信息：统一带耗时，debug 模式追加查询统计与 SQL。
+		// 8. 响应元信息：统一带耗时，debug 模式追加查询统计与 SQL。
 		$response = $response->withMeta( $this->buildMeta( $startedAt, $database ) );
 
-		// 8. 响应就绪 action：供外部做上报、记录等附加处理，不改响应。
+		// 9. 响应就绪 action：供外部做上报、记录等附加处理，不改响应。
 		Registry::doAction( 'wkr_response_ready', $request, $response );
 
-		// 9. 发送：统一补 CORS 头；预检已短路，这里只处理正常响应。
+		// 10. 发送：统一补 CORS 头；预检已短路，这里只处理正常响应。
 		Cors::apply( $request, $response )->send();
 	}
 

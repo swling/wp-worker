@@ -37,6 +37,15 @@ test( '模块类由 Router 按路径命中，返回结构、资源与初始化�
 	assertTrue( str_contains( $body, '站点' ) );
 } );
 
+test( '权限查看模块按路径命中并返回模板与脚本', function (): void {
+	$body = moduleDispatch( '/api/module/permissions' );
+
+	assertTrue( str_contains( $body, '"status":200' ) );
+	assertTrue( str_contains( $body, '/src/Api/Module/Permissions/script.js' ) );
+	assertTrue( str_contains( $body, '当前用户' ) );
+	assertTrue( str_contains( $body, '能力' ) );
+} );
+
 test( '文章列表模块按路径命中并声明依赖脚本', function (): void {
 	$body = moduleDispatch( '/api/module/posts' );
 
