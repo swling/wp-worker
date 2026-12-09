@@ -104,7 +104,7 @@ final class Application {
 		ObjectCache::resetRuntime();
 
 		// 6. 身份解析：一次填充请求级用户，供全局权限函数与后续鉴权共用；无令牌不查库。
-		Auth::user( $request, $database );
+		Auth::resolveUser( $request, $database );
 
 		// 7. 路由分发：未预期异常由 dispatch() 转成 500，debug 模式才暴露消息。
 		$response = $this->dispatch( $request, $database );

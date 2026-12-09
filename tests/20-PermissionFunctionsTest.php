@@ -55,13 +55,13 @@ function permissionFunctionFixture( array $roles ): array {
  */
 function resolvePermissionIdentity( Database $database ): void {
 	$backup = $_SERVER;
-	$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . Token::sign( 7 );
+	$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . Token::signToken( 7 );
 	$_SERVER['REQUEST_METHOD']     = 'GET';
 	$_SERVER['REQUEST_URI']        = '/';
 	unset( $_COOKIE[ \App\Http\Cookie::TOKEN_NAME ] );
 
 	try {
-		Auth::user( Request::fromGlobals(), $database );
+		Auth::resolveUser( Request::fromGlobals(), $database );
 	} finally {
 		$_SERVER = $backup;
 	}

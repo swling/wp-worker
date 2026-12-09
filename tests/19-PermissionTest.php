@@ -14,7 +14,7 @@ use App\Auth\CapabilityMap;
  * 不涉及 API、面板、菜单等业务流程。
  */
 
-test( 'Auth::user 从 usermeta 读出角色，再按角色判断能力', function (): void {
+test( 'Auth::resolveUser 从 usermeta 读出角色，再按角色判断能力', function (): void {
 	$values = fixtureConfig();
 	$values['db']['type']     = 'sqlite';
 	$values['db']['database'] = ':memory:';
@@ -35,7 +35,7 @@ test( 'Auth::user 从 usermeta 读出角色，再按角色判断能力', functio
 		)
 	);
 
-	$token = Token::sign( 7 );
+	$token = Token::signToken( 7 );
 	$backup = $_SERVER;
 	$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $token;
 	$_SERVER['REQUEST_METHOD']     = 'GET';
@@ -43,7 +43,7 @@ test( 'Auth::user 从 usermeta 读出角色，再按角色判断能力', functio
 	unset( $_COOKIE[ \App\Http\Cookie::TOKEN_NAME ] );
 
 	try {
-		$user = Auth::user( Request::fromGlobals(), $database );
+		$user = Auth::resolveUser( Request::fromGlobals(), $database );
 
 		assertTrue( $user instanceof AuthUser );
 		assertSame( 7, $user->id );

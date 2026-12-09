@@ -125,7 +125,7 @@ test( 'Set-Cookie 带 HttpOnly、SameSite 与有效期，https 时加 Secure', f
 test( 'cookie 中的令牌可解析，Bearer 仍兼容', function (): void {
 	$config = tokenConfig();
 	Token::configure( $config );
-	$token = Token::sign( 42 );
+	$token = Token::signToken( 42 );
 
 	$claims = cookieClaims( $token );
 	assertSame( 42, $claims['id'] ?? null );
@@ -150,8 +150,8 @@ test( 'cookie 优先于 Bearer，登录签发与续签登记到同一待写槽�
 	$config = tokenConfig();
 	Token::configure( $config );
 
-	$cookieToken = Token::sign( 1 );
-	$bearerToken = Token::sign( 2 );
+	$cookieToken = Token::signToken( 1 );
+	$bearerToken = Token::signToken( 2 );
 
 	$claims = withCookie(
 		$cookieToken,
@@ -168,16 +168,16 @@ test( 'cookie 优先于 Bearer，登录签发与续签登记到同一待写槽�
 	assertSame( 1, $claims['id'] ?? null );
 
 	Token::configure( $config );
-	assertSame( null, Token::cookieToken() );
+	assertSame( null, Token::getCookieToken() );
 	assertFalse( Token::shouldClearCookie() );
 
-	Token::issue( $cookieToken );
-	assertSame( $cookieToken, Token::cookieToken() );
+	Token::setCookieToken( $cookieToken );
+	assertSame( $cookieToken, Token::getCookieToken() );
 
 	Token::configure( $config );
-	Token::clear();
+	Token::clearCookie();
 	assertTrue( Token::shouldClearCookie() );
-	assertSame( null, Token::cookieToken() );
+	assertSame( null, Token::getCookieToken() );
 } );
 
 test( '登出清 cookie 的属性包含过期与 Max-Age=0', function (): void {
@@ -250,7 +250,7 @@ test( '登出必须携带有效令牌，未登录不发清 cookie 头', function
 
 	$config = tokenConfig( 120, 60 );
 	Token::configure( $config );
-	$response = handleTestApi( Logout::class, Token::sign( 9 ), 'POST' );
+	$response = handleTestApi( Logout::class, Token::signToken( 9 ), 'POST' );
 
 	assertSame( 200, $response->status() );
 	assertTrue( str_contains( responseHeaders( $response )['Set-Cookie'] ?? '', 'Max-Age=0' ) );

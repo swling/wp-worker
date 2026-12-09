@@ -28,7 +28,7 @@ final class Ping extends UserActionApi {
 	#[\Override]
 	protected function execute( array $input ): array {
 		// 权限钩子已校验登录态，这里只读取已解析的身份，不重复鉴权。
-		$user = Auth::currentUser();
+		$user = Auth::getCurrentUser();
 
 		return array(
 			'pong'   => true,

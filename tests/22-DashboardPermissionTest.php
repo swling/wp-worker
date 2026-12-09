@@ -54,13 +54,13 @@ function dashboardPermissionResponse( ?string $role, bool $withToken ): Response
 	$_GET = array();
 
 	if ( $withToken ) {
-		$_COOKIE[ Cookie::TOKEN_NAME ] = Token::sign( 7 );
+		$_COOKIE[ Cookie::TOKEN_NAME ] = Token::signToken( 7 );
 	} else {
 		unset( $_COOKIE[ Cookie::TOKEN_NAME ] );
 	}
 
 	$request = Request::fromGlobals();
-	Auth::user( $request, $database );
+	Auth::resolveUser( $request, $database );
 	$_COOKIE = $cookieBackup;
 
 	return ( new PageRouter() )->dispatch( $request );

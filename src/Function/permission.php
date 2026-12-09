@@ -20,10 +20,10 @@ use App\Auth\AuthUser;
  */
 function resolvePermissionUser( ?int $userId ): ?AuthUser {
 	if ( $userId === null ) {
-		return Auth::currentUser();
+		return Auth::getCurrentUser();
 	}
 
-	return Auth::userById( $userId );
+	return Auth::getUserById( $userId );
 }
 
 /**
@@ -42,7 +42,7 @@ function is_user_logged_in( ?int $userId = null ): bool {
  * @return int 用户 ID，未登录返回 0
  */
 function get_current_user_id(): int {
-	$user = Auth::currentUser();
+	$user = Auth::getCurrentUser();
 	if ( $user === null ) {
 		return 0;
 	}

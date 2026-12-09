@@ -42,7 +42,7 @@ final class Logout extends ActionApi {
 	 */
 	#[\Override]
 	protected function execute( array $input ): array {
-		Token::clear();
+		Token::clearCookie();
 
 		return array( 'loggedOut' => true );
 	}

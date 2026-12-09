@@ -38,7 +38,7 @@ final class Session extends QueryApi {
 	 */
 	#[\Override]
 	protected function query( array $input ): array {
-		$user = Auth::user( $this->request, $this->database );
+		$user = Auth::resolveUser( $this->request, $this->database );
 
 		if ( $user === null ) {
 			return array(

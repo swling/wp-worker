@@ -79,7 +79,7 @@ abstract class SocialTokenApi extends EndpointApi {
 		return json_encode(
 			array(
 				'status' => 200,
-				'data'   => array( 'token' => Token::sign( $userId ) ),
+				'data'   => array( 'token' => Token::signToken( $userId ) ),
 				'msg'    => 'success',
 			),
 			JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR

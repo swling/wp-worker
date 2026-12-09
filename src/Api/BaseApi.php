@@ -55,7 +55,7 @@ abstract class BaseApi {
 
 		// 浏览器令牌走 httpOnly cookie；只有 Bearer 客户端才回读续签头，
 		// 避免同源脚本借普通 API 响应拿到可长期使用的令牌。
-		$renewedToken = Token::renewedToken();
+		$renewedToken = Token::getRenewedToken();
 		if ( $renewedToken !== null && Token::requestUsesBearer() ) {
 			$response = $response->withHeader( 'X-Renewed-Token', $renewedToken );
 		}
@@ -64,11 +64,11 @@ abstract class BaseApi {
 			return Cookie::forget( $response->withHeader( 'Cache-Control', 'no-store' ), $request );
 		}
 
-		$cookieToken = Token::requestUsesBearer() ? null : Token::cookieToken();
+		$cookieToken = Token::requestUsesBearer() ? null : Token::getCookieToken();
 		if ( $cookieToken !== null ) {
 			$response = $response->withHeader( 'Cache-Control', 'no-store' );
 
-			return Cookie::attach( $response, $request, $cookieToken, Token::ttl() );
+			return Cookie::attach( $response, $request, $cookieToken, Token::getTtl() );
 		}
 
 		return $response;

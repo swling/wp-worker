@@ -54,7 +54,7 @@ final class Login extends ActionApi {
 			throw HttpException::unauthorized( 'invalid_credentials', '用户名或密码错误' );
 		}
 
-		Token::issue( $token );
+		Token::setCookieToken( $token );
 
 		return array( 'token' => $token );
 	}

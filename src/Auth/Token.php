@@ -45,7 +45,7 @@ final class Token {
 	/**
 	 * @return ?string 本次请求续签出的新令牌，未续签返回 null
 	 */
-	public static function renewedToken(): ?string {
+	public static function getRenewedToken(): ?string {
 		return static::$renewedToken;
 	}
 
@@ -54,7 +54,7 @@ final class Token {
 	 * @param string $token 新签发的令牌
 	 * @return void 无返回值
 	 */
-	public static function issue( string $token ): void {
+	public static function setCookieToken( string $token ): void {
 		static::$issuedToken = $token;
 	}
 
@@ -62,7 +62,7 @@ final class Token {
 	 * 登记本次请求需要清除 cookie。
 	 * @return void 无返回值
 	 */
-	public static function clear(): void {
+	public static function clearCookie(): void {
 		static::$clearCookie = true;
 	}
 
@@ -84,14 +84,14 @@ final class Token {
 	 * 汇总本次请求要写入 cookie 的令牌：登录签发优先，其次续签；两者皆无返回 null。
 	 * @return ?string 待写入 cookie 的令牌，无需写入返回 null
 	 */
-	public static function cookieToken(): ?string {
+	public static function getCookieToken(): ?string {
 		return static::$issuedToken ?? static::$renewedToken;
 	}
 
 	/**
 	 * @return int 令牌有效期秒数，供 cookie 的 Max-Age 使用
 	 */
-	public static function ttl(): int {
+	public static function getTtl(): int {
 		return static::$tokenTtl;
 	}
 
@@ -100,7 +100,7 @@ final class Token {
 	 * @param int $userId 用户 ID
 	 * @return string 签发的令牌字符串
 	 */
-	public static function sign( int $userId ): string {
+	public static function signToken( int $userId ): string {
 		$payload = $userId . '|' . ( time() + static::$tokenTtl );
 
 		return $payload . '|' . hash_hmac( 'sha256', $payload, static::$secret );
@@ -118,7 +118,7 @@ final class Token {
 		}
 
 		if ( $claims['expiry'] - time() <= static::$tokenRenewBefore ) {
-			static::$renewedToken = static::sign( $claims['id'] );
+			static::$renewedToken = static::signToken( $claims['id'] );
 		}
 	}
 
@@ -129,12 +129,12 @@ final class Token {
 	 * @return array{id: int, expiry: int}|null
 	 */
 	public static function claimsFromRequest( Request $request ): ?array {
-		$token = static::tokenFromRequest( $request );
+		$token = static::readRequestToken( $request );
 		if ( $token === null ) {
 			return null;
 		}
 
-		return static::validatedToken( $token );
+		return static::validateToken( $token );
 	}
 
 	/**
@@ -143,7 +143,7 @@ final class Token {
 	 * @param Request $request 当前请求
 	 * @return ?string 请求携带的令牌字符串，缺失返回 null
 	 */
-	private static function tokenFromRequest( Request $request ): ?string {
+	private static function readRequestToken( Request $request ): ?string {
 		static::$bearerUsed = false;
 
 		$cookie = $request->cookie( Cookie::TOKEN_NAME );
@@ -175,7 +175,7 @@ final class Token {
 	 * @param string $token 待校验令牌
 	 * @return array{id: int, expiry: int}|null
 	 */
-	private static function validatedToken( string $token ): ?array {
+	private static function validateToken( string $token ): ?array {
 		$parts = explode( '|', $token );
 		if ( count( $parts ) !== 3 ) {
 			return null;

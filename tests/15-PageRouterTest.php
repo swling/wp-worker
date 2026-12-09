@@ -107,9 +107,9 @@ function dashboardAdminIdentity(): void {
 		)
 	);
 
-	$_COOKIE[ Cookie::TOKEN_NAME ] = Token::sign( 7 );
+	$_COOKIE[ Cookie::TOKEN_NAME ] = Token::signToken( 7 );
 	unset( $_SERVER['HTTP_AUTHORIZATION'] );
-	Auth::user( frontendRequest( PageRouter::ADMIN_PATH, 'default' ), $database );
+	Auth::resolveUser( frontendRequest( PageRouter::ADMIN_PATH, 'default' ), $database );
 	unset( $_COOKIE[ Cookie::TOKEN_NAME ] );
 }
 

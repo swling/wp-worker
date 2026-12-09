@@ -36,7 +36,7 @@ final class Auth {
 	/**
 	 * @return ?AuthUser 请求级缓存的当前用户，未读取返回 null
 	 */
-	public static function currentUser(): ?AuthUser {
+	public static function getCurrentUser(): ?AuthUser {
 		return static::$current;
 	}
 
@@ -47,7 +47,7 @@ final class Auth {
 	 * @param int $userId 用户 ID
 	 * @return ?AuthUser 指定用户的身份，不存在或无有效角色返回 null
 	 */
-	public static function userById( int $userId ): ?AuthUser {
+	public static function getUserById( int $userId ): ?AuthUser {
 		if ( static::$current !== null && static::$current->id === $userId ) {
 			return static::$current;
 		}
@@ -116,7 +116,7 @@ final class Auth {
 			return null;
 		}
 
-		return Token::sign( (int) $user['ID'] );
+		return Token::signToken( (int) $user['ID'] );
 	}
 
 	/**
@@ -125,7 +125,7 @@ final class Auth {
 	 * @param Database $database 数据库连接
 	 * @return ?AuthUser 鉴权通过的用户，未登录或令牌无效返回 null
 	 */
-	public static function user( Request $request, Database $database ): ?AuthUser {
+	public static function resolveUser( Request $request, Database $database ): ?AuthUser {
 		if ( static::$current !== null ) {
 			return static::$current;
 		}
@@ -150,7 +150,7 @@ final class Auth {
 	 * @return AuthUser 鉴权通过的用户，未登录抛 401
 	 */
 	public static function requireUser( Request $request, Database $database ): AuthUser {
-		$user = static::user( $request, $database );
+		$user = static::resolveUser( $request, $database );
 		if ( $user === null ) {
 			throw HttpException::unauthorized( 'unauthorized', '请先登录' );
 		}

@@ -50,7 +50,7 @@ test( '令牌由用户 ID、过期时间和签名三段组成', function (): voi
 	$config = tokenConfig();
 	Token::configure( $config );
 
-	$token = Token::sign( 42 );
+	$token = Token::signToken( 42 );
 	$parts = explode( '|', $token );
 
 	assertSame( 3, count( $parts ) );
@@ -63,7 +63,7 @@ test( 'Bearer 令牌可解析出用户 ID 与过期时间', function (): void {
 	$config = tokenConfig();
 	Token::configure( $config );
 
-	$claims = bearerClaims( Token::sign( 42 ) );
+	$claims = bearerClaims( Token::signToken( 42 ) );
 
 	assertSame( 42, $claims['id'] ?? null );
 	assertTrue( ( $claims['expiry'] ?? 0 ) > time() );
@@ -73,7 +73,7 @@ test( '缺失、格式错误、篡改与过期令牌一律拒绝', function (): 
 	$config = tokenConfig();
 	Token::configure( $config );
 
-	$token  = Token::sign( 42 );
+	$token  = Token::signToken( 42 );
 	$parts  = explode( '|', $token );
 	$parts[2] = strrev( $parts[2] );
 
@@ -85,7 +85,7 @@ test( '缺失、格式错误、篡改与过期令牌一律拒绝', function (): 
 
 test( '不同域名的令牌不能互相通过校验', function (): void {
 	Token::configure( tokenConfig( 120, 60, 'db_a' ) );
-	$token = Token::sign( 7 );
+	$token = Token::signToken( 7 );
 
 	Token::configure( tokenConfig( 120, 60, 'db_b' ) );
 
@@ -95,9 +95,9 @@ test( '不同域名的令牌不能互相通过校验', function (): void {
 test( '临近过期时续签，配置重置会清空本请求续签令牌', function (): void {
 	$config = tokenConfig( 60, 60 );
 	Token::configure( $config );
-	$token = Token::sign( 9 );
+	$token = Token::signToken( 9 );
 
-	assertSame( null, Token::renewedToken() );
+	assertSame( null, Token::getRenewedToken() );
 
 	withBearer(
 		$token,
@@ -106,19 +106,19 @@ test( '临近过期时续签，配置重置会清空本请求续签令牌', func
 		}
 	);
 
-	$renewed = Token::renewedToken();
+	$renewed = Token::getRenewedToken();
 	assertTrue( is_string( $renewed ) );
 
 	$claims = bearerClaims( $renewed );
 	assertSame( 9, $claims['id'] ?? null );
 
 	Token::configure( $config );
-	assertSame( null, Token::renewedToken(), 'configure() 每请求重置续签状态' );
+	assertSame( null, Token::getRenewedToken(), 'configure() 每请求重置续签状态' );
 } );
 
 test( '剩余有效期充足时不续签', function (): void {
 	Token::configure( tokenConfig( 120, 60 ) );
-	$token = Token::sign( 9 );
+	$token = Token::signToken( 9 );
 
 	withBearer(
 		$token,
@@ -127,7 +127,7 @@ test( '剩余有效期充足时不续签', function (): void {
 		}
 	);
 
-	assertSame( null, Token::renewedToken() );
+	assertSame( null, Token::getRenewedToken() );
 } );
 
 test( '到期秒不再有效，cookie 与 Bearer 来源可区分', function (): void {
@@ -137,14 +137,14 @@ test( '到期秒不再有效，cookie 与 Bearer 来源可区分', function (): 
 
 	Token::configure( $config );
 	withBearer(
-		Token::sign( 9 ),
+		Token::signToken( 9 ),
 		static fn ( Request $request ): ?array => Token::claimsFromRequest( $request )
 	);
 	assertTrue( Token::requestUsesBearer() );
 
 	Token::configure( $config );
 	withCookie(
-		Token::sign( 9 ),
+		Token::signToken( 9 ),
 		static fn ( Request $request ): ?array => Token::claimsFromRequest( $request )
 	);
 	assertFalse( Token::requestUsesBearer() );
