@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Api\Module;
 
-use App\Api\ModuleApi;
+use App\Api\UserModuleApi;
 use App\Frontend\Theme;
 
 /**
@@ -11,7 +11,7 @@ use App\Frontend\Theme;
  *
  * 站点信息由本类提供，健康与用户统计由前端复用现有查询接口，不新增后端接口。
  */
-final class Overview extends ModuleApi {
+final class Overview extends UserModuleApi {
 	/**
 	 * @return array<string, mixed>
 	 */

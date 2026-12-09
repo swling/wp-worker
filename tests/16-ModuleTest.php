@@ -1,7 +1,6 @@
 <?php
 declare( strict_types=1 );
 
-use App\DB\Database;
 use App\Http\Request;
 use App\Router;
 
@@ -9,13 +8,18 @@ use App\Router;
  * 模块系统：类即接口，Router 按路径直接命中，核心与主题模块按命名空间各读模板。
  */
 
-function moduleDispatch( string $path ): string {
+function moduleDispatch( string $path, bool $loggedIn = true ): string {
+	$fixture = permissionFunctionFixture( array( 'author' ) );
+	if ( $loggedIn ) {
+		resolvePermissionIdentity( $fixture[1] );
+	}
+
 	$_SERVER['REQUEST_URI']    = $path;
 	$_SERVER['REQUEST_METHOD'] = 'GET';
 	$_GET                      = array();
 
 	$request  = Request::fromGlobals();
-	$response = ( new Router( new Database( cacheFixture() ) ) )->dispatch( $request );
+	$response = ( new Router( $fixture[1] ) )->dispatch( $request );
 
 	$level = error_reporting( 0 );
 	ob_start();
@@ -35,6 +39,13 @@ test( '模块类由 Router 按路径命中，返回结构、资源与初始化�
 	assertTrue( str_contains( $body, '"theme":"default"' ) );
 	assertTrue( str_contains( $body, '/src/Api/Module/Overview/script.js' ) );
 	assertTrue( str_contains( $body, '站点' ) );
+} );
+
+test( '匿名访问面板模块返回 401', function (): void {
+	$body = moduleDispatch( '/api/module/overview', false );
+
+	assertTrue( str_contains( $body, '"status":401' ) );
+	assertTrue( str_contains( $body, 'unauthorized' ) );
 } );
 
 test( '权限查看模块按路径命中并返回模板与脚本', function (): void {

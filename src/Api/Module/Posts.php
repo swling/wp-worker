@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Api\Module;
 
-use App\Api\ModuleApi;
+use App\Api\UserModuleApi;
 use App\Schema\PostTypes;
 
 /**
@@ -12,7 +12,7 @@ use App\Schema\PostTypes;
  * 数据仍由前端复用 GET /api/query/posts，本类只交付已翻译的模板、资源地址与
  * 初始化数据。状态筛选不放进来：公开接口只放行 publish，放宽会改变安全边界。
  */
-final class Posts extends ModuleApi {
+final class Posts extends UserModuleApi {
 	/** @var array<int, string> */
 	protected array $deps = array( '/assets/list.js' );
 
