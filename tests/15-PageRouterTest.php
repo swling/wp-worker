@@ -7,6 +7,7 @@ use App\Frontend\Permalink;
 use App\Frontend\Theme;
 use App\Http\Request;
 use App\Http\Response;
+use App\Schema\ContentSchema;
 
 /**
  * 前端路由集成测试：SQLite 内存库 + 真实数据访问封装，页面模板只输出可断言的变量值。
@@ -160,7 +161,7 @@ test( '首页命中当前主题模板并输出最新文章，条数按主题配�
 		'radio' => array( 95 ),
 	);
 
-	foreach ( Theme::getHomePostTypes() as $type ) {
+	foreach ( ContentSchema::getHomePostTypes() as $type ) {
 		foreach ( $fixtureIds[ $type ] ?? array() as $id ) {
 			assertTrue( str_contains( $home, 'href="/' . $type . '/' . $id . '"' ) );
 		}
@@ -562,7 +563,7 @@ test( '非法主题名不加载主题模板', function (): void {
 
 test( '主题配置平铺在 config.php 顶层', function (): void {
 	$_SERVER['WKR_THEME'] = 'default';
-	$config               = \App\Frontend\Theme::getConfig();
+	$config               = ContentSchema::getConfig();
 
 	assertTrue( isset( $config['post_type_url_identifier'] ) );
 	assertTrue( is_array( $config['taxonomy_post_types'] ) );
@@ -675,7 +676,7 @@ test( 'URL 段重复或与 taxonomy 同名时舍弃后声明者', function (): v
 		);
 		$_SERVER['WKR_THEME'] = $theme;
 
-		assertSame( array( 'post' => 'stories', 'page' => '' ), Theme::getConfig()['post_type_url_prefix'] );
+		assertSame( array( 'post' => 'stories', 'page' => '' ), ContentSchema::getConfig()['post_type_url_prefix'] );
 		assertSame( 'post', Permalink::typeForSegment( 'stories' ) );
 		assertSame( '', Permalink::typeForSegment( 'news' ) );
 		assertSame( '/stories/7', wkr_get_permalink( array( 'post_type' => 'post', 'ID' => 7 ) ) );
@@ -703,13 +704,13 @@ test( '非法路由配置在 debug 下汇总一条警告日志', function (): vo
 
 	try {
 		tempTheme( $theme, "<?php\nreturn [ 'post_types' => 'bad' ];\n" );
-		$config = Theme::getConfig();
+		$config = ContentSchema::getConfig();
 		$after  = is_file( $log ) ? (string) file_get_contents( $log ) : '';
 		$added  = substr( $after, strlen( $before ) );
 
 		assertTrue( str_contains( $added, 'Theme ' . $theme ) );
 		assertTrue( str_contains( $added, 'post_types is not an array' ) );
-		assertTrue( str_contains( $added, 'no valid post_type declared; using default content types' ) );
+		assertFalse( str_contains( $added, 'no valid post_type declared' ) );
 		assertSame( array( 'post' => 'id', 'page' => 'post_name' ), $config['post_type_url_identifier'] );
 	} finally {
 		if ( $previous === null ) {

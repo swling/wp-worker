@@ -6,6 +6,7 @@ namespace App\Frontend;
 use App\Http\Cookie;
 use App\Http\Request;
 use App\Http\Response;
+use App\Schema\ContentSchema;
 use App\Schema\Taxonomies;
 
 /**
@@ -74,7 +75,7 @@ final class PageRouter {
 	private function renderHome( Request $request ): Response {
 		$paged = static::paged( $request );
 		$vars  = static::makeVars( $request, 'home', array( 'paged' => $paged ), false );
-		$page  = $this->resolver->postsForHome( Theme::getHomePostTypes(), Theme::getHomePerPage(), $paged );
+		$page  = $this->resolver->postsForHome( ContentSchema::getHomePostTypes(), ContentSchema::getHomePerPage(), $paged );
 		$vars  = static::withPage( $vars, $page, $paged );
 		$vars   = apply_filters( 'wkr_frontend_view_vars', $vars, $request );
 
@@ -139,7 +140,7 @@ final class PageRouter {
 			}
 
 			$vars['term'] = $term;
-			$page         = $this->resolver->postsForTerm( $term, Taxonomies::getPostTypesFor( $type ), Theme::getArchivePerPage(), $paged );
+			$page         = $this->resolver->postsForTerm( $term, Taxonomies::getPostTypesFor( $type ), ContentSchema::getArchivePerPage(), $paged );
 			$vars         = static::withPage( $vars, $page, $paged );
 			$vars         = apply_filters( 'wkr_frontend_view_vars', $vars, $request );
 			$file         = Theme::getRootPath() . '/pages/' . $type . '.php';

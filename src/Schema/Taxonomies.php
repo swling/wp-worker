@@ -3,12 +3,10 @@ declare( strict_types=1 );
 
 namespace App\Schema;
 
-use App\Frontend\Theme;
-
 /**
  * 项目的分类法声明：全部 taxonomy 及其关联的内容类型。
  *
- * 声明来自主题 config.php 顶层 taxonomies，解析与校验由 Theme 负责；本类只提供读取，
+ * 声明由 ContentSchema 合并内置基础与主题 config.php 后提供；本类只提供读取，
  * 并负责取某个分类法关联的内容类型。不处理 URL、不查数据库。
  */
 final class Taxonomies {
@@ -18,7 +16,7 @@ final class Taxonomies {
 	 * @return array<string, array<int, string>> taxonomy => post_type 列表
 	 */
 	public static function getAll(): array {
-		return Theme::getConfig()['taxonomy_post_types'];
+		return ContentSchema::getConfig()['taxonomy_post_types'];
 	}
 
 	/**

@@ -2,12 +2,12 @@
 declare( strict_types=1 );
 
 use App\Frontend\Permalink;
-use App\Frontend\Theme;
+use App\Schema\ContentSchema;
 use App\Schema\PostTypes;
 use App\Schema\Taxonomies;
 
 /**
- * 内容类型声明封装：全量读取、双向关联、默认回落与职责边界。
+ * 内容类型声明封装：内置基线、主题覆盖、双向关联与职责边界。
  */
 
 test( '类型声明类读取全部声明与双向关联', function (): void {
@@ -28,19 +28,19 @@ test( '类型声明类读取全部声明与双向关联', function (): void {
 		assertSame( 'post_name', PostTypes::getUrlIdentifier( 'page' ) );
 		assertSame( '', PostTypes::getUrlIdentifier( 'missing' ) );
 
-		assertSame( array( 'category' => array( 'post', 'radio' ), 'genre' => array( 'radio' ) ), Taxonomies::getAll() );
-		assertSame( array( 'category', 'genre' ), Taxonomies::getNames() );
+		assertSame( array( 'category' => array( 'post', 'radio' ), 'genre' => array( 'radio' ), 'post_tag' => array( 'post' ) ), Taxonomies::getAll() );
+		assertSame( array( 'category', 'genre', 'post_tag' ), Taxonomies::getNames() );
 		assertTrue( Taxonomies::has( 'genre' ) );
 		assertFalse( Taxonomies::has( 'missing' ) );
 		assertSame( array( 'post', 'radio' ), Taxonomies::getPostTypesFor( 'category' ) );
 		assertSame( array(), Taxonomies::getPostTypesFor( 'missing' ) );
 		assertSame( array( 'category', 'genre' ), PostTypes::getTaxonomiesFor( 'radio' ) );
-		assertSame( array( 'category' ), PostTypes::getTaxonomiesFor( 'post' ) );
+		assertSame( array( 'category', 'post_tag' ), PostTypes::getTaxonomiesFor( 'post' ) );
 		assertSame( array(), PostTypes::getTaxonomiesFor( 'missing' ) );
 
-		assertSame( array( 'radio' ), Theme::getHomePostTypes() );
-		assertSame( 7, Theme::getHomePerPage() );
-		assertSame( 9, Theme::getArchivePerPage() );
+		assertSame( array( 'radio' ), ContentSchema::getHomePostTypes() );
+		assertSame( 7, ContentSchema::getHomePerPage() );
+		assertSame( 9, ContentSchema::getArchivePerPage() );
 	} finally {
 		if ( $previous === null ) {
 			unset( $_SERVER['WKR_THEME'] );
@@ -50,7 +50,7 @@ test( '类型声明类读取全部声明与双向关联', function (): void {
 	}
 } );
 
-test( '主题无有效配置时回落 post/page/category/post_tag', function (): void {
+test( '主题无有效配置时使用内置 post/page/category/post_tag', function (): void {
 	$theme    = 'catalog_empty_test';
 	$previous = $_SERVER['WKR_THEME'] ?? null;
 
@@ -64,9 +64,9 @@ test( '主题无有效配置时回落 post/page/category/post_tag', function ():
 		assertSame( array( 'category', 'post_tag' ), Taxonomies::getNames() );
 		assertSame( array( 'category', 'post_tag' ), PostTypes::getTaxonomiesFor( 'post' ) );
 		assertSame( array( 'post' ), Taxonomies::getPostTypesFor( 'category' ) );
-		assertSame( array( 'post' ), Theme::getHomePostTypes() );
-		assertSame( 10, Theme::getHomePerPage() );
-		assertSame( 10, Theme::getArchivePerPage() );
+		assertSame( array( 'post' ), ContentSchema::getHomePostTypes() );
+		assertSame( 10, ContentSchema::getHomePerPage() );
+		assertSame( 10, ContentSchema::getArchivePerPage() );
 		assertSame( '/post/7', Permalink::url( 'post', array( 'ID' => 7 ) ) );
 		assertSame( '/about', Permalink::url( 'page', array( 'post_name' => 'about' ) ) );
 	} finally {

@@ -3,12 +3,10 @@ declare( strict_types=1 );
 
 namespace App\Schema;
 
-use App\Frontend\Theme;
-
 /**
  * 项目的内容类型声明：全部 post_type 及其详情标识形态。
  *
- * 声明来自主题 config.php 顶层 post_types，解析与校验由 Theme 负责；本类只提供读取，
+ * 声明由 ContentSchema 合并内置基础与主题 config.php 后提供；本类只提供读取，
  * 并负责反查内容类型注册在哪些 taxonomy 上。不处理 URL、不查数据库。
  */
 final class PostTypes {
@@ -18,7 +16,7 @@ final class PostTypes {
 	 * @return array<string, string> post_type => 'id' / 'post_name'
 	 */
 	public static function getAll(): array {
-		return Theme::getConfig()['post_type_url_identifier'];
+		return ContentSchema::getConfig()['post_type_url_identifier'];
 	}
 
 	/**
