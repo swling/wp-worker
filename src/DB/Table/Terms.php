@@ -3,25 +3,21 @@ declare( strict_types=1 );
 
 namespace App\DB\Table;
 
-use App\DB\LoggedMedoo;
+use App\DB\Row;
 
 /**
- * WordPress terms / term_taxonomy 表的读取封装。
+ * WordPress terms 表封装，附带按 taxonomy + slug 跨表定位 term 的能力。
  *
- * 只提供按 taxonomy + slug 定位 term 的能力：slug 在 terms 表，taxonomy 在 term_taxonomy 表，
- * 因此用 Medoo 的连接查询一次取回，调用方不接触 SQL。表名由 Medoo 按当前连接前缀补齐。
+ * slug 在 terms 表，taxonomy 在 term_taxonomy 表，连接查询一次取回，
+ * 调用方不接触 SQL。行级写入沿用 Row 基类，钩子标签按 term 走。
  */
-final class Terms {
-	private readonly LoggedMedoo $db;
+final class Terms extends Row {
+	protected string $table      = 'terms';
+	protected string $object     = 'term';
+	protected string $primaryKey = 'term_id';
 
-	/**
-	 * 从 $GLOBALS['wpdb'] 取当前域名的连接，与 Row 的取连接方式一致。
-	 */
-	public function __construct() {
-		global $wpdb;
-
-		$this->db = $wpdb->medoo();
-	}
+	/** @var array<int, string> */
+	protected array $required = array( 'name' );
 
 	/**
 	 * 按 taxonomy 与 slug 查一条 term；未命中返回 null。

@@ -1,0 +1,466 @@
+<?php
+declare( strict_types=1 );
+
+use App\Auth\SocialLogin;
+use App\DB\LoggedMedoo;
+use App\DB\Table\Auths;
+use App\DB\Table\Options;
+use App\DB\Table\PostMeta;
+use App\DB\Table\Posts;
+use App\DB\Table\TermRelationships;
+use App\DB\Table\Terms;
+use App\DB\Table\TermTaxonomy;
+use App\DB\Table\UserMeta;
+use App\DB\Table\Users;
+use App\DB\Table\Wpdb;
+use App\Service\PostService;
+use App\Service\OptionService;
+use App\Service\TermService;
+use App\Service\UserService;
+
+/**
+ * 写入服务：用内存库真实表验证跨表写入与数据清洗，不经 HTTP 层。
+ */
+
+function serviceFixture(): Wpdb {
+	$medoo = new LoggedMedoo(
+		array(
+			'type'     => 'sqlite',
+			'database' => ':memory:',
+			'prefix'   => 'wp_',
+			'logging'  => true,
+		)
+	);
+	$wpdb            = new Wpdb( $medoo, 'wp_', 'utf8mb4' );
+	$GLOBALS['wpdb'] = $wpdb;
+
+	$medoo->exec( 'CREATE TABLE wp_posts (
+		ID INTEGER PRIMARY KEY,
+		post_author INTEGER DEFAULT 0,
+		post_date TEXT DEFAULT "",
+		post_date_gmt TEXT DEFAULT "",
+		post_content TEXT DEFAULT "",
+		post_title TEXT DEFAULT "",
+		post_excerpt TEXT DEFAULT "",
+		post_status TEXT DEFAULT "publish",
+		comment_status TEXT DEFAULT "open",
+		ping_status TEXT DEFAULT "open",
+		post_password TEXT DEFAULT "",
+		post_name TEXT DEFAULT "",
+		to_ping TEXT DEFAULT "",
+		pinged TEXT DEFAULT "",
+		post_modified TEXT DEFAULT "",
+		post_modified_gmt TEXT DEFAULT "",
+		post_content_filtered TEXT DEFAULT "",
+		post_parent INTEGER DEFAULT 0,
+		guid TEXT DEFAULT "",
+		menu_order INTEGER DEFAULT 0,
+		post_type TEXT DEFAULT "post",
+		post_mime_type TEXT DEFAULT "",
+		comment_count INTEGER DEFAULT 0
+	)' );
+	$medoo->exec( 'CREATE TABLE wp_postmeta ( meta_id INTEGER PRIMARY KEY, post_id INTEGER, meta_key TEXT, meta_value TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_terms ( term_id INTEGER PRIMARY KEY, name TEXT, slug TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_term_taxonomy (
+		term_taxonomy_id INTEGER PRIMARY KEY,
+		term_id INTEGER,
+		taxonomy TEXT,
+		description TEXT DEFAULT "",
+		parent INTEGER DEFAULT 0,
+		count INTEGER DEFAULT 0
+	)' );
+	$medoo->exec( 'CREATE TABLE wp_term_relationships (
+		object_id INTEGER,
+		term_taxonomy_id INTEGER,
+		PRIMARY KEY ( object_id, term_taxonomy_id )
+	)' );
+	$medoo->exec( 'CREATE TABLE wp_users (
+		ID INTEGER PRIMARY KEY,
+		user_login TEXT,
+		user_nicename TEXT DEFAULT "",
+		user_email TEXT DEFAULT "",
+		user_url TEXT DEFAULT "",
+		user_registered TEXT DEFAULT "",
+		user_pass TEXT DEFAULT "",
+		display_name TEXT DEFAULT "",
+		user_status INTEGER DEFAULT 0
+	)' );
+	$medoo->exec( 'CREATE TABLE wp_wnd_auths (
+		ID INTEGER PRIMARY KEY,
+		user_id INTEGER,
+		identifier TEXT,
+		type TEXT,
+		credential TEXT DEFAULT "",
+		time INTEGER
+	)' );
+	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_options (
+		option_id INTEGER PRIMARY KEY,
+		option_name TEXT,
+		option_value TEXT,
+		autoload TEXT DEFAULT "yes"
+	)' );
+
+	return $wpdb;
+}
+
+test( 'PostService 新建时清洗字段并写入 meta、term 关联', function (): void {
+	serviceFixture();
+	$service = new PostService();
+
+	$postId = $service->create(
+		array(
+			'post_title'        => '  Hello  ',
+			'post_author'       => '7',
+			'meta'              => array( 'views' => 3 ),
+			'term_taxonomy_ids' => array( 2, 2, -1 ),
+		)
+	);
+
+	assertSame( 1, $postId );
+	$post = ( new Posts() )->get( $postId );
+	assertSame( 'Hello', $post['post_title'] );
+	assertSame( 7, $post['post_author'] );
+	assertSame( 'publish', $post['post_status'] );
+	assertSame( 'post', $post['post_type'] );
+	assertSame( '3', ( new PostMeta() )->getValue( $postId, 'views' ) );
+	assertSame( 1, count( ( new TermRelationships() )->select( array( 'object_id' => $postId ) ) ) );
+} );
+
+test( 'PostService 更新只改传入字段，删除清理关联与 meta', function (): void {
+	serviceFixture();
+	$service = new PostService();
+	$postId  = $service->create( array( 'post_title' => 'First' ) );
+
+	$service->update( $postId, array( 'post_excerpt' => ' Excerpt ' ) );
+	$post = ( new Posts() )->get( $postId );
+	assertSame( 'First', $post['post_title'] );
+	assertSame( 'Excerpt', $post['post_excerpt'] );
+
+	assertSame( 1, $service->delete( $postId ) );
+	assertSame( null, ( new Posts() )->get( $postId ) );
+	assertSame( array(), ( new PostMeta() )->select( array( 'post_id' => $postId ) ) );
+} );
+
+test( 'TermService 建立 term 与 term_taxonomy，删除时清掉无引用的 term', function (): void {
+	serviceFixture();
+	$service = new TermService();
+
+	$termTaxonomyId = $service->create(
+		array(
+			'taxonomy' => 'category',
+			'name'     => ' News ',
+			'slug'     => 'news',
+		)
+	);
+	$relation       = ( new TermTaxonomy() )->get( $termTaxonomyId );
+	$termId         = (int) $relation['term_id'];
+
+	assertSame( 'News', ( new Terms() )->get( $termId )['name'] );
+	assertSame( 'news', ( new Terms() )->get( $termId )['slug'] );
+	assertSame( 'category', $relation['taxonomy'] );
+
+	$service->update( $termTaxonomyId, array( 'name' => 'Latest' ) );
+	assertSame( 'Latest', ( new Terms() )->get( $termId )['name'] );
+
+	assertSame( 1, $service->delete( $termTaxonomyId ) );
+	assertSame( null, ( new TermTaxonomy() )->get( $termTaxonomyId ) );
+	assertSame( null, ( new Terms() )->get( $termId ) );
+} );
+
+test( 'UserService 更新核心列与 usermeta，删除时一起清理', function (): void {
+	serviceFixture();
+	$users = new Users();
+	$users->insert( array( 'ID' => 7, 'user_login' => 'author' ) );
+
+	$service = new UserService();
+	$service->update(
+		7,
+		array(
+			'display_name' => ' Author ',
+			'user_status'  => '2',
+			'meta'         => array( 'locale' => 'zh_CN' ),
+		)
+	);
+
+	assertSame( 'Author', $users->get( 7 )['display_name'] );
+	assertSame( 2, $users->get( 7 )['user_status'] );
+	assertSame( 'zh_CN', ( new UserMeta() )->getValue( 7, 'locale' ) );
+	assertSame( 1, $service->delete( 7 ) );
+	assertSame( null, $users->get( 7 ) );
+	assertSame( array(), ( new UserMeta() )->select( array( 'user_id' => 7 ) ) );
+} );
+
+test( 'OptionService 通过表类完成 upsert 与删除', function (): void {
+	serviceFixture();
+	$service = new OptionService();
+
+	assertSame( 1, $service->setValue( 'site_name', 'Demo' ) );
+	assertSame( 'Demo', ( new Options() )->getValue( 'site_name' ) );
+	assertSame( 1, $service->setValue( 'site_name', 'New' ) );
+	assertSame( 'New', ( new Options() )->getValue( 'site_name' ) );
+	assertSame( 1, $service->delete( 'site_name' ) );
+	assertSame( null, ( new Options() )->getValue( 'site_name' ) );
+} );
+
+test( 'PostService 生成并唯一化 post_name', function (): void {
+	serviceFixture();
+	$service = new PostService();
+	$posts   = new Posts();
+
+	$first = $service->create( array( 'post_title' => 'Hello World!' ) );
+	assertSame( 'hello-world', $posts->get( $first )['post_name'] );
+
+	$second = $service->create( array( 'post_title' => 'Hello World!' ) );
+	assertSame( 'hello-world-2', $posts->get( $second )['post_name'] );
+
+	$chinese = $service->create( array( 'post_title' => '中文 标题' ) );
+	assertSame( '中文-标题', $posts->get( $chinese )['post_name'] );
+
+	$service->update( $first, array( 'post_name' => 'Custom Name' ) );
+	assertSame( 'custom-name', $posts->get( $first )['post_name'] );
+
+	$empty = $service->create(
+		array(
+			'post_title' => 'Empty Slug',
+			'post_name'  => '',
+		)
+	);
+	assertTrue( $posts->get( $empty )['post_name'] !== '' );
+} );
+
+test( 'TermService 清洗并唯一化 slug', function (): void {
+	serviceFixture();
+	$service = new TermService();
+	$terms   = new Terms();
+
+	$first     = $service->create( array( 'taxonomy' => 'category', 'name' => 'News Flash' ) );
+	$firstTerm = (int) ( new TermTaxonomy() )->get( $first )['term_id'];
+	assertSame( 'news-flash', $terms->get( $firstTerm )['slug'] );
+
+	$second     = $service->create( array( 'taxonomy' => 'category', 'name' => 'Other', 'slug' => 'News Flash!' ) );
+	$secondTerm = (int) ( new TermTaxonomy() )->get( $second )['term_id'];
+	assertSame( 'news-flash-2', $terms->get( $secondTerm )['slug'] );
+
+	$service->update( $second, array( 'slug' => 'Latest News' ) );
+	assertSame( 'latest-news', $terms->get( $secondTerm )['slug'] );
+} );
+
+test( '文章关联变更后 term_taxonomy.count 同步刷新', function (): void {
+	serviceFixture();
+	$service        = new PostService();
+	$termTaxonomies = new TermTaxonomy();
+	$termService    = new TermService();
+
+	$firstTerm  = $termService->create( array( 'taxonomy' => 'category', 'name' => 'News' ) );
+	$secondTerm = $termService->create( array( 'taxonomy' => 'category', 'name' => 'Tips' ) );
+
+	$postId = $service->create(
+		array(
+			'post_title'        => 'Post',
+			'term_taxonomy_ids' => array( $firstTerm ),
+		)
+	);
+	assertSame( 1, $termTaxonomies->get( $firstTerm )['count'] );
+
+	$service->update( $postId, array( 'term_taxonomy_ids' => array( $secondTerm ) ) );
+	assertSame( 0, $termTaxonomies->get( $firstTerm )['count'] );
+	assertSame( 1, $termTaxonomies->get( $secondTerm )['count'] );
+
+	$service->delete( $postId );
+	assertSame( 0, $termTaxonomies->get( $secondTerm )['count'] );
+} );
+
+test( 'UserService 忽略角色与等级等特权 meta key', function (): void {
+	serviceFixture();
+	$users = new Users();
+	$users->insert( array( 'ID' => 8, 'user_login' => 'member' ) );
+
+	$service = new UserService();
+	$service->update(
+		8,
+		array(
+			'meta' => array(
+				'wp_capabilities' => array( 'administrator' => true ),
+				'wp_user_level'   => 10,
+				'locale'          => 'en_US',
+			),
+		)
+	);
+
+	$meta = new UserMeta();
+	assertSame( null, $meta->getValue( 8, 'wp_capabilities' ) );
+	assertSame( null, $meta->getValue( 8, 'wp_user_level' ) );
+	assertSame( 'en_US', $meta->getValue( 8, 'locale' ) );
+} );
+
+test( 'PostService 新建与更新填充日期字段', function (): void {
+	serviceFixture();
+	$service = new PostService();
+	$posts   = new Posts();
+
+	$postId = $service->create( array( 'post_title' => 'Dated' ) );
+	$post   = $posts->get( $postId );
+	assertSame( 19, strlen( $post['post_date'] ) );
+	assertSame( 19, strlen( $post['post_date_gmt'] ) );
+	assertSame( $post['post_date'], $post['post_modified'] );
+
+	$service->update( $postId, array( 'post_title' => 'Updated' ) );
+	$updated = $posts->get( $postId );
+	assertSame( $post['post_date'], $updated['post_date'] );
+	assertSame( 19, strlen( $updated['post_modified'] ) );
+	assertSame( 19, strlen( $updated['post_modified_gmt'] ) );
+} );
+
+test( 'UserService 新建用户校验登录名、哈希密码并写入 meta', function (): void {
+	serviceFixture();
+	$service = new UserService();
+	$users   = new Users();
+
+	$userId = $service->create(
+		array(
+			'user_login'   => ' alice ',
+			'password'     => 'secret',
+			'display_name' => ' Alice ',
+			'meta'         => array( 'locale' => 'zh_CN' ),
+		)
+	);
+	$user = $users->get( $userId );
+	assertSame( 'alice', $user['user_login'] );
+	assertSame( 'Alice', $user['display_name'] );
+	assertSame( 19, strlen( $user['user_registered'] ) );
+	assertTrue( password_verify( 'secret', $user['user_pass'] ) );
+	assertSame( 'zh_CN', ( new UserMeta() )->getValue( $userId, 'locale' ) );
+
+	assertThrows(
+		InvalidArgumentException::class,
+		static fn () => $service->create( array( 'user_login' => 'alice' ) )
+	);
+} );
+
+test( 'UserService 新建用户时校验邮箱：空放行，非法与已占用拒绝', function (): void {
+	serviceFixture();
+	$service = new UserService();
+	$users   = new Users();
+
+	$users->insert( array( 'ID' => 20, 'user_login' => 'owner', 'user_email' => 'taken@example.com' ) );
+
+	$emptyId = $service->create( array( 'user_login' => 'empty', 'user_email' => '' ) );
+	assertSame( '', $users->get( $emptyId )['user_email'] );
+
+	$validId = $service->create( array( 'user_login' => 'fresh', 'user_email' => 'fresh@example.com' ) );
+	assertSame( 'fresh@example.com', $users->get( $validId )['user_email'] );
+
+	assertThrows(
+		InvalidArgumentException::class,
+		static fn () => $service->create( array( 'user_login' => 'invalid', 'user_email' => 'not-an-email' ) )
+	);
+	assertThrows(
+		InvalidArgumentException::class,
+		static fn () => $service->create( array( 'user_login' => 'occupied', 'user_email' => 'taken@example.com' ) )
+	);
+} );
+
+test( 'PostService 的 terms 分组只保留归属该分类法的 ID', function (): void {
+	serviceFixture();
+	$service     = new PostService();
+	$termService = new TermService();
+
+	$categoryId = $termService->create( array( 'taxonomy' => 'category', 'name' => 'News' ) );
+	$tagId      = $termService->create( array( 'taxonomy' => 'post_tag', 'name' => 'Featured' ) );
+
+	$postId = $service->create(
+		array(
+			'post_title' => 'Post',
+			'terms'      => array( 'category' => array( $categoryId, $tagId ) ),
+		)
+	);
+	$relations = ( new TermRelationships() )->select( array( 'object_id' => $postId ) );
+	$ids       = array_map( static fn ( array $row ): int => (int) $row['term_taxonomy_id'], $relations );
+	assertSame( array( $categoryId ), $ids );
+} );
+
+test( 'TermService 创建与更新支持 parent 与 description', function (): void {
+	serviceFixture();
+	$service = new TermService();
+
+	$id = $service->create(
+		array(
+			'taxonomy'    => 'category',
+			'name'        => 'Child',
+			'parent'      => '5',
+			'description' => ' Desc ',
+		)
+	);
+	$relation = ( new TermTaxonomy() )->get( $id );
+	assertSame( 5, $relation['parent'] );
+	assertSame( 'Desc', $relation['description'] );
+
+	$service->update( $id, array( 'parent' => 9, 'description' => ' New ' ) );
+	$updated = ( new TermTaxonomy() )->get( $id );
+	assertSame( 9, $updated['parent'] );
+	assertSame( 'New', $updated['description'] );
+} );
+
+test( 'SocialLogin 经 UserService 建用户并写齐角色与头像', function (): void {
+	serviceFixture();
+
+	$userId = SocialLogin::login(
+		'google',
+		array(
+			'open_id'      => 'g-123',
+			'display_name' => 'Alice',
+			'avatar_url'   => 'https://example.com/a.png',
+			'email'        => 'alice@example.com',
+		)
+	);
+	$user = ( new Users() )->get( $userId );
+	assertSame( $user['user_login'], $user['user_nicename'] );
+	assertSame( 'Alice', $user['display_name'] );
+	assertSame( 'alice@example.com', $user['user_email'] );
+	assertSame( 19, strlen( $user['user_registered'] ) );
+	assertTrue( password_get_info( $user['user_pass'] )['algo'] > 0 );
+
+	$meta = new UserMeta();
+	assertSame( array( 'author' => true ), $meta->getValue( $userId, 'wp_capabilities' ) );
+	assertSame( '0', $meta->getValue( $userId, 'wp_user_level' ) );
+	assertSame( 'https://example.com/a.png', $meta->getWndMeta( $userId, 'avatar_url' ) );
+	assertSame( $userId, (int) ( new Auths() )->find( array( 'type' => 'google', 'identifier' => 'g-123' ) )['user_id'] );
+
+	assertSame( $userId, SocialLogin::login( 'google', array( 'open_id' => 'g-123' ) ) );
+	assertSame( 1, ( new Users() )->count() );
+} );
+
+test( 'SocialLogin 邮箱被占用时拒绝创建新用户与绑定', function (): void {
+	serviceFixture();
+	( new Users() )->insert( array( 'ID' => 30, 'user_login' => 'owner', 'user_email' => 'taken@example.com' ) );
+
+	assertThrows(
+		InvalidArgumentException::class,
+		static fn () => SocialLogin::login(
+			'google',
+			array(
+				'open_id' => 'g-99',
+				'email'   => 'taken@example.com',
+			)
+		)
+	);
+	assertSame( 1, ( new Users() )->count() );
+	assertSame( null, ( new Auths() )->find( array( 'type' => 'google', 'identifier' => 'g-99' ) ) );
+} );
+
+test( 'SocialLogin 邮箱格式非法时拒绝创建新用户', function (): void {
+	serviceFixture();
+
+	assertThrows(
+		InvalidArgumentException::class,
+		static fn () => SocialLogin::login(
+			'google',
+			array(
+				'open_id' => 'g-98',
+				'email'   => 'not-an-email',
+			)
+		)
+	);
+	assertSame( 0, ( new Users() )->count() );
+} );

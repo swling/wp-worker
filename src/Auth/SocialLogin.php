@@ -6,6 +6,7 @@ namespace App\Auth;
 use App\DB\Table\Auths;
 use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
+use App\Service\UserService;
 use PDOException;
 use Exception;
 
@@ -129,55 +130,26 @@ final class SocialLogin {
 	 * @param string $avatarUrl 头像地址
 	 * @param string $email 邮箱，校验通过且未被占用才写入
 	 * @return int 新用户 ID
-	 * @throws Exception 插入失败时抛出
+	 * @throws Exception 登录名重复或用户创建失败时抛出
 	 */
 	private static function createUser( string $displayName, string $avatarUrl, string $email ): int {
-		$login = static::generateLogin();
-		$users = new Users();
-		$mail  = static::availableEmail( $users, $email );
+		$login   = static::generateLogin();
+		$service = new UserService();
 
 		$name = $displayName !== '' ? $displayName : $login;
-		$id   = $users->insert(
+		$id   = $service->create(
 			array(
-				'user_login'      => $login,
-				'user_pass'       => password_hash( bin2hex( random_bytes( 32 ) ), PASSWORD_BCRYPT ),
-				'user_nicename'   => $login,
-				'user_email'      => $mail,
-				'user_url'        => '',
-				'user_registered' => gmdate( 'Y-m-d H:i:s' ),
-				'user_status'     => 0,
-				'display_name'    => $name,
+				'user_login'    => $login,
+				'password'      => bin2hex( random_bytes( 32 ) ),
+				'user_nicename' => $login,
+				'user_email'    => $email,
+				'display_name'  => $name,
 			)
 		);
-
-		if ( $id === 0 ) {
-			throw new Exception( 'user_create_failed' );
-		}
 
 		static::writeMeta( $id, $name, $avatarUrl );
 
 		return $id;
-	}
-
-	/**
-	 * 第三方邮箱可用才写入用户表：格式非法或已被占用时留空。
-	 *
-	 * @param Users $users 用户表访问对象
-	 * @param string $email 第三方邮箱
-	 * @return string 可写入的邮箱，不可用返回空串
-	 */
-	private static function availableEmail( Users $users, string $email ): string {
-		if ( $email === '' ) {
-			return '';
-		}
-		if ( filter_var( $email, FILTER_VALIDATE_EMAIL ) === false ) {
-			return '';
-		}
-		if ( $users->getByEmail( $email ) !== null ) {
-			return '';
-		}
-
-		return $email;
 	}
 
 	/**
