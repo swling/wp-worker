@@ -26,7 +26,7 @@ final class Demo extends ActionApi {
 	protected function execute( array $input ): array {
 		return array(
 			'source'  => 'theme-action',
-			'theme'   => Theme::name(),
+			'theme'   => Theme::getName(),
 			'message' => $input['message'],
 		);
 	}

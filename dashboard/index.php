@@ -57,7 +57,7 @@ $adminPath     = $view['adminPath'];
 $adminPathAttr = htmlspecialchars( $adminPath, ENT_QUOTES, 'UTF-8' );
 
 // 类型筛选直接取当前主题声明的 post_type；主题未声明时回落到 post / page。
-$types = array_keys( \App\Frontend\Theme::routes()['post_types'] ?? array() );
+$types = \App\WP\PostTypes::getNames();
 
 if ( $types === array() ) {
 	$types = array( 'post', 'page' );

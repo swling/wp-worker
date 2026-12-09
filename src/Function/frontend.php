@@ -2,12 +2,12 @@
 declare( strict_types=1 );
 
 use App\Frontend\Permalink;
-use App\Frontend\Theme;
+use App\WP\Taxonomies;
 
 /**
  * 主题模板的常用函数。
  *
- * 链接一律按当前主题 config.php 的 routes 声明生成：详情 URL 的形态由 post_type 决定，
+ * 链接一律按当前主题 config.php 的 post_types 声明生成：详情 URL 的形态由 post_type 决定，
  * 分类 URL 只在已声明的 taxonomy 上生成。主题模板只输出 HTML，不拼接查询条件。
  */
 
@@ -30,7 +30,7 @@ function wkr_get_permalink( array $post ): string {
 function wkr_get_term_link( array $term ): string {
 	$taxonomy = (string) ( $term['taxonomy'] ?? '' );
 
-	if ( ! isset( Theme::routes()['taxonomies'][ $taxonomy ] ) ) {
+	if ( ! Taxonomies::has( $taxonomy ) ) {
 		return '';
 	}
 

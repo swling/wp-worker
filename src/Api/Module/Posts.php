@@ -4,7 +4,7 @@ declare( strict_types=1 );
 namespace App\Api\Module;
 
 use App\Api\ModuleApi;
-use App\Frontend\Theme;
+use App\WP\PostTypes;
 
 /**
  * 文章列表模块：GET /api/module/posts。
@@ -22,7 +22,7 @@ final class Posts extends ModuleApi {
 	 */
 	#[\Override]
 	protected function build( array $params ): array {
-		$types = array_keys( Theme::routes()['post_types'] ?? array() );
+		$types = PostTypes::getNames();
 
 		if ( $types === array() ) {
 			$types = array( 'post', 'page' );

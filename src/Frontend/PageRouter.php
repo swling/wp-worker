@@ -6,6 +6,7 @@ namespace App\Frontend;
 use App\Http\Cookie;
 use App\Http\Request;
 use App\Http\Response;
+use App\WP\Taxonomies;
 
 /**
  * 用户前端与管理面板的 HTML 页面路由。
@@ -71,14 +72,13 @@ final class PageRouter {
 	 * @return Response 首页 HTML 响应
 	 */
 	private function renderHome( Request $request ): Response {
-		$routes = Theme::routes();
-		$paged  = static::paged( $request );
-		$vars   = static::makeVars( $request, 'home', array( 'paged' => $paged ), false );
-		$page   = $this->resolver->postsForHome( $routes['home_post_types'], $routes['per_page']['home'], $paged );
-		$vars   = static::withPage( $vars, $page, $paged );
+		$paged = static::paged( $request );
+		$vars  = static::makeVars( $request, 'home', array( 'paged' => $paged ), false );
+		$page  = $this->resolver->postsForHome( Theme::getHomePostTypes(), Theme::getHomePerPage(), $paged );
+		$vars  = static::withPage( $vars, $page, $paged );
 		$vars   = apply_filters( 'wkr_frontend_view_vars', $vars, $request );
 
-		return PageRenderer::renderTheme( Theme::root() . '/pages/index.php', $vars );
+		return PageRenderer::renderTheme( Theme::getRootPath() . '/pages/index.php', $vars );
 	}
 
 	/**
@@ -115,10 +115,8 @@ final class PageRouter {
 	 * @return ?Response 匹配成功返回页面响应，未匹配返回 null
 	 */
 	private function renderArchiveOrDetail( Request $request, string $type, string $value ): ?Response {
-		$routes = Theme::routes();
-
 		// taxonomy 与 URL 段同名时 taxonomy 优先，该类型的详情页不可达。
-		if ( isset( $routes['taxonomies'][ $type ] ) ) {
+		if ( Taxonomies::has( $type ) ) {
 			$term = $this->resolver->term( $type, $value );
 
 			if ( $term === null ) {
@@ -141,13 +139,13 @@ final class PageRouter {
 			}
 
 			$vars['term'] = $term;
-			$page         = $this->resolver->postsForTerm( $term, $routes['taxonomies'][ $type ], $routes['per_page']['archive'], $paged );
+			$page         = $this->resolver->postsForTerm( $term, Taxonomies::getPostTypesFor( $type ), Theme::getArchivePerPage(), $paged );
 			$vars         = static::withPage( $vars, $page, $paged );
 			$vars         = apply_filters( 'wkr_frontend_view_vars', $vars, $request );
-			$file         = Theme::root() . '/pages/' . $type . '.php';
+			$file         = Theme::getRootPath() . '/pages/' . $type . '.php';
 
 			if ( ! is_file( $file ) ) {
-				$file = Theme::root() . '/pages/archive.php';
+				$file = Theme::getRootPath() . '/pages/archive.php';
 			}
 
 			return PageRenderer::renderTheme( $file, $vars );
@@ -184,8 +182,7 @@ final class PageRouter {
 	 * @return Response 详情页 HTML 响应
 	 */
 	private function renderSingle( Request $request, string $postType, array $params, array $post ): Response {
-		$routes = Theme::routes();
-		$vars   = static::makeVars(
+		$vars = static::makeVars(
 			$request,
 			'single',
 			array( 'post_type' => $postType ) + $params,
@@ -198,12 +195,12 @@ final class PageRouter {
 
 		$vars['post']  = $post;
 		$vars['meta']  = $this->resolver->metaForPost( (int) $post['ID'] );
-		$vars['terms'] = $this->resolver->termsForPost( (int) $post['ID'], array_keys( $routes['taxonomies'] ) );
+		$vars['terms'] = $this->resolver->termsForPost( (int) $post['ID'], Taxonomies::getNames() );
 		$vars          = apply_filters( 'wkr_frontend_view_vars', $vars, $request );
-		$file          = Theme::root() . '/pages/' . $postType . '.php';
+		$file          = Theme::getRootPath() . '/pages/' . $postType . '.php';
 
 		if ( ! is_file( $file ) ) {
-			$file = Theme::root() . '/pages/single.php';
+			$file = Theme::getRootPath() . '/pages/single.php';
 		}
 
 		return PageRenderer::renderTheme( $file, $vars );
@@ -236,7 +233,7 @@ final class PageRouter {
 		$vars = static::makeVars( $request, 'not_found', array(), false );
 		$vars = apply_filters( 'wkr_frontend_view_vars', $vars, $request );
 
-		return PageRenderer::renderTheme( Theme::root() . '/pages/404.php', $vars, 404 );
+		return PageRenderer::renderTheme( Theme::getRootPath() . '/pages/404.php', $vars, 404 );
 	}
 
 	/**
@@ -251,7 +248,7 @@ final class PageRouter {
 	private static function makeVars( Request $request, string $type, array $params, bool $isAdmin ): array {
 		return array(
 			'request' => $request,
-			'theme'   => Theme::name(),
+			'theme'   => Theme::getName(),
 			'isAdmin' => $isAdmin,
 			'route'   => array(
 				'path'   => $request->path(),

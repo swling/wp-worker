@@ -21,7 +21,7 @@ final class Overview extends ModuleApi {
 			'template' => static::renderTemplate(),
 			'data'     => array(
 				'site' => array(
-					'theme' => Theme::name(),
+					'theme' => Theme::getName(),
 					'php'   => PHP_VERSION,
 				),
 			),

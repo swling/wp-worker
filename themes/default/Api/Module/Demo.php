@@ -19,7 +19,7 @@ final class Demo extends ModuleApi {
 			'template' => static::renderTemplate(),
 			'data'     => array(
 				'source' => 'theme-module',
-				'theme'  => Theme::name(),
+				'theme'  => Theme::getName(),
 			),
 		);
 	}

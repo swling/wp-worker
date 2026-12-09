@@ -3,12 +3,14 @@ declare( strict_types=1 );
 
 namespace App\Frontend;
 
+use App\WP\PostTypes;
+
 /**
  * 详情页 URL 的唯一来源。
  *
- * post_type 的标识形态（id / post_name）与 URL 第一段都来自主题 config.php 的 routes 声明。
- * 第一段缺省用类型名，也可映射成别的段名；空串表示根目录单段页面 /{post_name}。
- * 路由解析、查询条件与模板链接统一走这里， taxonomy 优先由 PageRouter 判定。
+ * URL 第一段与标识字段按主题 config.php 的 post_types 声明解释：第一段缺省用类型名，
+ * 空串表示根目录单段页面 /{post_name}。内容类型声明本身由 App\WP\PostTypes
+ * 提供；本类只做 URL 的正反向解析与编码，taxonomy 优先由 PageRouter 判定。
  */
 final class Permalink {
 	/**
@@ -17,7 +19,7 @@ final class Permalink {
 	 * @return string id / post_name 或空串
 	 */
 	public static function identifierStyle( string $postType ): string {
-		return Theme::routes()['post_types'][ $postType ] ?? '';
+		return PostTypes::getUrlIdentifier( $postType );
 	}
 
 	/**
@@ -26,7 +28,7 @@ final class Permalink {
 	 * @return ?string URL 第一段、空串或 null
 	 */
 	public static function segment( string $postType ): ?string {
-		return Theme::routes()['segments'][ $postType ] ?? null;
+		return Theme::getConfig()['post_type_url_prefix'][ $postType ] ?? null;
 	}
 
 	/**
@@ -35,7 +37,7 @@ final class Permalink {
 	 * @return string 内容类型，未找到返回空串
 	 */
 	public static function typeForSegment( string $segment ): string {
-		foreach ( Theme::routes()['segments'] as $postType => $candidate ) {
+		foreach ( Theme::getConfig()['post_type_url_prefix'] as $postType => $candidate ) {
 			if ( $candidate === $segment ) {
 				return $postType;
 			}
@@ -51,7 +53,7 @@ final class Permalink {
 	public static function rootPostTypes(): array {
 		$types = array();
 
-		foreach ( Theme::routes()['segments'] as $postType => $segment ) {
+		foreach ( Theme::getConfig()['post_type_url_prefix'] as $postType => $segment ) {
 			if ( $segment === '' ) {
 				$types[] = $postType;
 			}

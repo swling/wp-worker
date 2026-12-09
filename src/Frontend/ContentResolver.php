@@ -89,7 +89,7 @@ final class ContentResolver {
 	 *
 	 * @param array<string, mixed> $term term() 返回的分类项行
 	 * @param array<int, string> $postTypes 该 taxonomy 在主题中关联的文章类型
-	 * @param int $perPage 每页条数，由主题 config.php 的 routes.per_page.archive 提供
+	 * @param int $perPage 每页条数，由主题 config.php 的 per_page.archive 提供
 	 * @param int $paged 当前页码，由路由从查询串解析
 	 * @return array{items: array<int, array<string, mixed>>, has_more: bool} 文章行与是否有下一页
 	 */
@@ -118,7 +118,7 @@ final class ContentResolver {
 	 * 取首页最新的已发布文章；列表不取正文，但保留默认的 meta / term 预取。
 	 *
 	 * @param array<int, string> $postTypes 主题配置的首页文章类型
-	 * @param int $perPage 条数，由主题 config.php 的 routes.per_page.home 提供
+	 * @param int $perPage 条数，由主题 config.php 的 per_page.home 提供
 	 * @param int $paged 当前页码，由路由从查询串解析
 	 * @return array{items: array<int, array<string, mixed>>, has_more: bool} 文章行与是否有下一页
 	 */

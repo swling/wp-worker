@@ -99,7 +99,7 @@ abstract class ModuleApi extends BaseApi {
 		$path  = implode( '/', $parts );
 		$theme = str_starts_with( $class, 'App\\Theme\\' );
 		$base  = $theme
-			? 'themes/' . Theme::name() . '/Api/Module/'
+			? 'themes/' . Theme::getName() . '/Api/Module/'
 			: 'src/Api/Module/';
 
 		return array(

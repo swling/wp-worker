@@ -16,7 +16,7 @@ spl_autoload_register(
 
 		// 主题类走当前主题目录：去掉 App\Theme\ 后与核心类同形，只是根目录不同。
 		if ( str_starts_with( $class, $themePrefix ) ) {
-			$theme = \App\Frontend\Theme::name();
+			$theme = \App\Frontend\Theme::getName();
 
 			if ( $theme === '' ) {
 				return;
@@ -55,9 +55,9 @@ if ( is_file( __DIR__ . '/default-hooks.php' ) ) {
 }
 
 // 主题钩子：worker 启动时按 WKR_THEME 选定主题，整个生命周期只加载一次。
-// 主题名与前端页面共用 Theme::name()，避免两处解析规则不一致。
+// 主题名与前端页面共用 Theme::getName()，避免两处解析规则不一致。
 // 非法名字返回空串并跳过；文件缺失也跳过，纯模板主题可以不带钩子。
-$theme = \App\Frontend\Theme::name();
+$theme = \App\Frontend\Theme::getName();
 $file  = $theme !== '' ? __DIR__ . '/themes/' . $theme . '/hooks.php' : '';
 
 if ( is_file( $file ) ) {

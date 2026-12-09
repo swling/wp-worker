@@ -43,7 +43,7 @@ final class PageRenderer {
 			return static::render( $file, $vars, 404 );
 		}
 
-		$root   = Theme::root();
+		$root   = Theme::getRootPath();
 		$header = $root . '/header.php';
 		$footer = $root . '/footer.php';
 		$body   = '';

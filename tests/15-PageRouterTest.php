@@ -160,7 +160,7 @@ test( '首页命中当前主题模板并输出最新文章，条数按主题配�
 		'radio' => array( 95 ),
 	);
 
-	foreach ( Theme::routes()['home_post_types'] as $type ) {
+	foreach ( Theme::getHomePostTypes() as $type ) {
 		foreach ( $fixtureIds[ $type ] ?? array() as $id ) {
 			assertTrue( str_contains( $home, 'href="/' . $type . '/' . $id . '"' ) );
 		}
@@ -287,7 +287,7 @@ test( 'URL 第一段可映射，旧段名不再命中详情', function (): void 
 	try {
 		tempTheme(
 			$theme,
-			"<?php\nreturn array( 'routes' => array( 'post_types' => array( 'post' => 'id', 'page' => 'post_name' ), 'segments' => array( 'post' => 'archives', 'page' => '' ) ) );\n",
+			"<?php\nreturn [ 'post_types' => [ 'post' => [ 'url_identifier' => 'id', 'url_prefix' => 'archives' ], 'page' => [ 'url_identifier' => 'post_name', 'url_prefix' => '' ] ] ];\n",
 			array( 'single.php' => "<?php echo 'MAP ' . \$view['post_type'] . ' ' . ( \$view['id'] ?? '-' ) . ' ' . ( \$view['slug'] ?? '-' );" )
 		);
 		$_SERVER['WKR_THEME'] = $theme;
@@ -560,13 +560,13 @@ test( '非法主题名不加载主题模板', function (): void {
 	}
 } );
 
-test( '主题配置改为 config.php 的 routes 段', function (): void {
+test( '主题配置平铺在 config.php 顶层', function (): void {
 	$_SERVER['WKR_THEME'] = 'default';
-	$config               = \App\Frontend\Theme::config();
+	$config               = \App\Frontend\Theme::getConfig();
 
-	assertTrue( isset( $config['routes'] ) );
-	assertTrue( is_array( \App\Frontend\Theme::routes()['post_types'] ) );
-	assertTrue( is_file( \App\Frontend\Theme::root() . '/config.php' ) );
+	assertTrue( isset( $config['post_type_url_identifier'] ) );
+	assertTrue( is_array( $config['taxonomy_post_types'] ) );
+	assertTrue( is_file( \App\Frontend\Theme::getRootPath() . '/config.php' ) );
 } );
 
 test( '分页页码从查询串进入查询偏移与模板变量', function (): void {
@@ -671,11 +671,11 @@ test( 'URL 段重复或与 taxonomy 同名时舍弃后声明者', function (): v
 	try {
 		tempTheme(
 			$theme,
-			"<?php\nreturn array( 'routes' => array( 'post_types' => array( 'post' => 'id', 'radio' => 'id', 'page' => 'post_name', 'product' => 'id' ), 'taxonomies' => array( 'news' => 'post' ), 'segments' => array( 'post' => 'stories', 'radio' => 'stories', 'page' => '', 'product' => 'news' ) ) );\n"
+			"<?php\nreturn [ 'post_types' => [ 'post' => [ 'url_identifier' => 'id', 'url_prefix' => 'stories' ], 'radio' => [ 'url_identifier' => 'id', 'url_prefix' => 'stories' ], 'page' => [ 'url_identifier' => 'post_name', 'url_prefix' => '' ], 'product' => [ 'url_identifier' => 'id', 'url_prefix' => 'news' ] ], 'taxonomies' => [ 'news' => [ 'post_types' => [ 'post' ] ] ] ];\n"
 		);
 		$_SERVER['WKR_THEME'] = $theme;
 
-		assertSame( array( 'post' => 'stories', 'page' => '' ), Theme::routes()['segments'] );
+		assertSame( array( 'post' => 'stories', 'page' => '' ), Theme::getConfig()['post_type_url_prefix'] );
 		assertSame( 'post', Permalink::typeForSegment( 'stories' ) );
 		assertSame( '', Permalink::typeForSegment( 'news' ) );
 		assertSame( '/stories/7', wkr_get_permalink( array( 'post_type' => 'post', 'ID' => 7 ) ) );
@@ -702,15 +702,15 @@ test( '非法路由配置在 debug 下汇总一条警告日志', function (): vo
 	$_SERVER['WKR_THEME'] = $theme;
 
 	try {
-		tempTheme( $theme, "<?php\nreturn array( 'routes' => array( 'post_types' => 'bad', 'segments' => 'bad' ) );\n" );
-		$config = Theme::config();
+		tempTheme( $theme, "<?php\nreturn [ 'post_types' => 'bad' ];\n" );
+		$config = Theme::getConfig();
 		$after  = is_file( $log ) ? (string) file_get_contents( $log ) : '';
 		$added  = substr( $after, strlen( $before ) );
 
-		assertTrue( str_contains( $added, '主题 ' . $theme ) );
-		assertTrue( str_contains( $added, 'post_types 不是数组' ) );
-		assertTrue( str_contains( $added, 'segments 不是数组' ) );
-		assertSame( array(), $config['routes']['post_types'] );
+		assertTrue( str_contains( $added, 'Theme ' . $theme ) );
+		assertTrue( str_contains( $added, 'post_types is not an array' ) );
+		assertTrue( str_contains( $added, 'no valid post_type declared; using default content types' ) );
+		assertSame( array( 'post' => 'id', 'page' => 'post_name' ), $config['post_type_url_identifier'] );
 	} finally {
 		if ( $previous === null ) {
 			unset( $_SERVER['WKR_THEME'] );
@@ -731,7 +731,7 @@ test( '页面模板缺失时正文与状态码都是 404', function (): void {
 	$previous = $_SERVER['WKR_THEME'] ?? null;
 
 	try {
-		tempTheme( $theme, "<?php\nreturn array( 'routes' => array() );\n" );
+		tempTheme( $theme, "<?php\nreturn [];\n" );
 		$response = frontendResponse( '/', $theme );
 
 		assertSame( 404, $response->status() );
