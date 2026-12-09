@@ -7,13 +7,13 @@ use App\Api\QueryApi;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\DB\Query\PostsQuery;
-use App\DB\Query\PostsQueryVars;
+use App\Api\Query\PostsQueryParamsParser;
 use InvalidArgumentException;
 
 /**
  * GET /api/query/posts
  *
- * 文章列表：查询串经 PostsQueryVars 转成 WP_Query 风格参数，交给 PostsQuery 执行。
+ * 文章列表：查询串经 PostsQueryParamsParser 转成 WP_Query 风格参数，交给 PostsQuery 执行。
  * items 每行附带 meta / terms；对外仍返回 has_more / page / per_page，多取一条判断 has_more。
  */
 final class Posts extends QueryApi {
@@ -28,14 +28,14 @@ final class Posts extends QueryApi {
 	}
 
 	/**
-	 * 参数转换与校验由 PostsQueryVars 完成，这里只把非法形态转成 400。
+	 * 参数转换与校验由 PostsQueryParamsParser 完成，这里只把非法形态转成 400。
 	 *
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
 	protected function validate( Request $request ): array {
 		try {
-			$args = PostsQueryVars::parse( $request->query() );
+			$args = PostsQueryParamsParser::parse( $request->query() );
 		} catch ( InvalidArgumentException $e ) {
 			throw HttpException::badRequest( 'invalid_query', $e->getMessage() );
 		}

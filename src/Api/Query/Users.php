@@ -7,13 +7,13 @@ use App\Api\QueryApi;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\DB\Query\UsersQuery;
-use App\DB\Query\UsersQueryVars;
+use App\Api\Query\UsersQueryParamsParser;
 use InvalidArgumentException;
 
 /**
  * GET /api/query/users
  *
- * 用户列表：查询串经 UsersQueryVars 转成 WP_User_Query 风格参数，交给 UsersQuery 执行。
+ * 用户列表：查询串经 UsersQueryParamsParser 转成 WP_User_Query 风格参数，交给 UsersQuery 执行。
  * items 每行附带 meta；对外仍返回 has_more / page / per_page，多取一条判断 has_more。
  * 输出列在查询层收窄到白名单，不含 user_pass 等敏感字段。
  */
@@ -29,14 +29,14 @@ final class Users extends QueryApi {
 	}
 
 	/**
-	 * 参数转换与校验由 UsersQueryVars 完成，这里只把非法形态转成 400。
+	 * 参数转换与校验由 UsersQueryParamsParser 完成，这里只把非法形态转成 400。
 	 *
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
 	protected function validate( Request $request ): array {
 		try {
-			$args = UsersQueryVars::parse( $request->query() );
+			$args = UsersQueryParamsParser::parse( $request->query() );
 		} catch ( InvalidArgumentException $e ) {
 			throw HttpException::badRequest( 'invalid_query', $e->getMessage() );
 		}

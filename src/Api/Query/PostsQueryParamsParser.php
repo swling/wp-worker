@@ -1,27 +1,30 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\DB\Query;
+namespace App\Api\Query;
 
 use InvalidArgumentException;
 
 /**
- * GET 查询串到用户查询参数的转换器。
+ * GET 查询串到 WP_Query 参数的转换器，参考 Wnd_Filter_Query::parse_query_vars。
  *
  * 参数形态转换与合规性校验都在这里完成，API 层不再重复校验：
- * - 短别名：search / pages / number 映射到 WP_User_Query 风格参数；
- * - 前缀：_user_ 映射 users 字段，_meta_ 映射等值或 EXISTS 条款；
+ * - 短别名：type / status / search / pages / number 映射到 WP_Query 参数；
+ * - 前缀：_post_ 映射 posts 字段，_meta_ 映射等值或 EXISTS 条款，_term_ 映射分类条款；
  * - 白名单键原样透传，让 date_query 等结构化参数可由调用方直接构造；
  * - 字符串 'true' / 'false' 转成布尔值；
- * - order / 分页做枚举与正整数校验。
+ * - status 默认只允许 publish，可由 filter 放行其他状态；order / 分页做枚举与正整数校验；
+ *   post_type 不设白名单。
  *
  * 白名单之外的键直接忽略：$_GET 由客户端控制，不能把任意键送进查询层。
- * 复杂结构（meta_query / date_query）支持 JSON 字符串，便于真机测试。
+ * 复杂结构（meta_query / tax_query / date_query）支持 JSON 字符串，便于真机测试。
  * 字段值合规性（如 orderby 白名单）仍由查询类负责，转换器只保证参数形态正确。
  */
-final class UsersQueryVars {
+final class PostsQueryParamsParser {
 	/** @var array<string, string> */
 	private const ALIASES = array(
+		'type'     => 'post_type',
+		'status'   => 'post_status',
 		'search'   => 's',
 		'pages'    => 'paged',
 		'number'   => 'posts_per_page',
@@ -30,14 +33,16 @@ final class UsersQueryVars {
 	);
 
 	/** @var array<int, string> */
-	private const USER_FIELDS = array(
+	private const POST_FIELDS = array(
 		'p',
-		'include',
-		'exclude',
-		'user_login',
-		'user_nicename',
-		'user_email',
-		'display_name',
+		'post_parent',
+		'author',
+		'post__in',
+		'post__not_in',
+		'post_type',
+		'post_status',
+		'post_name',
+		'name',
 		's',
 		'orderby',
 		'order',
@@ -49,12 +54,14 @@ final class UsersQueryVars {
 	/** @var array<int, string> */
 	private const PASSTHROUGH = array(
 		'p',
-		'include',
-		'exclude',
-		'user_login',
-		'user_nicename',
-		'user_email',
-		'display_name',
+		'post_parent',
+		'author',
+		'post__in',
+		'post__not_in',
+		'post_type',
+		'post_status',
+		'post_name',
+		'name',
 		's',
 		'orderby',
 		'order',
@@ -62,19 +69,25 @@ final class UsersQueryVars {
 		'paged',
 		'offset',
 		'meta_query',
+		'tax_query',
 		'date_query',
 		'cache_results',
-		'update_user_meta_cache',
+		'update_post_meta_cache',
+		'update_post_term_cache',
+		'omit_content',
 	);
 
 	/** @var array<int, string> */
-	private const BOOL_KEYS = array( 'cache_results', 'update_user_meta_cache' );
+	private const BOOL_KEYS = array( 'cache_results', 'update_post_meta_cache', 'update_post_term_cache', 'omit_content' );
 
 	/** @var array<int, string> */
-	private const JSON_KEYS = array( 'meta_query', 'date_query' );
+	private const JSON_KEYS = array( 'meta_query', 'tax_query', 'date_query' );
 
 	/** @var array<int, string> */
-	private const LIST_KEYS = array( 'include', 'exclude' );
+	private const LIST_KEYS = array( 'post__in', 'post__not_in' );
+
+	/** @var array<int, string> */
+	private const DEFAULT_STATUSES = array( 'publish' );
 
 	/** @var array<int, string> */
 	private const ORDERS = array( 'ASC', 'DESC' );
@@ -83,7 +96,7 @@ final class UsersQueryVars {
 	private const MAX_PER_PAGE     = 100;
 
 	/**
-	 * 把查询串参数转换成 UsersQuery 参数。
+	 * 把查询串参数转换成 PostsQuery 参数。
 	 *
 	 * @param array<string, mixed> $query 查询串参数，来自 Request::query()
 	 * @return array<string, mixed> 已转换的查询参数；未知键被忽略
@@ -102,8 +115,13 @@ final class UsersQueryVars {
 				continue;
 			}
 
-			if ( str_starts_with( $key, '_user_' ) ) {
-				static::setUserField( $args, substr( $key, 6 ), $value );
+			if ( str_starts_with( $key, '_term_' ) ) {
+				static::appendTerm( $args, substr( $key, 6 ), $value );
+				continue;
+			}
+
+			if ( str_starts_with( $key, '_post_' ) ) {
+				static::setPostField( $args, substr( $key, 6 ), $value );
 				continue;
 			}
 
@@ -116,32 +134,10 @@ final class UsersQueryVars {
 
 		static::validateScalar( $args, 's', 'search' );
 		static::normalizePagination( $args );
+		static::normalizeStatus( $args );
 		static::normalizeOrder( $args );
 
 		return $args;
-	}
-
-	/**
-	 * 按参数类别规整值：结构化参数解 JSON，ID 列表按逗号拆分。
-	 *
-	 * @param string $key   参数名
-	 * @param mixed  $value 查询串值
-	 * @return mixed 规整后的值
-	 */
-	private static function normalizeValue( string $key, mixed $value ): mixed {
-		if ( in_array( $key, static::BOOL_KEYS, true ) ) {
-			return static::normalizeScalar( $value );
-		}
-
-		if ( in_array( $key, static::JSON_KEYS, true ) ) {
-			return static::decodeJson( $key, $value );
-		}
-
-		if ( in_array( $key, static::LIST_KEYS, true ) ) {
-			return static::splitIds( $value );
-		}
-
-		return $value;
 	}
 
 	/**
@@ -157,6 +153,29 @@ final class UsersQueryVars {
 
 		if ( $value === 'true' ) {
 			return true;
+		}
+
+		return $value;
+	}
+
+	/**
+	 * 按参数类别规整值：结构化参数解 JSON，ID 列表按逗号拆分。
+	 *
+	 * @param string $key   参数名
+	 * @param mixed  $value 归一化后的值
+	 * @return mixed 规整后的值
+	 */
+	private static function normalizeValue( string $key, mixed $value ): mixed {
+		if ( in_array( $key, static::BOOL_KEYS, true ) ) {
+			return static::normalizeScalar( $value );
+		}
+
+		if ( in_array( $key, static::JSON_KEYS, true ) ) {
+			return static::decodeJson( $key, $value );
+		}
+
+		if ( in_array( $key, static::LIST_KEYS, true ) ) {
+			return static::splitIds( $value );
 		}
 
 		return $value;
@@ -239,15 +258,31 @@ final class UsersQueryVars {
 	}
 
 	/**
-	 * 写入一个 users 字段，字段必须在白名单内。
+	 * 追加一条 tax_query 条款；数字按 term_id，其余按 slug 匹配。
+	 *
+	 * @param array<string, mixed> $args     目标参数数组，按引用修改
+	 * @param string               $taxonomy 分类法名
+	 * @param mixed                $value    查询值
+	 * @return void 无返回值
+	 */
+	private static function appendTerm( array &$args, string $taxonomy, mixed $value ): void {
+		$args['tax_query'][] = array(
+			'taxonomy' => $taxonomy,
+			'field'    => is_numeric( $value ) ? 'term_id' : 'slug',
+			'terms'    => $value,
+		);
+	}
+
+	/**
+	 * 写入一个 posts 字段，字段必须在白名单内。
 	 *
 	 * @param array<string, mixed> $args  目标参数数组，按引用修改
-	 * @param string               $field users 字段名
+	 * @param string               $field posts 字段名
 	 * @param mixed                $value 查询值
 	 * @return void 无返回值
 	 */
-	private static function setUserField( array &$args, string $field, mixed $value ): void {
-		if ( ! in_array( $field, static::USER_FIELDS, true ) ) {
+	private static function setPostField( array &$args, string $field, mixed $value ): void {
+		if ( ! in_array( $field, static::POST_FIELDS, true ) ) {
 			return;
 		}
 
@@ -304,8 +339,8 @@ final class UsersQueryVars {
 	/**
 	 * 空值取默认值；非空必须是正整数，否则返回 null。
 	 *
-	 * @param mixed $value   查询串值
-	 * @param int   $default 缺省值
+	 * @param mixed $value    查询串值
+	 * @param int   $default  缺省值
 	 * @return ?int 规范化后的正整数，非法值返回 null
 	 */
 	private static function positiveInt( mixed $value, int $default ): ?int {
@@ -322,6 +357,47 @@ final class UsersQueryVars {
 		}
 
 		return (int) $value;
+	}
+
+	/**
+	 * 允许查询的状态默认只有 publish，外部可通过 filter 放行其他状态。
+	 *
+	 * @return array<int, string> 允许的状态列表
+	 */
+	private static function allowedStatuses(): array {
+		$statuses = apply_filters( 'wkr_posts_public_statuses', static::DEFAULT_STATUSES );
+
+		if ( ! is_array( $statuses ) ) {
+			return static::DEFAULT_STATUSES;
+		}
+
+		$allowed = array();
+
+		foreach ( $statuses as $status ) {
+			if ( ! is_string( $status ) ) {
+				continue;
+			}
+
+			$allowed[] = $status;
+		}
+
+		return $allowed;
+	}
+
+	/**
+	 * 状态必须在允许的列表中，默认 publish。
+	 *
+	 * @param array<string, mixed> $args 目标参数数组，按引用修改
+	 * @return void 无返回值
+	 */
+	private static function normalizeStatus( array &$args ): void {
+		$status = (string) ( $args['post_status'] ?? 'publish' );
+
+		if ( ! in_array( $status, static::allowedStatuses(), true ) ) {
+			throw new InvalidArgumentException( 'status 不在允许的范围内' );
+		}
+
+		$args['post_status'] = $status;
 	}
 
 	/**

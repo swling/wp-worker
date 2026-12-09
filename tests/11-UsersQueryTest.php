@@ -8,7 +8,7 @@ use App\Http\Request;
 use App\Router;
 use App\DB\Table\Wpdb;
 use App\DB\Query\UsersQuery;
-use App\DB\Query\UsersQueryVars;
+use App\Api\Query\UsersQueryParamsParser;
 
 /**
  * 独立的 users 查询夹具：SQLite 内存库建完整 users 列，验证敏感列不外泄。
@@ -315,7 +315,7 @@ test( 'MetaDataLoader：配置项缺失抛参数异常', static function (): voi
 	assertThrows( InvalidArgumentException::class, static fn () => new App\DB\Query\MetaDataLoader( new App\DB\Table\UserMeta(), array() ) );
 } );
 
-test( 'UsersQueryVars：短别名、前缀与布尔字符串', static function (): void {
+test( 'UsersQueryParamsParser：短别名、前缀与布尔字符串', static function (): void {
 	assertSame(
 		array(
 			's'               => 'Alice',
@@ -324,7 +324,7 @@ test( 'UsersQueryVars：短别名、前缀与布尔字符串', static function (
 			'order'           => 'ASC',
 			'update_user_meta_cache' => false,
 		),
-		UsersQueryVars::parse( array(
+		UsersQueryParamsParser::parse( array(
 			'search'                 => 'Alice',
 			'pages'                  => '2',
 			'number'                 => '5',
@@ -333,7 +333,7 @@ test( 'UsersQueryVars：短别名、前缀与布尔字符串', static function (
 		) )
 	);
 
-	$args = UsersQueryVars::parse( array(
+	$args = UsersQueryParamsParser::parse( array(
 		'_meta_locale'   => 'zh_CN',
 		'_meta_level'    => 'exists',
 		'_user_include'  => '7,8,9',
@@ -346,9 +346,9 @@ test( 'UsersQueryVars：短别名、前缀与布尔字符串', static function (
 	assertFalse( array_key_exists( 'unknown', $args ) );
 } );
 
-test( 'UsersQueryVars：JSON 结构化参数与非法值', static function (): void {
+test( 'UsersQueryParamsParser：JSON 结构化参数与非法值', static function (): void {
 	$dateQuery = array( array( 'after' => '2026-01-01 00:00:00' ) );
-	$args      = UsersQueryVars::parse( array(
+	$args      = UsersQueryParamsParser::parse( array(
 		'meta_query'    => json_encode( array( array( 'key' => 'locale', 'value' => 'en_US' ) ) ),
 		'date_query'    => json_encode( $dateQuery ),
 		'unknown_param' => 'ignored',
@@ -358,9 +358,9 @@ test( 'UsersQueryVars：JSON 结构化参数与非法值', static function (): v
 	assertSame( $dateQuery, $args['date_query'] );
 	assertFalse( array_key_exists( 'unknown_param', $args ) );
 
-	assertThrows( InvalidArgumentException::class, static fn () => UsersQueryVars::parse( array( 'meta_query' => 'not json' ) ) );
-	assertThrows( InvalidArgumentException::class, static fn () => UsersQueryVars::parse( array( 'include' => '1,a' ) ) );
-	assertThrows( InvalidArgumentException::class, static fn () => UsersQueryVars::parse( array( 'order' => 'SIDEWAYS' ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => UsersQueryParamsParser::parse( array( 'meta_query' => 'not json' ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => UsersQueryParamsParser::parse( array( 'include' => '1,a' ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => UsersQueryParamsParser::parse( array( 'order' => 'SIDEWAYS' ) ) );
 } );
 
 test( 'Users 接口：列表分页、meta 与搜索', static function (): void {

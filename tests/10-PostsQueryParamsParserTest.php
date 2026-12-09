@@ -5,7 +5,7 @@ use App\Config;
 use App\DB\Database;
 use App\Http\Request;
 use App\Router;
-use App\DB\Query\PostsQueryVars;
+use App\Api\Query\PostsQueryParamsParser;
 
 /**
  * 执行 Posts 接口并取回响应信封；Redis 关闭以绕过 QueryCache。
@@ -47,7 +47,7 @@ function postsApiResponse( array $query ): array {
 	return is_array( $decoded ) ? $decoded : array();
 }
 
-test( 'PostsQueryVars：短别名与布尔字符串', static function (): void {
+test( 'PostsQueryParamsParser：短别名与布尔字符串', static function (): void {
 	assertSame(
 		array(
 			'post_type'              => 'page',
@@ -58,7 +58,7 @@ test( 'PostsQueryVars：短别名与布尔字符串', static function (): void {
 			'update_post_term_cache' => false,
 			'order'                  => 'DESC',
 		),
-		PostsQueryVars::parse( array(
+		PostsQueryParamsParser::parse( array(
 			'type'                   => 'page',
 			'status'                 => 'publish',
 			'search'                 => 'Alpha',
@@ -69,8 +69,8 @@ test( 'PostsQueryVars：短别名与布尔字符串', static function (): void {
 	);
 } );
 
-test( 'PostsQueryVars：_meta_ / _term_ / _post_ 前缀', static function (): void {
-	$args = PostsQueryVars::parse( array(
+test( 'PostsQueryParamsParser：_meta_ / _term_ / _post_ 前缀', static function (): void {
+	$args = PostsQueryParamsParser::parse( array(
 		'_meta_color'    => 'blue',
 		'_meta_price'    => 'exists',
 		'_meta_extra'    => 'not_exists',
@@ -91,13 +91,13 @@ test( 'PostsQueryVars：_meta_ / _term_ / _post_ 前缀', static function (): vo
 	assertFalse( array_key_exists( 'unknown', $args ) );
 } );
 
-test( 'PostsQueryVars：白名单与 JSON 结构化参数', static function (): void {
+test( 'PostsQueryParamsParser：白名单与 JSON 结构化参数', static function (): void {
 	$metaQuery  = array( array( 'key' => 'price', 'value' => 10.5, 'compare' => '>', 'type' => 'NUMERIC' ) );
 	$taxQuery   = array( 'relation' => 'OR', array( 'taxonomy' => 'category', 'terms' => array( 10 ) ) );
 	$dateQuery  = array( array( 'year' => 2026, 'month' => 1 ) );
 	$extra      = 'ignored';
 
-	$args = PostsQueryVars::parse( array(
+	$args = PostsQueryParamsParser::parse( array(
 		'meta_query'    => json_encode( $metaQuery ),
 		'tax_query'     => json_encode( $taxQuery ),
 		'date_query'    => json_encode( $dateQuery ),
@@ -114,7 +114,7 @@ test( 'PostsQueryVars：白名单与 JSON 结构化参数', static function (): 
 	assertFalse( array_key_exists( 'unknown_param', $args ) );
 } );
 
-test( 'PostsQueryVars：搜索词 false 不被当成布尔开关', static function (): void {
+test( 'PostsQueryParamsParser：搜索词 false 不被当成布尔开关', static function (): void {
 	$allow = static fn (): array => array( 'color', 'price' );
 	add_filter( 'wkr_posts_public_meta', $allow );
 
@@ -132,26 +132,26 @@ test( 'PostsQueryVars：搜索词 false 不被当成布尔开关', static functi
 	}
 } );
 
-test( 'PostsQueryVars：status 默认仅 publish，filter 可放行其他状态', static function (): void {
-	assertSame( 'publish', PostsQueryVars::parse( array() )['post_status'] );
-	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryVars::parse( array( 'status' => 'draft' ) ) );
+test( 'PostsQueryParamsParser：status 默认仅 publish，filter 可放行其他状态', static function (): void {
+	assertSame( 'publish', PostsQueryParamsParser::parse( array() )['post_status'] );
+	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryParamsParser::parse( array( 'status' => 'draft' ) ) );
 
 	$allow = static fn ( array $statuses ): array => array( ...$statuses, 'draft' );
 	add_filter( 'wkr_posts_public_statuses', $allow );
 
 	try {
-		assertSame( 'draft', PostsQueryVars::parse( array( 'status' => 'draft' ) )['post_status'] );
+		assertSame( 'draft', PostsQueryParamsParser::parse( array( 'status' => 'draft' ) )['post_status'] );
 	} finally {
 		remove_filter( 'wkr_posts_public_statuses', $allow );
 	}
 
-	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryVars::parse( array( 'status' => 'draft' ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryParamsParser::parse( array( 'status' => 'draft' ) ) );
 } );
 
-test( 'PostsQueryVars：非法值抛异常', static function (): void {
-	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryVars::parse( array( 'meta_query' => 'not json' ) ) );
-	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryVars::parse( array( 'post__in' => '1,a' ) ) );
-	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryVars::parse( array( 'date_query' => 123 ) ) );
+test( 'PostsQueryParamsParser：非法值抛异常', static function (): void {
+	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryParamsParser::parse( array( 'meta_query' => 'not json' ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryParamsParser::parse( array( 'post__in' => '1,a' ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryParamsParser::parse( array( 'date_query' => 123 ) ) );
 } );
 
 test( 'Posts 接口：基础列表与分页 has_more', static function (): void {
@@ -262,9 +262,9 @@ test( 'Posts 接口：白名单决定公开哪些 meta，缓存开关不影响�
 	}
 } );
 
-test( 'PostsQueryVars：omit_content 布尔转换', static function (): void {
-	assertTrue( PostsQueryVars::parse( array( 'omit_content' => 'true' ) )['omit_content'] );
-	assertFalse( PostsQueryVars::parse( array( 'omit_content' => 'false' ) )['omit_content'] );
+test( 'PostsQueryParamsParser：omit_content 布尔转换', static function (): void {
+	assertTrue( PostsQueryParamsParser::parse( array( 'omit_content' => 'true' ) )['omit_content'] );
+	assertFalse( PostsQueryParamsParser::parse( array( 'omit_content' => 'false' ) )['omit_content'] );
 } );
 
 test( 'Posts 接口：omit_content 开启后正文不落地', static function (): void {

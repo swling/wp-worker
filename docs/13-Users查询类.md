@@ -7,7 +7,7 @@
 - `src/DB/Query/UsersQuery.php`：编排类，提供 users 绑定、钩子名、默认参数与输出列白名单。
 - `src/DB/Query/UsersFieldQuery.php`：users 表字段条件，如主键、包含排除、登录名、邮箱、显示名与搜索。
 - `src/DB/Query/UserDataLoader.php`：结果集的 usermeta 批量预取与按 user_id 读取 meta；meta 链路委托共用的 `MetaDataLoader`。
-- `src/DB/Query/UsersQueryVars.php`：GET 查询串到查询参数的转换器。
+- `src/Api/Query/UsersQueryParamsParser.php`：GET 查询串到查询参数的转换器。
 
 排序、分页、SQL 拼装、meta_query / date_query 由 `AbstractQuery` 统一处理；表、主键、外键与字段白名单由 `UsersQuery::makeBindings()` 注入。
 
@@ -61,7 +61,7 @@ meta_query 走 usermeta 表，外键 `user_id`，用 EXISTS 子查询，运算�
 
 ## 7. GET 参数转换
 
-`UsersQueryVars::parse()` 把查询串转成查询参数，字段形态与合规校验都在这里完成，接口层只把 `InvalidArgumentException` 转成 400：
+`UsersQueryParamsParser::parse()` 把查询串转成查询参数，字段形态与合规校验都在这里完成，接口层只把 `InvalidArgumentException` 转成 400：
 
 - 短别名：`search`→`s`、`pages` / `page`→`paged`、`number` / `per_page`→`posts_per_page`。
 - 前缀：`_user_{field}` 映射 users 字段，`_meta_{key}` 映射等值或存在性条款（值 `exists` / `not_exists` 转 `EXISTS` / `NOT EXISTS`）。

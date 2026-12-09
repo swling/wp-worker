@@ -54,7 +54,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 
 文章状态默认只放行 `publish`：
 
-- `wkr_posts_public_statuses`（filter）：`src/DB/Query/PostsQueryVars.php` 校验公开请求的状态参数时触发，值为 `array( 'publish' )`。回调返回允许的状态数组，非数组回落默认值。只影响公开请求，`context=admin` 的管理员查询不走这里。
+- `wkr_posts_public_statuses`（filter）：`src/Api/Query/PostsQueryParamsParser.php` 校验公开请求的状态参数时触发，值为 `array( 'publish' )`。回调返回允许的状态数组，非数组回落默认值。只影响公开请求，`context=admin` 的管理员查询不走这里。
 
 ## 4. 横切项
 
@@ -102,7 +102,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 
 - 清单对应的触发点：`src/DB/Row.php`、`src/DB/Query/AbstractQuery.php`、`src/Cache/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`、`src/Frontend/PageRouter.php`
 - 翻译 filter 触发点：`src/Function/i18n.php`；面板菜单与每页条数 filter 触发点：`dashboard/index.php`
-- meta 白名单触发点：`src/DB/Query/MetaDataLoader.php` 的 `publicMetaKeys()`，filter 名由 `PostDataLoader` / `UserDataLoader` 构造时以 `filter` 选项传入；状态白名单触发点：`src/DB/Query/PostsQueryVars.php` 的 `allowedStatuses()`。
+- meta 白名单触发点：`src/DB/Query/MetaDataLoader.php` 的 `publicMetaKeys()`，filter 名由 `PostDataLoader` / `UserDataLoader` 构造时以 `filter` 选项传入；状态白名单触发点：`src/Api/Query/PostsQueryParamsParser.php` 的 `allowedStatuses()`。
 - 查询层标签声明：`src/DB/Query/PostsQuery.php`、`src/DB/Query/UsersQuery.php` 的 `hooks()`；触发点在 `AbstractQuery::query()`
 - 数据访问层 `{object}` 取值：`src/DB/Table/` 各子类的 `$object`
 - 机制与约束：`docs/10-Hook钩子.md`
