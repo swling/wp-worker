@@ -66,6 +66,20 @@ test( '列表筛选变化经公共层回写参数，普通页面仍可本地重�
 	assertTrue( str_contains( $shell, 'setParamsChangeHandler( function ( modulePath, moduleParams )' ) );
 } );
 
+test( '模块重复注册保留首次实现并告警', function (): void {
+	$common = (string) file_get_contents( dirname( __DIR__ ) . '/assets/wkr.js' );
+
+	$guardAt   = strpos( $common, 'Object.prototype.hasOwnProperty.call( components, modulePath )' );
+	$warningAt = strpos( $common, "console.warn( 'Module already registered: ' + modulePath );" );
+	$assignAt  = strpos( $common, 'components[ modulePath ] = componentOptions;' );
+
+	assertTrue( $guardAt !== false );
+	assertTrue( $warningAt !== false );
+	assertTrue( $assignAt !== false );
+	assertTrue( $guardAt < $warningAt );
+	assertTrue( $warningAt < $assignAt );
+} );
+
 test( '未定义的模块类返回 404，非法类名返回 404', function (): void {
 	$missing = moduleDispatch( '/api/module/missing' );
 

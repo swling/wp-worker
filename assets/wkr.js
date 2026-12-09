@@ -204,6 +204,12 @@
 			return;
 		}
 
+		// 同一路径重复注册时保留首次实现，避免后加载脚本静默顶替正在使用的组件。
+		if ( Object.prototype.hasOwnProperty.call( components, modulePath ) ) {
+			console.warn( 'Module already registered: ' + modulePath );
+			return;
+		}
+
 		if ( typeof componentOptions.template !== 'string' ) {
 			componentOptions.template = getModuleTemplate( modulePath );
 		}
