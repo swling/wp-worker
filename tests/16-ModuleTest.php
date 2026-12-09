@@ -50,7 +50,20 @@ test( '面板对未知模块不回退到菜单首项，交由接口报错', func
 	$app = (string) file_get_contents( dirname( __DIR__ ) . '/dashboard/app.js' );
 
 	assertTrue( str_contains( $app, 'indexOf( parsed.module ) >= 0' ) === false );
-	assertTrue( str_contains( $app, "parsed.module === '' ? ( menuModulePaths[ 0 ] || '' ) : parsed.module" ) );
+	assertTrue( str_contains( $app, "parsedHash.module === '' ? ( menuModulePaths[ 0 ] || '' ) : parsedHash.module" ) );
+} );
+
+test( '列表筛选变化经公共层回写参数，普通页面仍可本地重查', function (): void {
+	$listScript = (string) file_get_contents( dirname( __DIR__ ) . '/assets/list.js' );
+	$common     = (string) file_get_contents( dirname( __DIR__ ) . '/assets/wkr.js' );
+	$shell      = (string) file_get_contents( dirname( __DIR__ ) . '/dashboard/app.js' );
+
+	assertTrue( str_contains( $listScript, 'onParamsChange: {' ) );
+	assertTrue( str_contains( $listScript, 'this.onParamsChange( Object.assign( {}, this.filters ) )' ) );
+	assertTrue( str_contains( $listScript, 'Number( this.filters.page ) + 1' ) );
+	assertTrue( str_contains( $listScript, 'Number( this.filters.page ) || 1' ) );
+	assertTrue( str_contains( $common, 'setParamsChangeHandler: setParamsChangeHandler' ) );
+	assertTrue( str_contains( $shell, 'setParamsChangeHandler( function ( modulePath, moduleParams )' ) );
 } );
 
 test( '未定义的模块类返回 404，非法类名返回 404', function (): void {

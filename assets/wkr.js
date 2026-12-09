@@ -127,6 +127,7 @@
  * → 脚本执行时 register(component) → createApp 把组件渲染进容器
  * → 同容器旧实例先 disposeInstance → 新实例加入 instances 并观察容器是否被移除。
  * 脚本不直接渲染，只通过 register 交出组件选项；模板来自接口返回的 structure.template。
+ * 宿主注册 setParamsChangeHandler 后，模块参数变化经此回传，用于写回 hash 等宿主状态。
  */
 ( function () {
 	'use strict';
@@ -142,14 +143,14 @@
 	const loading    = Object.create( null );
 	const instances  = new Set();
 
-	let apiBase = '/api';
+	let paramsChangeHandler = null;
 
-	function configure( options ) {
-		const settings = options || {};
-
-		if ( typeof settings.base === 'string' && settings.base !== '' ) {
-			apiBase = settings.base;
-		}
+	/*
+	 * 宿主页面可注册参数变化处理器（面板用它把筛选写回 hash）。
+	 * 未注册时模块自己按本地筛选重查，因此同一模块在普通页面或弹窗里照常工作。
+	 */
+	function setParamsChangeHandler( handler ) {
+		paramsChangeHandler = typeof handler === 'function' ? handler : null;
 	}
 
 	/*
@@ -353,10 +354,6 @@
 
 		instances.delete( instanceHandle );
 
-		if ( instanceHandle.removalObserver ) {
-			instanceHandle.removalObserver.disconnect();
-		}
-
 		instanceHandle.app.unmount();
 
 		if ( instanceHandle.host.parentNode ) {
@@ -391,7 +388,7 @@
 	 * 把模块挂到任意容器：容器里的旧模块先销毁，再创建独立实例。
 	 * 返回的 moduleHandle 可主动 refresh / setParams / unmount，供弹窗与宿主页面使用。
 	 */
-	async function renderModule( container, modulePath, params, options ) {
+	async function renderModule( container, modulePath, params ) {
 		const containerEl = typeof container === 'string' ? document.querySelector( container ) : container;
 
 		if ( ! containerEl || typeof modulePath !== 'string' || modulePath === '' ) {
@@ -410,15 +407,23 @@
 			moduleData: loadedModule.moduleData || {},
 		} );
 
-		const moduleHandle = { modulePath, container: containerEl, state: moduleState, app: null, host: null, removalObserver: null };
+		const moduleHandle = { modulePath, container: containerEl, state: moduleState, app: null, host: null };
 
 		moduleHandle.app = Vue.createApp( {
 			render() {
-				return Vue.h( loadedModule.component, {
+				const componentProps = {
 					params: moduleState.params,
 					revision: moduleState.revision,
 					moduleData: moduleState.moduleData,
-				} );
+				};
+
+				if ( paramsChangeHandler ) {
+					componentProps.onParamsChange = function ( moduleParams ) {
+						paramsChangeHandler( modulePath, moduleParams );
+					};
+				}
+
+				return Vue.h( loadedModule.component, componentProps );
 			},
 		} );
 
@@ -475,7 +480,7 @@
 			'</div>';
 	}
 
-	async function modal( modulePath, params ) {
+	async function openModal( modulePath, params ) {
 		let modalRoot = document.querySelector( '#wkr-module-modal' );
 
 		if ( ! modalRoot ) {
@@ -486,7 +491,16 @@
 		modalRoot.classList.add( 'is-active' );
 
 		const modalEntry = modalRoot.querySelector( '.modal-entry' );
-		const moduleHandle = await renderModule( modalEntry, modulePath, params );
+
+		let moduleHandle;
+
+		try {
+			moduleHandle = await renderModule( modalEntry, modulePath, params );
+		} catch ( error ) {
+			modalRoot.classList.remove( 'is-active' );
+			throw error;
+		}
+
 		const closeModal = function () {
 			modalRoot.classList.remove( 'is-active' );
 			moduleHandle.unmount();
@@ -499,11 +513,11 @@
 	}
 
 	window.WKR_MODULES = {
-		configure: configure,
+		setParamsChangeHandler: setParamsChangeHandler,
 		register: register,
 		getModuleTemplate: getModuleTemplate,
 		render: renderModule,
-		modal: modal,
+		openModal: openModal,
 	};
 
 } )();

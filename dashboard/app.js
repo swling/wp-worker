@@ -17,18 +17,18 @@
 	const mobileQuery     = window.matchMedia( '(max-width: 1024px)' );
 	const menuModulePaths = [];
 
-	function collectMenuModulePaths( items ) {
-		items.forEach( function ( item ) {
-			if ( ! item || typeof item !== 'object' ) {
+	function collectMenuModulePaths( menuItems ) {
+		menuItems.forEach( function ( menuItem ) {
+			if ( ! menuItem || typeof menuItem !== 'object' ) {
 				return;
 			}
 
-			if ( item.id ) {
-				menuModulePaths.push( item.id );
+			if ( menuItem.id ) {
+				menuModulePaths.push( menuItem.id );
 			}
 
-			if ( Array.isArray( item.children ) ) {
-				collectMenuModulePaths( item.children );
+			if ( Array.isArray( menuItem.children ) ) {
+				collectMenuModulePaths( menuItem.children );
 			}
 		} );
 	}
@@ -40,68 +40,68 @@
 	let loadSeq          = 0;
 	let loadChain        = Promise.resolve();
 
-	function request( path, params, options ) {
-		return window.WKR_API.request( path, params, options );
+	function request( apiPath, params, options ) {
+		return window.WKR_API.request( apiPath, params, options );
 	}
 
 	function parseHash() {
-		const raw = window.location.hash.slice( 1 );
+		const rawHash = window.location.hash.slice( 1 );
 
-		if ( raw === '' ) {
+		if ( rawHash === '' ) {
 			return { module: '', params: {} };
 		}
 
-		const query  = new URLSearchParams( raw );
-		const plain  = raw.split( '&' )[ 0 ].split( '=' )[ 0 ];
-		let module   = query.get( 'module' ) || '';
+		const hashQuery       = new URLSearchParams( rawHash );
+		const plainModulePath = rawHash.split( '&' )[ 0 ].split( '=' )[ 0 ];
+		let modulePath        = hashQuery.get( 'module' ) || '';
 
-		if ( module === '' && menuModulePaths.indexOf( plain ) >= 0 ) {
-			module = plain;
+		if ( modulePath === '' && menuModulePaths.indexOf( plainModulePath ) >= 0 ) {
+			modulePath = plainModulePath;
 		}
 
-		const params = {};
+		const parsedParams = {};
 
-		query.forEach( function ( value, key ) {
-			if ( key !== 'module' && value !== '' ) {
-				params[ key ] = value;
+		hashQuery.forEach( function ( paramValue, paramName ) {
+			if ( paramName !== 'module' && paramValue !== '' ) {
+				parsedParams[ paramName ] = paramValue;
 			}
 		} );
 
-		return { module: module, params: params };
+		return { module: modulePath, params: parsedParams };
 	}
 
-	function setParams( patch ) {
-		const parsed     = parseHash();
-		const modulePath = parsed.module || activeModulePath;
-		const query      = new URLSearchParams();
+	function setParams( paramPatch ) {
+		const parsedHash = parseHash();
+		const modulePath = parsedHash.module || activeModulePath;
+		const nextQuery  = new URLSearchParams();
 
 		if ( modulePath ) {
-			query.set( 'module', modulePath );
+			nextQuery.set( 'module', modulePath );
 		}
 
-		Object.keys( parsed.params ).forEach( function ( key ) {
-			query.set( key, parsed.params[ key ] );
+		Object.keys( parsedHash.params ).forEach( function ( paramName ) {
+			nextQuery.set( paramName, parsedHash.params[ paramName ] );
 		} );
 
-		Object.keys( patch || {} ).forEach( function ( key ) {
-			const value = patch[ key ];
+		Object.keys( paramPatch || {} ).forEach( function ( paramName ) {
+			const paramValue = paramPatch[ paramName ];
 
-			if ( value === '' || value === null || value === undefined ) {
-				query.delete( key );
+			if ( paramValue === '' || paramValue === null || paramValue === undefined ) {
+				nextQuery.delete( paramName );
 				return;
 			}
 
-			query.set( key, String( value ) );
+			nextQuery.set( paramName, String( paramValue ) );
 		} );
 
-		const next = query.toString();
+		const nextHash = nextQuery.toString();
 
-		if ( next === window.location.hash.slice( 1 ) ) {
+		if ( nextHash === window.location.hash.slice( 1 ) ) {
 			refresh();
 			return;
 		}
 
-		window.location.hash = '#' + next;
+		window.location.hash = '#' + nextHash;
 	}
 
 	function refresh() {
@@ -118,7 +118,13 @@
 
 	activeModulePath = initialModulePath;
 
-	window.WKR_MODULES.configure( { base: '/api' } );
+	window.WKR_MODULES.setParamsChangeHandler( function ( modulePath, moduleParams ) {
+		if ( modulePath !== activeModulePath ) {
+			return;
+		}
+
+		setParams( moduleParams );
+	} );
 
 	const app = Vue.createApp( {
 		data() {
@@ -141,54 +147,54 @@
 		},
 		computed: {
 			groups() {
-				const grouped = new Map();
+				const groupedMenu = new Map();
 
-				this.menu.forEach( function ( item ) {
-					const name = item.group || '';
+				this.menu.forEach( function ( menuItem ) {
+					const groupName = menuItem.group || '';
 
-					if ( ! grouped.has( name ) ) {
-						grouped.set( name, [] );
+					if ( ! groupedMenu.has( groupName ) ) {
+						groupedMenu.set( groupName, [] );
 					}
 
-					grouped.get( name ).push( item );
+					groupedMenu.get( groupName ).push( menuItem );
 				} );
 
-				return Array.from( grouped, function ( entry ) {
-					return { name: entry[ 0 ], items: entry[ 1 ] };
+				return Array.from( groupedMenu, function ( groupItem ) {
+					return { name: groupItem[ 0 ], items: groupItem[ 1 ] };
 				} );
 			},
 		},
 		methods: {
-			switchLocale( value ) {
-				if ( ! value || value === this.locale ) {
+			switchLocale( localeValue ) {
+				if ( ! localeValue || localeValue === this.locale ) {
 					return;
 				}
 
 				const maxAge = 3600 * 24 * 365;
 
-				document.cookie = 'wkr_lang=' + encodeURIComponent( value ) + '; path=/; max-age=' + maxAge + '; samesite=Lax';
-				this.locale = value;
+				document.cookie = 'wkr_lang=' + encodeURIComponent( localeValue ) + '; path=/; max-age=' + maxAge + '; samesite=Lax';
+				this.locale = localeValue;
 
 				const url = new URL( window.location.href );
 
-				url.searchParams.set( 'lang', value );
+				url.searchParams.set( 'lang', localeValue );
 				window.location.assign( url.href );
 			},
 			loadCurrent() {
-				const host = this.$refs.moduleHost;
+				const moduleHost = this.$refs.moduleHost;
 
-				if ( ! host || this.current === '' ) {
+				if ( ! moduleHost || this.current === '' ) {
 					return Promise.resolve();
 				}
 
-				const seq        = ++loadSeq;
-				const modulePath = this.current;
-				const params     = Object.assign( {}, this.params );
+				const loadSequence = ++loadSeq;
+				const modulePath   = this.current;
+				const params       = Object.assign( {}, this.params );
 
 				// 挂载串行化：排队期间若已有更新的请求，本次直接跳过，不发起 render。
 				// render 内部会 dispose 同容器旧实例，若让过期请求完成会销毁新挂载的实例。
 				loadChain = loadChain.then( async () => {
-					if ( seq !== loadSeq ) {
+					if ( loadSequence !== loadSeq ) {
 						return;
 					}
 
@@ -196,9 +202,9 @@
 					this.error   = '';
 
 					try {
-						moduleHandle = await window.WKR_MODULES.render( host, modulePath, params );
-					} catch ( e ) {
-						if ( seq !== loadSeq ) {
+						moduleHandle = await window.WKR_MODULES.render( moduleHost, modulePath, params );
+					} catch ( error ) {
+						if ( loadSequence !== loadSeq ) {
 							return;
 						}
 
@@ -208,9 +214,9 @@
 							moduleHandle = null;
 						}
 
-						this.error = e.message;
+						this.error = error.message;
 					} finally {
-						if ( seq === loadSeq ) {
+						if ( loadSequence === loadSeq ) {
 							this.loading = false;
 						}
 					}
@@ -219,22 +225,22 @@
 				return loadChain;
 			},
 			syncRoute() {
-				const parsed     = parseHash();
-				const modulePath = parsed.module === '' ? ( menuModulePaths[ 0 ] || '' ) : parsed.module;
+				const parsedHash = parseHash();
+				const modulePath = parsedHash.module === '' ? ( menuModulePaths[ 0 ] || '' ) : parsedHash.module;
 
 				if ( modulePath !== this.current || ! moduleHandle ) {
 					this.current     = modulePath;
-					this.params      = parsed.params;
+					this.params      = parsedHash.params;
 					activeModulePath = modulePath;
 					this.loadCurrent();
 					return;
 				}
 
-				this.params = parsed.params;
-				moduleHandle.setParams( parsed.params );
+				this.params = parsedHash.params;
+				moduleHandle.setParams( parsedHash.params );
 			},
-			iconFor( item ) {
-				return item.icon ? 'fa-' + item.icon : 'fa-file-lines';
+			iconFor( menuItem ) {
+				return menuItem.icon ? 'fa-' + menuItem.icon : 'fa-file-lines';
 			},
 			isActive( id ) {
 				return id === this.current;
@@ -259,8 +265,8 @@
 				try {
 					await window.WKR_API.login( this.loginForm.username, this.loginForm.password );
 					window.location.reload();
-				} catch ( e ) {
-					this.loginError = e.message;
+				} catch ( error ) {
+					this.loginError = error.message;
 				} finally {
 					this.loginBusy = false;
 				}
@@ -288,11 +294,10 @@
 	window.WKR_ADMIN = {
 		register: window.WKR_MODULES.register,
 		getModuleTemplate: window.WKR_MODULES.getModuleTemplate,
-		listModule: null,
 		request: request,
 		setParams: setParams,
-		formatDate( value ) {
-			return value ? String( value ).slice( 0, 16 ) : '-';
+		formatDate( dateValue ) {
+			return dateValue ? String( dateValue ).slice( 0, 16 ) : '-';
 		},
 		refresh: refresh,
 	};

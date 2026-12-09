@@ -5,11 +5,11 @@
  * component options，任何容器挂载本模块都能复用。具体列表只声明接口路径、
  * 默认筛选、额外查询参数与列渲染。
  *
- * 流程：config 决定 endpoint、默认筛选、附加查询与列渲染 → 生成组件选项；
+ * 流程：listConfig 决定 endpoint、默认筛选、附加查询与列渲染 → 生成组件选项；
  * mounted 与 revision 变化触发 load()，update() 改筛选（非翻页回第一页），
  * prev/next 改页码。load() 用自增 requestId 防串，只让最新回包写状态。
  * 查询参数由 queryParams 统一拼入 per_page 与 omit_content；组件选项交回 register 后，
- * id 与模板由公共层按脚本路径注入，config 不再声明 id。
+ * modulePath 与模板由公共层按脚本路径注入，listConfig 不再声明 modulePath。
  */
 ( function () {
 	'use strict';
@@ -18,65 +18,75 @@
 		return;
 	}
 
-	window.WKR_MODULES.listModule = function ( config ) {
-		const endpoint   = config.endpoint || '';
-		const defaults   = config.defaults || {};
-		const perPage    = config.perPage || 20;
-		const extraQuery = config.queryParams || {};
+	window.WKR_MODULES.listModule = function ( listConfig ) {
+		const endpoint   = listConfig.endpoint || '';
+		const defaults   = listConfig.defaults || {};
+		const perPage    = listConfig.perPage || 20;
+		const extraQuery = listConfig.queryParams || {};
 
-		function formatDate( value ) {
-			return value ? String( value ).slice( 0, 16 ) : '-';
+		function formatDate( dateValue ) {
+			return dateValue ? String( dateValue ).slice( 0, 16 ) : '-';
 		}
 
 		const baseMethods = {
 			async load() {
-				const id     = ++this.requestId;
-				const params = this.queryParams;
+				const requestSequence = ++this.requestId;
+				const params          = this.queryParams;
 
 				this.loading = true;
 				this.error   = '';
 
 				try {
-					const data = await window.WKR_API.request( endpoint, params );
+					const responseData = await window.WKR_API.request( endpoint, params );
 
-					if ( id !== this.requestId ) {
+					if ( requestSequence !== this.requestId ) {
 						return;
 					}
 
-					this.items   = data.items;
-					this.page    = this.filters.page;
-					this.hasMore = data.has_more;
+					this.items   = responseData.items;
+					this.page    = Number( this.filters.page ) || 1;
+					this.hasMore = responseData.has_more;
 					this.loaded  = true;
-				} catch ( e ) {
-					if ( id === this.requestId ) {
-						this.error = e.message;
+				} catch ( error ) {
+					if ( requestSequence === this.requestId ) {
+						this.error = error.message;
 					}
 				} finally {
-					if ( id === this.requestId ) {
+					if ( requestSequence === this.requestId ) {
 						this.loading = false;
 					}
 				}
 			},
 			// 非翻页条件变化回到第一页，避免停留在越界页。
 			update( patch ) {
-				Object.keys( patch || {} ).forEach( ( key ) => {
-					this.filters[ key ] = patch[ key ];
+				const paramPatch = patch || {};
+
+				Object.keys( paramPatch ).forEach( ( paramName ) => {
+					this.filters[ paramName ] = paramPatch[ paramName ];
 				} );
 
-				if ( ! Object.prototype.hasOwnProperty.call( patch, 'page' ) ) {
+				if ( ! Object.prototype.hasOwnProperty.call( paramPatch, 'page' ) ) {
 					this.filters.page = 1;
+				}
+
+				// 宿主接管参数时上报当前筛选，由 revision 变化触发重查；否则本地重查。
+				if ( typeof this.onParamsChange === 'function' ) {
+					this.onParamsChange( Object.assign( {}, this.filters ) );
+					return;
 				}
 
 				this.load();
 			},
 			prev() {
-				if ( this.page > 1 ) {
-					this.update( { page: this.page - 1 } );
+				const currentPage = Number( this.filters.page );
+
+				if ( currentPage > 1 ) {
+					this.update( { page: currentPage - 1 } );
 				}
 			},
 			next() {
 				if ( this.hasMore ) {
-					this.update( { page: this.page + 1 } );
+					this.update( { page: Number( this.filters.page ) + 1 } );
 				}
 			},
 			formatDate: formatDate,
@@ -100,9 +110,13 @@
 					type: Number,
 					default: 0,
 				},
+				onParamsChange: {
+					type: Function,
+					default: null,
+				},
 			},
 			data() {
-				const base = {
+				const baseState = {
 					filters: Object.assign( {}, defaults, this.params ),
 					items: [],
 					page: 1,
@@ -113,9 +127,9 @@
 					requestId: 0,
 				};
 
-				return typeof config.data === 'function'
-					? Object.assign( base, config.data.call( this ) )
-					: base;
+				return typeof listConfig.data === 'function'
+					? Object.assign( baseState, listConfig.data.call( this ) )
+					: baseState;
 			},
 			computed: Object.assign(
 				{
@@ -126,7 +140,7 @@
 						} );
 					},
 				},
-				config.computed || {}
+				listConfig.computed || {}
 			),
 			watch: Object.assign(
 				{
@@ -136,16 +150,16 @@
 						this.load();
 					},
 				},
-				config.watch || {}
+				listConfig.watch || {}
 			),
 			mounted() {
 				this.load();
 
-				if ( typeof config.mounted === 'function' ) {
-					config.mounted.call( this );
+				if ( typeof listConfig.mounted === 'function' ) {
+					listConfig.mounted.call( this );
 				}
 			},
-			methods: Object.assign( baseMethods, config.methods || {} ),
+			methods: Object.assign( baseMethods, listConfig.methods || {} ),
 		};
 	};
 } )();
