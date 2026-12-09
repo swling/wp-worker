@@ -59,29 +59,30 @@ test( 'Auth::user 从 usermeta 读出角色，再按角色判断能力', functio
 
 test( '角色能力按角色汇总，未知角色与空角色返回空集合', function (): void {
 	assertSame(
-		array( 'read' => true ),
-		CapabilityMap::forRoles( array( 'subscriber' ) )
+		array( 'read' => true, 'edit_posts' => true, 'delete_posts' => true ),
+		CapabilityMap::forRoles( array( 'author' ) )
 	);
 	assertSame( array(), CapabilityMap::forRoles( array( 'unknown_role' ) ) );
 	assertSame( array(), CapabilityMap::forRoles( array() ) );
 
 	$author = CapabilityMap::forRoles( array( 'author' ) );
 	assertTrue( isset( $author['edit_posts'] ) );
-	assertTrue( isset( $author['publish_posts'] ) );
+	assertTrue( isset( $author['delete_posts'] ) );
 	assertFalse( isset( $author['manage_options'] ) );
-	assertFalse( isset( $author['edit_others_posts'] ) );
+	assertFalse( isset( $author['manage_others'] ) );
 } );
 
 test( '多角色能力合并，重复能力不重复', function (): void {
-	$capabilities = CapabilityMap::forRoles( array( 'subscriber', 'author' ) );
+	$capabilities = CapabilityMap::forRoles( array( 'author', 'editor' ) );
 
 	assertTrue( isset( $capabilities['read'] ) );
 	assertTrue( isset( $capabilities['edit_posts'] ) );
-	assertSame( 5, count( $capabilities ) );
+	assertTrue( isset( $capabilities['manage_others'] ) );
+	assertSame( 4, count( $capabilities ) );
 } );
 
-test( '直接能力判断：未知能力、未知角色、无基础能力返回假', function (): void {
-	assertTrue( CapabilityMap::can( array( 'author' ), 'publish_posts' ) );
+test( '直接能力判断：未知能力、未知角色返回假', function (): void {
+	assertTrue( CapabilityMap::can( array( 'author' ), 'edit_posts' ) );
 	assertFalse( CapabilityMap::can( array( 'author' ), 'manage_options' ) );
 	assertFalse( CapabilityMap::can( array( 'author' ), 'unknown_capability' ) );
 	assertFalse( CapabilityMap::can( array( 'unknown_role' ), 'read' ) );
@@ -91,15 +92,15 @@ test( '对象级能力：作者本人与空对象参数只看基础能力', func
 	assertTrue( CapabilityMap::can( array( 'author' ), 'edit_post', 7, 7 ) );
 	assertTrue( CapabilityMap::can( array( 'author' ), 'delete_post', 7, 7 ) );
 	assertTrue( CapabilityMap::can( array( 'author' ), 'edit_post', null, 7 ) );
-	assertFalse( CapabilityMap::can( array( 'subscriber' ), 'edit_post', 7, 7 ) );
+	assertFalse( CapabilityMap::can( array( 'unknown_role' ), 'edit_post', 7, 7 ) );
 } );
 
-test( '对象级能力：他人内容需要对应的 others 能力', function (): void {
+test( '对象级能力：他人内容需要 manage_others', function (): void {
 	assertFalse( CapabilityMap::can( array( 'author' ), 'edit_post', 8, 7 ) );
+	assertFalse( CapabilityMap::can( array( 'author' ), 'delete_post', 8, 7 ) );
 	assertTrue( CapabilityMap::can( array( 'editor' ), 'edit_post', 8, 7 ) );
 	assertTrue( CapabilityMap::can( array( 'administrator' ), 'delete_post', 8, 7 ) );
-	assertFalse( CapabilityMap::can( array( 'contributor' ), 'publish_post', 8, 7 ) );
-	assertTrue( CapabilityMap::can( array( 'editor' ), 'publish_post', 8, 7 ) );
+	assertFalse( CapabilityMap::can( array( 'unknown_role' ), 'edit_post', 8, 7 ) );
 } );
 
 test( 'AuthUser::can 委托角色映射，并以自身 ID 判断对象归属', function (): void {

@@ -2,9 +2,14 @@
 declare( strict_types=1 );
 
 use App\Application;
+use App\Auth\Auth;
+use App\Auth\Token;
+use App\Config;
+use App\DB\Database;
 use App\Frontend\PageRouter;
 use App\Frontend\Permalink;
 use App\Frontend\Theme;
+use App\Http\Cookie;
 use App\Http\Request;
 use App\Http\Response;
 use App\Schema\ContentSchema;
@@ -76,6 +81,39 @@ function frontendRequest( string $uri, string $theme, array $query = array() ): 
 }
 
 /**
+ * 给面板用例注入管理员身份：角色从内存 usermeta 读取，令牌走 httpOnly cookie 路径。
+ * 身份留在 Auth 的请求级缓存里，cookie 即刻清除，不污染后续用例。
+ *
+ * @return void 无返回值
+ */
+function dashboardAdminIdentity(): void {
+	$values = fixtureConfig();
+	$values['db']['type']     = 'sqlite';
+	$values['db']['database'] = ':memory:';
+
+	$config = Config::fromArray( $values );
+	Token::configure( $config );
+	Auth::configure( $config );
+
+	$database = new Database( $config );
+	$medoo    = $database->connection();
+	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
+	$medoo->insert(
+		'usermeta',
+		array(
+			'user_id'    => 7,
+			'meta_key'   => 'wp_capabilities',
+			'meta_value' => serialize( array( 'administrator' => true ) ),
+		)
+	);
+
+	$_COOKIE[ Cookie::TOKEN_NAME ] = Token::sign( 7 );
+	unset( $_SERVER['HTTP_AUTHORIZATION'] );
+	Auth::user( frontendRequest( PageRouter::ADMIN_PATH, 'default' ), $database );
+	unset( $_COOKIE[ Cookie::TOKEN_NAME ] );
+}
+
+/**
  * 分发出一个前端响应；options 可补 query 与额外夹具行（表名 => 行列表）。
  *
  * @param string $uri 请求路径
@@ -117,6 +155,10 @@ function frontendResponse( string $uri, string $theme = 'default', array $option
 		foreach ( $rows as $row ) {
 			$wpdb->insert( (string) $table, $row );
 		}
+	}
+
+	if ( PageRouter::isAdminPath( $uri ) ) {
+		dashboardAdminIdentity();
 	}
 
 	$request = frontendRequest( $uri, $theme, $options['query'] ?? array() );
@@ -334,8 +376,8 @@ test( '管理面板统一走根目录入口，不随主题变化', function (): 
 
 	assertTrue( str_contains( $index, '<title>管理面板</title>' ) );
 	assertTrue( str_contains( $index, 'topbar-title">管理面板</h1>' ) );
-	assertTrue( str_contains( $index, '路径: ' . PageRouter::ADMIN_PATH ) );
-	assertTrue( str_contains( $subpage, '路径: ' . PageRouter::ADMIN_PATH . '/settings' ) );
+	assertTrue( str_contains( $index, '"path":"' . PageRouter::ADMIN_PATH . '"' ) );
+	assertTrue( str_contains( $subpage, '"path":"' . PageRouter::ADMIN_PATH . '/settings"' ) );
 } );
 
 test( '管理面板外壳引入 Bulma 与前端架构资源', function (): void {
@@ -492,22 +534,6 @@ test( '入口分流：admin 恒定走前端，api_only 其余路径走 API', fun
 	assertTrue( Application::isApiPath( '/api', false ) );
 	assertTrue( Application::isApiPath( '/query/posts', true ) );
 	assertTrue( Application::isApiPath( '/', true ) );
-} );
-
-test( '视图变量钩子可给首页与管理面板注入变量', function (): void {
-	$front = static fn ( array $vars ): array => $vars + array( 'heading' => '前端钩子' );
-	$admin = static fn ( array $vars ): array => $vars + array( 'heading' => '管理钩子' );
-
-	add_filter( 'wkr_frontend_view_vars', $front );
-	add_filter( 'wkr_admin_view_vars', $admin );
-
-	try {
-		assertTrue( str_contains( frontendBody( '/' ), '前端钩子' ) );
-		assertTrue( str_contains( frontendBody( PageRouter::ADMIN_PATH ), '管理钩子' ) );
-	} finally {
-		remove_filter( 'wkr_frontend_view_vars', $front );
-		remove_filter( 'wkr_admin_view_vars', $admin );
-	}
 } );
 
 test( 'default 主题公共头部与页脚覆盖前端页面，不进入管理面板', function (): void {

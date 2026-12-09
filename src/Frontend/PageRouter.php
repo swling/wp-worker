@@ -3,7 +3,6 @@ declare( strict_types=1 );
 
 namespace App\Frontend;
 
-use App\Http\Cookie;
 use App\Http\Request;
 use App\Http\Response;
 use App\Schema\ContentSchema;
@@ -74,10 +73,9 @@ final class PageRouter {
 	 */
 	private function renderHome( Request $request ): Response {
 		$paged = static::paged( $request );
-		$vars  = static::makeVars( $request, 'home', array( 'paged' => $paged ), false );
-		$page  = $this->resolver->postsForHome( ContentSchema::getHomePostTypes(), ContentSchema::getHomePerPage(), $paged );
-		$vars  = static::withPage( $vars, $page, $paged );
-		$vars   = apply_filters( 'wkr_frontend_view_vars', $vars, $request );
+		$vars = static::makeVars( $request, 'home', array( 'paged' => $paged ), false );
+		$page = $this->resolver->postsForHome( ContentSchema::getHomePostTypes(), ContentSchema::getHomePerPage(), $paged );
+		$vars = static::withPage( $vars, $page, $paged );
 
 		return PageRenderer::renderTheme( Theme::getRootPath() . '/pages/index.php', $vars );
 	}
@@ -142,7 +140,6 @@ final class PageRouter {
 			$vars['term'] = $term;
 			$page         = $this->resolver->postsForTerm( $term, Taxonomies::getPostTypesFor( $type ), ContentSchema::getArchivePerPage(), $paged );
 			$vars         = static::withPage( $vars, $page, $paged );
-			$vars         = apply_filters( 'wkr_frontend_view_vars', $vars, $request );
 			$file         = Theme::getRootPath() . '/pages/' . $type . '.php';
 
 			if ( ! is_file( $file ) ) {
@@ -197,7 +194,6 @@ final class PageRouter {
 		$vars['post']  = $post;
 		$vars['meta']  = $this->resolver->metaForPost( (int) $post['ID'] );
 		$vars['terms'] = $this->resolver->termsForPost( (int) $post['ID'], Taxonomies::getNames() );
-		$vars          = apply_filters( 'wkr_frontend_view_vars', $vars, $request );
 		$file          = Theme::getRootPath() . '/pages/' . $postType . '.php';
 
 		if ( ! is_file( $file ) ) {
@@ -209,8 +205,10 @@ final class PageRouter {
 
 	/**
 	 * 管理面板：ADMIN_PATH 及其子路径统一渲染面板入口，不参与主题切换。
+	 * 登录态由全局权限函数给出，模板不读 cookie；所有注册用户都能进入。
+	 *
 	 * @param Request $request 当前请求
-	 * @return Response 管理面板 HTML 响应
+	 * @return Response 面板 HTML 响应
 	 */
 	private function renderAdmin( Request $request ): Response {
 		$vars = static::makeVars(
@@ -220,7 +218,7 @@ final class PageRouter {
 			true
 		);
 		$vars['adminPath'] = static::ADMIN_PATH;
-		$vars = apply_filters( 'wkr_admin_view_vars', $vars, $request );
+		$vars['loggedIn']  = is_user_logged_in();
 
 		return PageRenderer::render( dirname( __DIR__, 2 ) . static::ADMIN_PATH . '/index.php', $vars );
 	}
@@ -232,7 +230,6 @@ final class PageRouter {
 	 */
 	private function renderNotFound( Request $request ): Response {
 		$vars = static::makeVars( $request, 'not_found', array(), false );
-		$vars = apply_filters( 'wkr_frontend_view_vars', $vars, $request );
 
 		return PageRenderer::renderTheme( Theme::getRootPath() . '/pages/404.php', $vars, 404 );
 	}

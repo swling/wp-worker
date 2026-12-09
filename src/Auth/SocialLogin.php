@@ -13,7 +13,7 @@ use Exception;
  * 第三方 openID 与 WordPress 用户的绑定、创建与登录。
  *
  * 与 wnd-frontend 的 Wnd_Social_Login_Handler 共用 wnd_auths 表与用户字段口径：
- * 已有绑定直接取出用户 ID；没有绑定时创建 subscriber 用户并写入绑定。
+ * 已有绑定直接取出用户 ID；没有绑定时创建 author 用户并写入绑定。
  * 依赖 WP 数据表与 meta 格式，数据访问走 src/DB/Table/。
  */
 final class SocialLogin {
@@ -192,7 +192,7 @@ final class SocialLogin {
 		$meta   = new UserMeta();
 		$prefix = $GLOBALS['wpdb']->prefix;
 
-		$meta->setValue( $userId, $prefix . 'capabilities', array( 'subscriber' => true ) );
+		$meta->setValue( $userId, $prefix . 'capabilities', array( 'author' => true ) );
 		$meta->setValue( $userId, $prefix . 'user_level', 0 );
 		$meta->setValue( $userId, 'nickname', $name );
 

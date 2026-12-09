@@ -21,6 +21,7 @@ if ( ! isset( $view ) ) {
  *     theme: string,
  *     isAdmin: bool,
  *     adminPath: string,
+ *     loggedIn: bool,
  *     route: array{path: string, type: string, params: array{segments: array<int, string>}},
  *     heading?: string
  * } $view
@@ -28,28 +29,41 @@ if ( ! isset( $view ) ) {
 
 // 菜单属于面板外壳，与模块机制解耦；id 对应 App\Api\Module\{Id} 类。
 // 核心菜单在此声明，主题用 wkr_admin_menu filter 追加自己的模块入口。
+// role 是最低角色门槛：user 所有登录用户，editor 编辑及以上，admin 仅管理员。
+// 过滤在 filter 之后，主题追加的项同样受约束。
 $menu = array(
 	array(
 		'id'    => 'overview',
 		'label' => __( 'Overview', 'wkr' ),
 		'group' => __( 'Manage', 'wkr' ),
 		'icon'  => 'gauge-high',
+		'role'  => 'user',
 	),
 	array(
 		'id'    => 'posts',
 		'label' => __( 'Posts', 'wkr' ),
 		'group' => __( 'Manage', 'wkr' ),
 		'icon'  => 'file-lines',
+		'role'  => 'user',
 	),
 	array(
 		'id'    => 'permissions',
 		'label' => __( 'Permissions', 'wkr' ),
 		'group' => __( 'Test', 'wkr' ),
 		'icon'  => 'key',
+		'role'  => 'user',
 	),
 );
 
 $menu = (array) apply_filters( 'wkr_admin_menu', $menu );
+$menu = array_values(
+	array_filter(
+		$menu,
+		static function ( array $item ): bool {
+			return has_role_or_higher( $item['role'] ?? 'user' );
+		}
+	)
+);
 
 $jsonEncode = static function ( mixed $value ): string {
 	return (string) json_encode(
@@ -181,7 +195,6 @@ foreach ( wkrLocales() as $locale ) {
 					<button class="button is-small" type="button" @click="loadCurrent"><?= __( 'Retry', 'wkr' ) ?></button>
 				</div>
 				<div ref="moduleHost"></div>
-				<p class="has-text-grey"><?= __( 'Path', 'wkr' ) ?>: <?= htmlspecialchars( $view['route']['path'], ENT_QUOTES, 'UTF-8' ) ?></p>
 				<p><?= htmlspecialchars( $view['heading'] ?? '', ENT_QUOTES, 'UTF-8' ) ?></p>
 			</div>
 		</main>
@@ -191,7 +204,7 @@ foreach ( wkrLocales() as $locale ) {
 
 <script>
 window.WKR_ADMIN_BASE = <?= $jsonEncode( $adminPath ) ?>;
-window.WKR_ADMIN_LOGGED_IN = <?= $view['request']->cookie( \App\Http\Cookie::TOKEN_NAME ) !== null ? 'true' : 'false' ?>;
+window.WKR_ADMIN_LOGGED_IN = <?= $jsonEncode( $view['loggedIn'] ) ?>;
 window.WKR_ADMIN_MENU = <?= $jsonEncode( $menu ) ?>;
 window.WKR_ADMIN_LOCALE = <?= $jsonEncode( wkrLocale() ) ?>;
 window.WKR_ADMIN_LOCALES = <?= $jsonEncode( $locales ) ?>;

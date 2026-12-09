@@ -75,14 +75,9 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 
 ## 5. 前端页面层
 
-页面模板渲染前各触发一个 filter，值为模板变量数组：
+模板变量先放固定的 `request` / `theme` / `isAdmin` / `route`，再由路由追加 taxonomy、slug、post_type、id 等参数。页面与模板查找规则见 `docs/16-前端路由.md`。
 
-- `wkr_frontend_view_vars`（filter）：`PageRouter` 渲染用户前端页面时触发，`acceptedArgs=2` 再收 `Request`，回调返回数组作为最终模板变量。
-- `wkr_admin_view_vars`（filter）：渲染管理面板时触发，用法同上；管理面板不随主题切换，这个标签适合项目级统一注入。
-
-模板变量先放固定的 `request` / `theme` / `isAdmin` / `route`，再由路由追加 taxonomy、slug、post_type、id 等参数。主题自己的回调写在 `themes/{主题}/hooks.php`，项目级回调写在 `default-hooks.php`。页面与模板查找规则见 `docs/16-前端路由.md`。
-
-模块按类自动加载、路径直接解析，没有模块注册钩子；主题模块走 extra 路径、自带模板，不覆盖核心模块，不用 filter。详见 `docs/20-模块系统.md`。面板另有两个 filter：
+模块按类自动加载、路径直接解析，没有模块注册钩子；主题模块走 extra 路径、自带模板，不覆盖核心模块，不用 filter。详见 `docs/20-模块系统.md`。面板有两个 filter：
 
 - `wkr_admin_menu`（filter）：`dashboard/index.php` 核心菜单数组，回调追加自己的菜单项后返回整份数组。主题在 hooks.php 里用它加入 extra 模块入口，不必改面板文件。
 - `wkr_admin_per_page`（filter）：`dashboard/index.php` 列表每页条数，默认 20，回调返回正整数；主题可用它按站点调整列表密度。详见 `docs/17-管理面板.md`。

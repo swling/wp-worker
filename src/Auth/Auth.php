@@ -6,6 +6,7 @@ namespace App\Auth;
 use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
+use App\DB\Table\UserMeta;
 use App\Http\HttpException;
 use App\Http\Request;
 
@@ -37,6 +38,33 @@ final class Auth {
 	 */
 	public static function currentUser(): ?AuthUser {
 		return static::$current;
+	}
+
+	/**
+	 * 按 ID 取指定用户的身份，供权限函数判断非当前用户。
+	 * 走 UserMeta 读 capabilities；当前用户直接复用请求级缓存，不重复查库。
+	 *
+	 * @param int $userId 用户 ID
+	 * @return ?AuthUser 指定用户的身份，不存在或无有效角色返回 null
+	 */
+	public static function userById( int $userId ): ?AuthUser {
+		if ( static::$current !== null && static::$current->id === $userId ) {
+			return static::$current;
+		}
+
+		$caps = ( new UserMeta() )->getValue( $userId, static::$capabilitiesKey );
+		if ( ! is_array( $caps ) ) {
+			return null;
+		}
+
+		$roles = array();
+		foreach ( $caps as $role => $enabled ) {
+			if ( is_string( $role ) && $enabled ) {
+				$roles[] = $role;
+			}
+		}
+
+		return new AuthUser( $userId, $roles );
 	}
 
 	/**

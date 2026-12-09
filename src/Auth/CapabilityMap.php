@@ -6,43 +6,22 @@ namespace App\Auth;
 /**
  * 角色到能力的静态映射。
  *
- * 只覆盖本项目实际用到的能力：读、内容增删改、分类、用户、设置与上传。
- * 对象级能力（edit_post / delete_post / publish_post）先判基础能力，再按作者
- * 归属决定是否需要“管理他人内容”的能力。不读数据库、不缓存请求状态。
+ * 框架只保留三个粗粒度角色和面板必需的基础能力：超管、编辑、普通作者。
+ * 细粒度权限按具体业务判断，不在这里枚举 WordPress 的全套 capability。
+ * 对象级能力按作者归属判断：作者只能操作自己的内容，编辑与超管可操作全部。
  */
 final class CapabilityMap {
 	/** @var array<string, array<int, string>> 角色 => 直接持有的能力 */
 	private const DIRECT_CAPABILITIES = array(
-		'administrator' => array(
-			'read',
-			'edit_posts',
-			'edit_others_posts',
-			'publish_posts',
-			'delete_posts',
-			'delete_others_posts',
-			'manage_terms',
-			'manage_users',
-			'manage_options',
-			'upload_files',
-		),
-		'editor'      => array( 'read', 'edit_posts', 'edit_others_posts', 'publish_posts', 'delete_posts', 'delete_others_posts', 'manage_terms', 'upload_files' ),
-		'author'      => array( 'read', 'edit_posts', 'publish_posts', 'delete_posts', 'upload_files' ),
-		'contributor' => array( 'read', 'edit_posts', 'delete_posts' ),
-		'subscriber'  => array( 'read' ),
+		'administrator' => array( 'read', 'edit_posts', 'delete_posts', 'manage_others', 'manage_options' ),
+		'editor'        => array( 'read', 'edit_posts', 'delete_posts', 'manage_others' ),
+		'author'        => array( 'read', 'edit_posts', 'delete_posts' ),
 	);
 
 	/** @var array<string, string> 对象级能力 => 基础能力 */
 	private const OBJECT_BASE = array(
-		'edit_post'    => 'edit_posts',
-		'delete_post'  => 'delete_posts',
-		'publish_post' => 'publish_posts',
-	);
-
-	/** @var array<string, string> 对象级能力 => 操作他人内容所需能力 */
-	private const OBJECT_OTHERS = array(
-		'edit_post'    => 'edit_others_posts',
-		'delete_post'  => 'delete_others_posts',
-		'publish_post' => 'edit_others_posts',
+		'edit_post'   => 'edit_posts',
+		'delete_post' => 'delete_posts',
 	);
 
 	/**
@@ -71,7 +50,7 @@ final class CapabilityMap {
 	 * 判断角色是否具备某项能力。
 	 *
 	 * @param array<int, string> $roles 角色名列表
-	 * @param string $capability 能力名，对象级能力为 edit_post / delete_post / publish_post
+	 * @param string $capability 能力名，对象级能力为 edit_post / delete_post
 	 * @param ?int $objectAuthorId 对象作者 ID；不传表示只判基础能力
 	 * @param int $userId 当前用户 ID，用于判断对象是否属于自己
 	 * @return bool 是否具备该能力
@@ -87,7 +66,7 @@ final class CapabilityMap {
 	}
 
 	/**
-	 * 对象级能力：自己的内容看基础能力，他人的内容还要看对应的 others 能力。
+	 * 对象级能力：自己的内容看基础能力，他人的内容看是否具备管理权。
 	 *
 	 * @param array<string, bool> $capabilities 当前角色的能力集合
 	 * @param string $capability 对象级能力名
@@ -108,6 +87,6 @@ final class CapabilityMap {
 			return true;
 		}
 
-		return isset( $capabilities[ static::OBJECT_OTHERS[ $capability ] ] );
+		return isset( $capabilities['manage_others'] );
 	}
 }

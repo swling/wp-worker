@@ -2,21 +2,38 @@
 declare( strict_types=1 );
 
 use App\Auth\Auth;
+use App\Auth\AuthUser;
 
 /**
  * 权限判断全局函数。
  *
  * 与 WordPress 同形，调用方不必引入 Auth / AuthUser / CapabilityMap：
- * 身份从请求级缓存读取，未登录一律返回安全默认值。
+ * 不传 userId 时读当前请求的登录身份，传入 userId 时判断指定用户；
+ * 未登录或用户不存在一律返回安全默认值。
  */
 
 /**
- * 当前请求是否已登录。
+ * 取权限判断的目标用户：不传 ID 用当前登录用户，传 ID 则按 ID 读取。
  *
- * @return bool 已解析出登录用户返回 true
+ * @param ?int $userId 指定用户 ID；null 表示当前登录用户
+ * @return ?AuthUser 目标用户身份，未登录或用户不存在返回 null
  */
-function is_user_logged_in(): bool {
-	return Auth::currentUser() !== null;
+function resolvePermissionUser( ?int $userId ): ?AuthUser {
+	if ( $userId === null ) {
+		return Auth::currentUser();
+	}
+
+	return Auth::userById( $userId );
+}
+
+/**
+ * 判断当前请求是否已登录，或指定用户是否存在有效身份。
+ *
+ * @param ?int $userId 指定用户 ID；不传表示当前登录用户
+ * @return bool 存在有效身份返回 true
+ */
+function is_user_logged_in( ?int $userId = null ): bool {
+	return resolvePermissionUser( $userId ) !== null;
 }
 
 /**
@@ -34,14 +51,15 @@ function get_current_user_id(): int {
 }
 
 /**
- * 判断当前用户是否具备某项能力。
+ * 判断当前用户或指定用户是否具备某项能力。
  *
  * @param string $capability 能力名，如 manage_options 或 edit_post
  * @param ?int $objectAuthorId 对象作者 ID；不传表示只判基础能力
- * @return bool 未登录或能力不足返回 false
+ * @param ?int $userId 指定用户 ID；不传表示当前登录用户
+ * @return bool 用户不存在或能力不足返回 false
  */
-function current_user_can( string $capability, ?int $objectAuthorId = null ): bool {
-	$user = Auth::currentUser();
+function current_user_can( string $capability, ?int $objectAuthorId = null, ?int $userId = null ): bool {
+	$user = resolvePermissionUser( $userId );
 	if ( $user === null ) {
 		return false;
 	}
@@ -50,13 +68,14 @@ function current_user_can( string $capability, ?int $objectAuthorId = null ): bo
 }
 
 /**
- * 判断当前用户是否具备指定角色。
+ * 判断当前用户或指定用户是否具备指定角色。
  *
  * @param string $role 角色标识，如 administrator / editor / author
- * @return bool 未登录或角色不符返回 false
+ * @param ?int $userId 指定用户 ID；不传表示当前登录用户
+ * @return bool 用户不存在或角色不符返回 false
  */
-function has_role( string $role ): bool {
-	$user = Auth::currentUser();
+function has_role( string $role, ?int $userId = null ): bool {
+	$user = resolvePermissionUser( $userId );
 	if ( $user === null ) {
 		return false;
 	}
@@ -65,28 +84,69 @@ function has_role( string $role ): bool {
 }
 
 /**
- * 判断当前用户是否为管理员（项目最高角色）。
+ * 判断当前用户或指定用户是否为管理员（项目最高角色）。
  *
+ * @param ?int $userId 指定用户 ID；不传表示当前登录用户
  * @return bool 具备 administrator 角色返回 true
  */
-function is_administrator(): bool {
-	return has_role( 'administrator' );
+function is_administrator( ?int $userId = null ): bool {
+	return has_role( 'administrator', $userId );
 }
 
 /**
- * 判断当前用户是否为编辑。
+ * 判断当前用户或指定用户是否为编辑。
  *
+ * @param ?int $userId 指定用户 ID；不传表示当前登录用户
  * @return bool 具备 editor 角色返回 true
  */
-function is_editor(): bool {
-	return has_role( 'editor' );
+function is_editor( ?int $userId = null ): bool {
+	return has_role( 'editor', $userId );
 }
 
 /**
- * 判断当前用户是否为作者。
+ * 判断当前用户或指定用户是否为作者。
  *
+ * @param ?int $userId 指定用户 ID；不传表示当前登录用户
  * @return bool 具备 author 角色返回 true
  */
-function is_author(): bool {
-	return has_role( 'author' );
+function is_author( ?int $userId = null ): bool {
+	return has_role( 'author', $userId );
+}
+
+/**
+ * 判断当前用户是否达到角色门槛。
+ *
+ * 门槛由低到高为 user / editor / admin：user 匹配所有登录用户，
+ * editor 匹配编辑与管理员，admin 只匹配管理员。author 等同于 user，
+ * administrator 等同于 admin。
+ *
+ * @param string $minimumRole 最低角色门槛
+ * @param ?int $userId 指定用户 ID；不传表示当前登录用户
+ * @return bool 用户不存在或角色低于门槛返回 false
+ */
+function has_role_or_higher( string $minimumRole, ?int $userId = null ): bool {
+	$user = resolvePermissionUser( $userId );
+	if ( $user === null ) {
+		return false;
+	}
+
+	$levels = array(
+		'user'          => 1,
+		'author'        => 1,
+		'editor'        => 2,
+		'admin'         => 3,
+		'administrator' => 3,
+	);
+	$required = $levels[ $minimumRole ] ?? 0;
+	if ( $required === 0 ) {
+		return false;
+	}
+
+	foreach ( $user->roles as $role ) {
+		if ( ( $levels[ $role ] ?? 0 ) >= $required ) {
+			return true;
+		}
+	}
+
+	return false;
 }
