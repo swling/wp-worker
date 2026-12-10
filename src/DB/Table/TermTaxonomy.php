@@ -13,6 +13,9 @@ final class TermTaxonomy extends Row {
 	protected string $object     = 'term_taxonomy';
 	protected string $primaryKey = 'term_taxonomy_id';
 
+	/** @var array<int, string|array<int, string>> */
+	protected array $uniqueKeys = array( array( 'term_id', 'taxonomy' ) );
+
 	/** @var array<int, string> */
 	protected array $required = array( 'term_id', 'taxonomy' );
 

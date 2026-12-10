@@ -16,6 +16,9 @@ final class Auths extends Row {
 	protected string $object     = 'auth';
 	protected string $primaryKey = 'ID';
 
+	/** @var array<int, string|array<int, string>> */
+	protected array $uniqueKeys = array( array( 'type', 'identifier' ) );
+
 	/** @var array<int, string> */
 	protected array $required = array( 'user_id', 'identifier', 'type', 'credential', 'time' );
 }

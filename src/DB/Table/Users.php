@@ -15,6 +15,9 @@ final class Users extends Row {
 	protected string $object     = 'user';
 	protected string $primaryKey = 'ID';
 
+	/** @var array<int, string|array<int, string>> */
+	protected array $uniqueKeys = array( 'user_login' );
+
 	/** @var array<int, string> */
 	protected array $required = array( 'user_login' );
 

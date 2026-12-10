@@ -17,6 +17,9 @@ final class TermRelationships extends Row {
 	protected string $object     = 'term_relationship';
 	protected string $primaryKey = 'object_id';
 
+	/** @var array<int, string|array<int, string>> */
+	protected array $uniqueKeys = array( array( 'object_id', 'term_taxonomy_id' ) );
+
 	/**
 	 * 替换一个对象全部分类关联。
 	 *

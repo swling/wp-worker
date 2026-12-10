@@ -21,6 +21,9 @@ final class Options extends Row {
 	protected string $object     = 'option';
 	protected string $primaryKey = 'option_id';
 
+	/** @var array<int, string|array<int, string>> */
+	protected array $uniqueKeys = array( 'option_name' );
+
 	/** @var array<int, string> */
 	protected array $required = array( 'option_name' );
 

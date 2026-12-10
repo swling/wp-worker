@@ -355,3 +355,25 @@ test( '复合唯一元组：全字段等值读行级精确缓存', function (): 
 	$users->insert( array( 'user_login' => 'dave', 'user_email' => 'd@x' ) );
 	assertSame( null, $users->getBy( 'user_login', 'nobody' ), '部分字段读行为正确' );
 } );
+
+test( '表类声明 uniqueKeys 后等值读真实生效：重复读零查询', function (): void {
+	// 复用 11 号文件的夹具：logging 开启才能按 queryCount 断言。
+	$wpdb = usersQueryFixture();
+
+	$users = new \App\DB\Table\Users();
+	$users->insert( array( 'user_login' => 'alice', 'user_email' => 'a@x' ) );
+
+	$before = $wpdb->medoo()->queryCount();
+	$first  = $users->getBy( 'user_login', 'alice' );
+	assertSame( $before + 1, $wpdb->medoo()->queryCount(), '首次读查库一次' );
+
+	// 重复读同一唯一键：命中请求内缓存，不再查库。
+	$repeat = ( new \App\DB\Table\Users() )->getBy( 'user_login', 'alice' );
+	assertSame( $before + 1, $wpdb->medoo()->queryCount(), '重复读零查询，声明已生效' );
+	assertSame( $first['user_email'], $repeat['user_email'] );
+
+	// 按主键更新该行：缓存条目失效，重查读到最新值。
+	$id = $users->insert( array( 'user_login' => 'alice2', 'user_email' => 'tmp@x' ) );
+	$users->update( array( 'user_email' => 'a2@x' ), array( 'ID' => $id ) );
+	assertSame( 'a2@x', ( new \App\DB\Table\Users() )->getBy( 'user_login', 'alice2' )['user_email'], '写库后条目已失效' );
+} );
