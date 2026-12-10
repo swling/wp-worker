@@ -142,6 +142,20 @@ test( 'PostService 更新只改传入字段，删除清理关联与 meta', funct
 	assertSame( array(), ( new PostMeta() )->select( array( 'post_id' => $postId ) ) );
 } );
 
+test( 'TermRelationships::replaceTerms 返回插入行数（无自增表 insert 返回受影响行数）', function (): void {
+	serviceFixture();
+	$relations = new TermRelationships();
+
+	$objectId = 901;
+	$inserted = $relations->replaceTerms( $objectId, array( 3, 5, 7 ) );
+
+	assertSame( 3, $inserted, 'replaceTerms 应返回实际插入的行数' );
+	assertSame( 3, count( $relations->select( array( 'object_id' => $objectId ) ) ) );
+
+	assertSame( 1, $relations->replaceTerms( $objectId, array( 9 ) ), '重复元组不存在时插入计数为 1' );
+	assertSame( 0, $relations->replaceTerms( $objectId, array() ), '空列表不插入任何行' );
+} );
+
 test( 'TermService 建立 term 与 term_taxonomy，删除时清掉无引用的 term', function (): void {
 	serviceFixture();
 	$service = new TermService();

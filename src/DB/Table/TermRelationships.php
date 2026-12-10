@@ -9,13 +9,16 @@ use Medoo\Medoo;
 /**
  * WordPress term_relationships 表：对象与 term_taxonomy 的关联行。
  *
- * 该表没有业务主键，读写入口按对象 ID 组织；批量替换一次删除旧关联，
- * 再按给定顺序插入新关联。
+ * 该表为复合主键 (object_id, term_taxonomy_id)、无自增列（对齐 WP 核心结构）：
+ * $autoIncrement = false，insert 返回受影响行数（1 / 0）；$primaryKey 置空，
+ * 不支持 get() / queryByFieldIds() 单行读，行级缓存精度由 $uniqueKeys 元组承担。
+ * 读写入口按对象或 term_taxonomy 组织。
  */
 final class TermRelationships extends Row {
 	protected string $table      = 'term_relationships';
 	protected string $object     = 'term_relationship';
-	protected string $primaryKey = 'object_id';
+	protected string $primaryKey = '';
+	protected bool $autoIncrement = false;
 
 	/** @var array<int, string|array<int, string>> */
 	protected array $uniqueKeys = array( array( 'object_id', 'term_taxonomy_id' ) );
@@ -25,20 +28,19 @@ final class TermRelationships extends Row {
 	 *
 	 * @param int         $objectId         对象 ID（如文章 ID）
 	 * @param array<int, int> $termTaxonomyIds term_taxonomy_id 列表
-	 * @return int 新插入的关联行数
+	 * @return int 新插入的关联行数（insert 的受影响行数之和）
 	 */
 	public function replaceTerms( int $objectId, array $termTaxonomyIds ): int {
 		$this->deleteByObject( $objectId );
 
 		$inserted = 0;
 		foreach ( $termTaxonomyIds as $termTaxonomyId ) {
-			$rowId = $this->insert(
+			if ( $this->insert(
 				array(
 					'object_id'        => $objectId,
 					'term_taxonomy_id' => $termTaxonomyId,
 				)
-			);
-			if ( $rowId > 0 ) {
+			) > 0 ) {
 				++$inserted;
 			}
 		}
