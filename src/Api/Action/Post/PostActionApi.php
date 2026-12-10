@@ -19,34 +19,65 @@ use function __;
  * - 解析请求体的结构化分区（post / meta / term），Service 只接收已解析的输入；
  * - 发布策略（谁能发布、未指定时的默认状态）在动作层按常规发布模型实现，
  *   wkr_insert_post_status / wkr_can_insert_post 等钩子是常规情况之外的部署定制点；
- * - 对象级权限（能否改/删这篇）由子类读到作者后用 AuthUser::can 判断；
- * - 新建（投稿）放行匿名，落 pending、作者 0；更新与删除需要登录，子类经 getCurrentUser() 取当前用户。
+ * - 对象级权限（能否改/删这篇）由子类用已装载的 $post 作者归属判断；
+ * - 新建（投稿）放行匿名，落 pending、作者 0；更新与删除需要登录，子类经 $currentUser 取当前用户。
  *
+ * 当前用户由 Application::handle() 解析、BaseApi::handle() 记为属性；目标文章由 loadPost()
+ * 读取一次记为属性，权限判断与 Service 更新共用同一份行，不在各动作里重复查库。
  * 本类不写库、不拼字段；SQL 与字段落库交给 Service，缓存失效已在 Row 基类收口。
  */
 abstract class PostActionApi extends ActionApi {
 	/** 发布态列表：公开发布及定时发布，写入需要 publish_posts 能力；private 是私密状态，按非公开状态处理。 */
-	private const PUBLIC_STATES = array( 'publish', 'future' );
+	protected const PUBLIC_STATES = array( 'publish', 'future' );
+
+	/** 目标文章行，由 loadPost() 装载；新建为 null。 */
+	protected ?array $post = null;
+
 	/**
-	 * 请求期解析当前用户身份（匿名即 null），供后续 getCurrentUser() / 作者归属读取。
+	 * 解析请求令牌并写入 $currentUser；匿名不报错。
+	 *
+	 * Application::handle() 已解析过身份时命中缓存不查库；独立走 Router 分发时由本方法补齐。
 	 * @param Request $request 当前请求
 	 * @return void 无返回值，匿名不报错
 	 */
 	protected function resolveUser( Request $request ): void {
-		Auth::resolveUser( $request, $this->database );
+		$this->currentUser = Auth::resolveUser( $request, $this->database );
 	}
 
 	/**
-	 * @return AuthUser 当前登录用户，未登录抛 401（更新与删除必须登录）
+	 * 当前登录用户，未登录抛 401（更新与删除必须登录）。
+	 * @return AuthUser 当前登录用户
 	 */
-	protected function getCurrentUser(): AuthUser {
-		$user = Auth::getCurrentUser();
-
-		if ( $user === null ) {
+	protected function requireCurrentUser(): AuthUser {
+		if ( $this->currentUser === null ) {
 			throw HttpException::unauthorized( 'unauthorized', __( 'Login required', 'wkr' ) );
 		}
 
-		return $user;
+		return $this->currentUser;
+	}
+
+	/**
+	 * 读取目标文章并记为属性，重复调用不重复查库。
+	 *
+	 * ID 来自请求体 post.ID，是命令的输入参数。端点是真实存在的，只是传入的 ID 指向不存在的记录，
+	 * 属于向存在的端点发送了错误参数，抛 400 badRequest，而不是 404。
+	 * 404 只用于端点/资源本身找不到；action 不按 ID 定位端点，ID 仅是参数。
+	 * @param int $postId 文章 ID
+	 * @return array<string, mixed> 文章行
+	 */
+	protected function loadPost( int $postId ): array {
+		if ( $this->post !== null && (int) $this->post['ID'] === $postId ) {
+			return $this->post;
+		}
+
+		$post = ( new Posts() )->get( $postId );
+		if ( $post === null ) {
+			throw HttpException::badRequest( 'post_not_found', __( 'Post not found', 'wkr' ) );
+		}
+
+		$this->post = $post;
+
+		return $post;
 	}
 
 	/**
@@ -113,7 +144,7 @@ abstract class PostActionApi extends ActionApi {
 	 */
 	private function defaultStatus( array $postFields ): string {
 		$requested = (string) ( $postFields['post_status'] ?? '' );
-		$user      = Auth::getCurrentUser();
+		$user      = $this->currentUser;
 
 		if ( $user === null ) {
 			return 'pending';
@@ -144,23 +175,6 @@ abstract class PostActionApi extends ActionApi {
 
 			throw HttpException::forbidden( 'insert_denied', $message );
 		}
-	}
-
-	/**
-	 * 读取目标文章作者，供对象级 edit_post / delete_post 判断；不存在抛 404。
-	 *
-	 * 这是为权限做的一次读，走 Posts 表类的 get，不在动作层裸写 SQL。
-	 * @param int $postId 文章 ID
-	 * @return int 作者用户 ID
-	 */
-	protected function existingAuthorId( int $postId ): int {
-		$post = ( new Posts() )->get( $postId );
-
-		if ( $post === null ) {
-			throw HttpException::notFound( 'not_found', __( 'Post not found', 'wkr' ) );
-		}
-
-		return (int) $post['post_author'];
 	}
 
 	/**

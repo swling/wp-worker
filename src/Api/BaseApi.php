@@ -3,6 +3,8 @@ declare( strict_types=1 );
 
 namespace App\Api;
 
+use App\Auth\Auth;
+use App\Auth\AuthUser;
 use App\Auth\Token;
 use App\Cache\RateLimiter;
 use App\DB\Database;
@@ -28,6 +30,9 @@ abstract class BaseApi {
 
 	protected readonly Database $database;
 
+	// 请求级身份在 handle() 中解析一次并记为属性，子类直接读；匿名为 null。
+	protected ?AuthUser $currentUser = null;
+
 	/**
 	 * @param Database $database 当前请求对应的数据库连接
 	 */
@@ -48,6 +53,8 @@ abstract class BaseApi {
 
 		RateLimiter::check( $request, $this->rateLimitMax, $this->rateLimitWindow, static::class );
 		Token::refreshFromRequest( $request );
+		// 身份由 Application::handle() 统一解析；这里只读请求级结果填属性，不额外查库。
+		$this->currentUser = Auth::getCurrentUser();
 		$this->checkAccess( $request );
 
 		$input = $this->validate( $request );
