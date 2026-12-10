@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App\DB;
 
+use App\Cache\Invalidator;
 use InvalidArgumentException;
 use Medoo\Medoo;
 use function apply_filters;
@@ -183,6 +184,7 @@ abstract class Row {
 		}
 
 		$id = (int) $this->db->id();
+		Invalidator::invalidate( $this->table );
 		do_action( "wkr_after_{$this->object}_inserted", $id, $data );
 		return $id;
 	}
@@ -210,6 +212,7 @@ abstract class Row {
 
 		$affected = $statement->rowCount();
 		if ( $affected > 0 ) {
+			Invalidator::invalidate( $this->table );
 			do_action( "wkr_after_{$this->object}_updated", $where, $data, $affected );
 		}
 		return $affected;
@@ -248,6 +251,7 @@ abstract class Row {
 
 		$affected = $statement->rowCount();
 		if ( $affected > 0 ) {
+			Invalidator::invalidate( $this->table );
 			do_action( "wkr_after_{$this->object}_updated", $where, $data, $affected );
 		}
 		return $affected;
@@ -275,6 +279,7 @@ abstract class Row {
 
 		$affected = $statement->rowCount();
 		if ( $affected > 0 ) {
+			Invalidator::invalidate( $this->table );
 			do_action( "wkr_after_{$this->object}_deleted", $where, $affected );
 		}
 		return $affected;

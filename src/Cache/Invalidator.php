@@ -3,16 +3,16 @@ declare( strict_types=1 );
 
 namespace App\Cache;
 
-use App\Config;
 use App\Logging\Logger;
 use InvalidArgumentException;
 
 /**
- * 对外的缓存失效入口：本机任意 PHP 代码 require bootstrap.php 后即可调用。
+ * 表级缓存失效入口。主调用方是 Row 基类的写方法：数据改动成功后按所在表递增代际。
  *
+ * 也兼容本机其它代码 require bootstrap.php 后手动调用（早期只读阶段留给外部的路径）。
  * 只递增代际键，不删除缓存正文、不主动回填；下一次查询发现代际变化后自然 miss，
- * 重新查库写入新缓存。何时调用由调用方决定，本项目不监听 WordPress 钩子，
- * 也不提供 HTTP 通知接口。递增经 CacheBackend 接口完成，不感知具体存储。
+ * 重新查库写入新缓存。本项目不监听 WordPress 钩子，也不提供 HTTP 通知接口。
+ * 前缀取自当前请求已配置的域名，多域名各走自己的库；递增经 CacheBackend 接口完成。
  */
 final class Invalidator {
 	/**
@@ -32,7 +32,6 @@ final class Invalidator {
 			throw new InvalidArgumentException( '表名不能为空' );
 		}
 
-		CacheBackendFactory::configure( Config::fromFile() );
 		$backend = CacheBackendFactory::current();
 
 		if ( $backend === null ) {
