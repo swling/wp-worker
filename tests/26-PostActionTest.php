@@ -5,6 +5,7 @@ use App\Auth\Auth;
 use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
+use App\DB\RequestRowCache;
 use App\DB\Table\Posts;
 use App\DB\Table\PostMeta;
 use App\DB\Table\TermRelationships;
@@ -36,6 +37,7 @@ function postActionFixture( array $rolesByUser, array $seedPosts = array() ): Da
 	$config = Config::fromArray( $values );
 	Token::configure( $config );
 	Auth::configure( $config );
+	RequestRowCache::reset();
 	resetCacheState();
 
 	$database = new Database( $config );

@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Api\Action\Post;
 
 use App\Auth\Auth;
+use App\DB\Table\Posts;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Service\PostService;
@@ -53,12 +54,18 @@ final class Insert extends PostActionApi {
 			return array( 'ID' => ( new PostService() )->create( $serviceData ) );
 		}
 
-		$authorId = $this->existingAuthorId( $id );
-		if ( ! $this->getCurrentUser()->can( 'edit_post', $authorId ) ) {
+		// 编辑态只读一次文章行：作者归属判断与 Service 更新共用同一份 existing，避免重复查询。
+		$post = ( new Posts() )->get( $id );
+
+		if ( $post === null ) {
+			throw HttpException::notFound( 'not_found', __( 'Post not found', 'wkr' ) );
+		}
+
+		if ( ! $this->getCurrentUser()->can( 'edit_post', (int) $post['post_author'] ) ) {
 			throw HttpException::forbidden( 'forbidden', __( 'Not allowed to edit this post', 'wkr' ) );
 		}
 
-		( new PostService() )->update( $id, $serviceData );
+		( new PostService() )->update( $id, $serviceData, $post );
 
 		return array( 'ID' => $id );
 	}

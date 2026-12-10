@@ -8,6 +8,7 @@ use App\Cache\CacheBackendFactory;
 use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
 use App\DB\Database;
+use App\DB\RequestRowCache;
 use App\Frontend\PageRouter;
 use App\Http\Cors;
 use App\Http\Request;
@@ -102,6 +103,7 @@ final class Application {
 		$database->resetLog();
 		QueryCache::resetStats();
 		ObjectCache::resetRuntime();
+		RequestRowCache::reset();
 
 		// 6. 身份解析：一次填充请求级用户，供全局权限函数与后续鉴权共用；无令牌不查库。
 		Auth::resolveUser( $request, $database );

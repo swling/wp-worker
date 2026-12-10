@@ -30,6 +30,7 @@ function postsQueryFixture(): Wpdb {
 	$wpdb            = new Wpdb( $medoo, 'wp_', 'utf8mb4' );
 	$GLOBALS['wpdb'] = $wpdb;
 	wp_cache_flush_runtime();
+	App\DB\RequestRowCache::reset();
 
 	$medoo->exec( 'CREATE TABLE wp_posts (
 		ID INTEGER PRIMARY KEY,

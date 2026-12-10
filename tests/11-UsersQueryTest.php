@@ -4,6 +4,7 @@ declare( strict_types=1 );
 use App\Config;
 use App\DB\Database;
 use App\DB\LoggedMedoo;
+use App\DB\RequestRowCache;
 use App\Http\Request;
 use App\Router;
 use App\DB\Table\Wpdb;
@@ -16,6 +17,7 @@ use App\Api\Query\UsersQueryParamsParser;
  * @return Wpdb
  */
 function usersQueryFixture(): Wpdb {
+	RequestRowCache::reset();
 	$medoo = new LoggedMedoo(
 		array(
 			'type'     => 'sqlite',

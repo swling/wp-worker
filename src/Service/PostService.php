@@ -148,13 +148,15 @@ final class PostService extends AbstractService {
 	/**
 	 * 更新文章核心列；meta 与 term 只在传入对应键时改写。
 	 *
-	 * @param int                  $postId 文章 ID
-	 * @param array<string, mixed> $data   待更新字段
+	 * @param int                  $postId   文章 ID
+	 * @param array<string, mixed> $data     待更新字段
+	 * @param array<string, mixed> $existing 调用方已读出的文章行（如动作层为权限判断读过）；
+	 *                                       缺省时由本方法自查，避免同一请求重复查询
 	 * @return int posts 表受影响行数
 	 */
-	public function update( int $postId, array $data ): int {
+	public function update( int $postId, array $data, ?array $existing = null ): int {
 		$posts    = new Posts();
-		$existing = $posts->get( $postId );
+		$existing ??= $posts->get( $postId );
 		if ( $existing === null ) {
 			throw new LogicException( 'Post not found' );
 		}
@@ -292,9 +294,21 @@ final class PostService extends AbstractService {
 			}
 		}
 
+		// 关联集合未变化时跳过整段替换，避免无意义的 DELETE / INSERT 与 count 刷新。
 		$oldIds = $this->termTaxonomyIds( $postId );
-		( new TermRelationships() )->replaceTerms( $postId, array_values( array_unique( $termTaxonomyIds ) ) );
-		$this->refreshTermCounts( array_merge( $oldIds, $this->termTaxonomyIds( $postId ) ) );
+		$newIds = array_values( array_unique( $termTaxonomyIds ) );
+
+		$oldSorted = $oldIds;
+		sort( $oldSorted );
+		$newSorted = $newIds;
+		sort( $newSorted );
+
+		if ( $oldSorted === $newSorted ) {
+			return;
+		}
+
+		( new TermRelationships() )->replaceTerms( $postId, $newIds );
+		$this->refreshTermCounts( array_merge( $oldIds, $newIds ) );
 	}
 
 	/**

@@ -14,7 +14,12 @@ use function do_action;
  *
  * 实现约定：
  * - 表名不含前缀，Medoo 按当前连接的 prefix 自动补，多域名各走自己的库；
- * - 不做行级缓存，读缓存由 QueryApi 按表代际统一处理，主键单条查询直接查库；
+ * - 读方法 find() / select()（含 get / getBy）有请求内读缓存：键为表名 + 条件 + 列，
+ *   同一请求内相同读不再查库。失效精度分两档：主键等值的单行读只随该行变化，写库
+ *   命中该主键时精确清掉（借鉴 wnd WPDB_Row_Cache::clean_row_cache，仅请求内，不
+ *   持久化）；其余条件读对全表内容敏感（改任何行、插入、删除都可能改写结果），本表
+ *   任何写库都清；批量写无法定位主键时整表清空。列表查询的持久缓存仍由 QueryApi
+ *   按表代际统一处理；
  * - 写操作用 Medoo 的条件数组一次执行，不为逐行触发钩子反复查询。
  *
  * 子类只需声明 $table / $object / $primaryKey / $required，必要时覆写校验方法。
@@ -33,6 +38,16 @@ abstract class Row {
 	protected string $object     = '';
 	protected string $primaryKey = 'ID';
 
+	/**
+	 * 表内唯一的键（对齐 wnd WPDB_Row 的 object_cache_fields，需由子类声明）：
+	 * 字符串为单字段唯一（如 'user_login'），字符串数组为联合唯一元组（如
+	 * ['object_id', 'user_id', 'type', 'status']，全部字段等值才构成唯一身份）。
+	 * 声明后这些键的等值读升级为行级精确缓存：结果只随携带该键值的那一行变化，
+	 * 写库时按写入值反查清理，无需整表失效。仅在键确实唯一时声明，否则会读到脏数据。
+	 * @var array<int, string|array<int, string>>
+	 */
+	protected array $uniqueKeys = array();
+
 	/** @var array<int, string> */
 	protected array $required = array();
 
@@ -48,7 +63,7 @@ abstract class Row {
 	// ------------------------------------------------------------------
 
 	/**
-	 * 按主键查单行。
+	 * 按主键查单行；find() 自带请求内读缓存，重复读同一行不再查库。
 	 *
 	 * @param int $id 主键值
 	 * @return ?array<string, mixed> 命中为关联数组；未命中为 null。
@@ -69,7 +84,11 @@ abstract class Row {
 	}
 
 	/**
-	 * 查单行。过滤器非 null 的返回值直接作为结果，不再查库。
+	 * 查单行。过滤器非 null 的返回值直接作为结果，不再查库（也不读请求内缓存——
+	 * 短路钩子的意义就是省查询，只在真正查库前有意义）。
+	 *
+	 * 过滤器放行后走请求内读缓存：键为表名 + 条件 + 列，同一请求内相同读不再查库；
+	 * 失效精度由条目的行级身份决定（见 RequestRowCache::readIdentity）。
 	 *
 	 * @param array<string, mixed> $where
 	 * @param ?array<int, string>  $columns 默认取全部列。
@@ -83,12 +102,27 @@ abstract class Row {
 			return is_array( $filtered ) ? $filtered : null;
 		}
 
-		$row = $this->db->get( $this->table, $columns ?? '*', $where );
-		return is_array( $row ) && $row !== array() ? $row : null;
+		$cacheKey = RequestRowCache::key( 'row', $where, $columns );
+		$cached   = RequestRowCache::get( $this->table, $cacheKey );
+		if ( $cached !== null ) {
+			return $cached['result'];
+		}
+
+		$rowData = $this->db->get( $this->table, $columns ?? '*', $where );
+		$rowData = is_array( $rowData ) && $rowData !== array() ? $rowData : null;
+
+		// 行级定位：主键等值读记 ids；声明在 $uniqueKeys 里的唯一字段等值读记 uniq
+		// （命中时连同结果主键记 ids，空结果只记 uniq，由同值的后续 insert 清掉）。
+		// 其余条件读全表敏感，两者置 null。
+		$identity = RequestRowCache::readIdentity( $where, $rowData, $this->primaryKey, $this->uniqueKeys );
+
+		RequestRowCache::set( $this->table, $cacheKey, $rowData, $identity['ids'], $identity['uniq'] );
+
+		return $rowData;
 	}
 
 	/**
-	 * 查多行。where 支持 Medoo 的 ORDER / LIMIT 等控制键。
+	 * 查多行。where 支持 Medoo 的 ORDER / LIMIT 等控制键；走请求内读缓存（同 find()）。
 	 *
 	 * @param array<string, mixed> $where
 	 * @param ?array<int, string>  $columns
@@ -96,8 +130,19 @@ abstract class Row {
 	 *                                          两者无法从返回值区分。命中与否一律用 empty() 判断。
 	 */
 	public function select( array $where = array(), ?array $columns = null ): array {
+		$cacheKey = RequestRowCache::key( 'list', $where, $columns );
+		$cached   = RequestRowCache::get( $this->table, $cacheKey );
+		if ( $cached !== null ) {
+			return $cached['result'];
+		}
+
 		$rows = $this->db->select( $this->table, $columns ?? '*', $where );
-		return is_array( $rows ) ? $rows : array();
+		$rows = is_array( $rows ) ? $rows : array();
+
+		// 多行结果对全表内容敏感（含未来插入的行），任何写库都要清。
+		RequestRowCache::set( $this->table, $cacheKey, $rows, null, null );
+
+		return $rows;
 	}
 
 	/**
@@ -185,6 +230,7 @@ abstract class Row {
 
 		$id = (int) $this->db->id();
 		Invalidator::invalidate( $this->table );
+		RequestRowCache::flush( $this->table, $id, $data );
 		do_action( "wkr_after_{$this->object}_inserted", $id, $data );
 		return $id;
 	}
@@ -213,6 +259,7 @@ abstract class Row {
 		$affected = $statement->rowCount();
 		if ( $affected > 0 ) {
 			Invalidator::invalidate( $this->table );
+			RequestRowCache::flush( $this->table, $this->affectedRowId( $where ), $data );
 			do_action( "wkr_after_{$this->object}_updated", $where, $data, $affected );
 		}
 		return $affected;
@@ -252,6 +299,8 @@ abstract class Row {
 		$affected = $statement->rowCount();
 		if ( $affected > 0 ) {
 			Invalidator::invalidate( $this->table );
+			// 原子加减只改数值列，不产生或消灭行，也不触碰唯一键，反查无需写入值。
+			RequestRowCache::flush( $this->table, $this->affectedRowId( $where ), array() );
 			do_action( "wkr_after_{$this->object}_updated", $where, $data, $affected );
 		}
 		return $affected;
@@ -280,9 +329,19 @@ abstract class Row {
 		$affected = $statement->rowCount();
 		if ( $affected > 0 ) {
 			Invalidator::invalidate( $this->table );
+			RequestRowCache::flush( $this->table, $this->affectedRowId( $where ), array() );
 			do_action( "wkr_after_{$this->object}_deleted", $where, $affected );
 		}
 		return $affected;
+	}
+
+	/**
+	 * 写条件推断受影响行主键：委托 RequestRowCache，判定逻辑属于缓存条目身份。
+	 * @param array<string, mixed> $where 写条件
+	 * @return ?int 受影响行主键；null 表示无法定位
+	 */
+	private function affectedRowId( array $where ): ?int {
+		return RequestRowCache::affectedRowId( $where, $this->primaryKey );
 	}
 
 	// ------------------------------------------------------------------

@@ -65,6 +65,7 @@ final class InvalidationProbe implements CacheBackend {
  * @return void 无返回值，设置全局 $wpdb
  */
 function invalDb(): void {
+	App\DB\RequestRowCache::reset();
 	$medoo = new LoggedMedoo(
 		array(
 			'type'     => 'sqlite',
@@ -78,6 +79,32 @@ function invalDb(): void {
 	$medoo->exec( 'CREATE TABLE wp_posts ( ID INTEGER PRIMARY KEY, post_title TEXT DEFAULT "", post_type TEXT DEFAULT "post", comment_count INTEGER DEFAULT 0 )' );
 	$medoo->exec( 'CREATE TABLE wp_terms ( term_id INTEGER PRIMARY KEY, name TEXT, slug TEXT )' );
 	$medoo->exec( 'CREATE TABLE wp_users ( ID INTEGER PRIMARY KEY, user_login TEXT, user_email TEXT )' );
+}
+
+/** 声明 user_login 为唯一字段，用于验证 $uniqueKeys 的行级精确缓存。 */
+final class UniqueLoginUsers extends \App\DB\Row {
+	protected string $table      = 'users';
+	protected string $object     = 'user';
+	protected string $primaryKey = 'ID';
+
+	/** @var array<int, string|array<int, string>> */
+	protected array $uniqueKeys = array( 'user_login' );
+
+	/** @var array<int, string> */
+	protected array $required = array( 'user_login' );
+}
+
+/** 声明单字段 + 复合元组混合的唯一键，对齐 wnd object_cache_fields 的 ['id', ['f1','f2']] 形态。 */
+final class CompositeKeyUsers extends \App\DB\Row {
+	protected string $table      = 'users';
+	protected string $object     = 'user';
+	protected string $primaryKey = 'ID';
+
+	/** @var array<int, string|array<int, string>> */
+	protected array $uniqueKeys = array( 'user_login', array( 'user_login', 'user_email' ) );
+
+	/** @var array<int, string> */
+	protected array $required = array( 'user_login' );
 }
 
 test( '新增成功后递增 posts 表代际键', function (): void {
@@ -215,4 +242,116 @@ test( '写后失效使用当前域名的代际键，不串其它域名', functio
 	} finally {
 		CacheBackendFactory::setBackend( null );
 	}
+} );
+
+test( '行读请求内缓存：get / getBy / select 相同读不查库，写库成功后读到最新值', function (): void {
+	invalDb();
+
+	$posts = new Posts();
+	$id    = $posts->insert( array( 'post_title' => 'v1' ) );
+
+	assertSame( 'v1', $posts->get( $id )['post_title'] );
+	assertSame( 'v1', $posts->get( $id )['post_title'], '重复 get 应命中请求内缓存' );
+	assertSame( 'v1', $posts->getBy( 'ID', $id )['post_title'], '不同键的 getBy 是另一次读，仍应读到同值' );
+	assertSame( 'v1', $posts->select( array( 'ID' => $id ) )[0]['post_title'], 'select 同样走请求内缓存' );
+
+	$posts->update( array( 'post_title' => 'v2' ), array( 'ID' => $id ) );
+	assertSame( 'v2', $posts->get( $id )['post_title'], '写库成功后请求缓存应已清空' );
+
+	$posts->delete( array( 'ID' => $id ) );
+	assertSame( null, $posts->get( $id ), '删除后应读到 null 而不是缓存行' );
+
+	// worker 模式的跨请求释放：每请求开头由 Application 清空，重置后同样读到库内最新值。
+	App\DB\RequestRowCache::reset();
+	$posts2 = new Posts();
+	$id2    = $posts2->insert( array( 'post_title' => 'fresh' ) );
+	assertSame( 'fresh', $posts2->get( $id2 )['post_title'] );
+} );
+
+test( '非主键条件的读同样缓存，写库后失效并反映全表最新状态', function (): void {
+	invalDb();
+
+	$posts = new Posts();
+	$id    = $posts->insert( array( 'post_title' => 'first' ) );
+	$posts->insert( array( 'post_title' => 'second' ) );
+
+	// 相同条件重复读：命中请求内缓存，不再查库（条目结果一致）。
+	assertSame(
+		$posts->select( array( 'post_type' => 'post' ) ),
+		( new Posts() )->select( array( 'post_type' => 'post' ) ),
+		'非主键条件读也走请求内缓存'
+	);
+
+	// 按主键改第二行：非主键条目全表敏感，任何写都清，重查可见改名。
+	$posts->update( array( 'post_title' => 'renamed' ), array( 'ID' => $id + 1 ) );
+	$titles = array_column( ( new Posts() )->select( array( 'post_type' => 'post' ) ), 'post_title', 'ID' );
+	assertSame( 'renamed', $titles[ $id + 1 ], '写库后非主键缓存条目已失效，读到最新值' );
+
+	// 主键等值读仍能精确失效：改它本身才清，改别的行不清。
+	assertSame( 'first', ( new Posts() )->get( $id )['post_title'], '主键读未受其它行写入影响' );
+	$posts->update( array( 'post_title' => 'mine' ), array( 'ID' => $id ) );
+	assertSame( 'mine', ( new Posts() )->get( $id )['post_title'], '主键写精确清掉该行条目' );
+} );
+
+test( '声明 $uniqueKeys 后唯一字段读行级精确缓存', function (): void {
+	invalDb();
+
+	$users = new UniqueLoginUsers();
+	$users->insert( array( 'user_login' => 'alice', 'user_email' => 'a@x' ) );
+
+	// 唯一字段读命中并缓存。
+	assertSame( 'a@x', $users->getBy( 'user_login', 'alice' )['user_email'] );
+	assertSame( 'a@x', ( new UniqueLoginUsers() )->getBy( 'user_login', 'alice' )['user_email'], '唯一字段读走请求内缓存' );
+
+	// 改该行（按主键）：该行条目失效，读回最新值。
+	$users->update( array( 'user_email' => 'a2@x' ), array( 'ID' => 1 ) );
+	assertSame( 'a2@x', ( new UniqueLoginUsers() )->getBy( 'user_login', 'alice' )['user_email'], '主键写清掉唯一字段读的条目' );
+
+	// 未声明唯一字段的表读不受影响：posts 的非主键读依旧整表敏感。
+	$posts = new Posts();
+	$posts->insert( array( 'post_title' => 'p1' ) );
+	$posts->select( array( 'post_type' => 'post' ) );
+	$posts->insert( array( 'post_title' => 'p2' ) );
+	assertSame( 2, count( ( new Posts() )->select( array( 'post_type' => 'post' ) ) ), '非唯一字段读在任何写后整表失效' );
+} );
+
+test( '唯一字段空读条目被同值的后续插入失效', function (): void {
+	invalDb();
+
+	$users = new UniqueLoginUsers();
+
+	// 查不存在的登录名：空结果条目记录 uniq。
+	assertSame( null, $users->getBy( 'user_login', 'bob' ) );
+
+	// 插入该登录名：空读条目按写入值失效，重查读到新行。
+	$users->insert( array( 'user_login' => 'bob', 'user_email' => 'b@x' ) );
+	assertSame( 'b@x', ( new UniqueLoginUsers() )->getBy( 'user_login', 'bob' )['user_email'], '同值插入后空读条目已失效' );
+} );
+
+test( '复合唯一元组：全字段等值读行级精确缓存', function (): void {
+	invalDb();
+
+	$users = new CompositeKeyUsers();
+	$users->insert( array( 'user_login' => 'carol', 'user_email' => 'c@x' ) );
+
+	// 元组全字段等值（字段顺序无关）：命中并缓存。
+	assertSame(
+		'c@x',
+		( new CompositeKeyUsers() )->find( array( 'user_login' => 'carol', 'user_email' => 'c@x' ) )['user_email'],
+		'元组读首次查库并缓存'
+	);
+	assertSame(
+		'c@x',
+		( new CompositeKeyUsers() )->find( array( 'user_email' => 'c@x', 'user_login' => 'carol' ) )['user_email'],
+		'元组读字段顺序无关，命中同一缓存条目'
+	);
+
+	// 按主键改该行：元组条目失效，读到新值。
+	$users->update( array( 'user_email' => 'c2@x' ), array( 'ID' => 1 ) );
+	$after = ( new CompositeKeyUsers() )->find( array( 'user_login' => 'carol', 'user_email' => 'c2@x' ) );
+	assertSame( 'c2@x', $after['user_email'] ?? null, '主键写清掉元组读的条目' );
+
+	// 只给元组的一部分字段：不构成唯一身份，不享受行级缓存精度——但行为仍正确。
+	$users->insert( array( 'user_login' => 'dave', 'user_email' => 'd@x' ) );
+	assertSame( null, $users->getBy( 'user_login', 'nobody' ), '部分字段读行为正确' );
 } );
