@@ -9,12 +9,13 @@ namespace App\Auth;
  * 框架只保留三个粗粒度角色和面板必需的基础能力：超管、编辑、普通作者。
  * 细粒度权限按具体业务判断，不在这里枚举 WordPress 的全套 capability。
  * 对象级能力按作者归属判断：作者只能操作自己的内容，编辑与超管可操作全部。
+ * publish_posts 决定能否把内容置为发布态：仅编辑与超管持有，普通作者只能提交待审。
  */
 final class CapabilityMap {
 	/** @var array<string, array<int, string>> 角色 => 直接持有的能力 */
 	private const DIRECT_CAPABILITIES = array(
-		'administrator' => array( 'read', 'edit_posts', 'delete_posts', 'manage_others', 'manage_options' ),
-		'editor'        => array( 'read', 'edit_posts', 'delete_posts', 'manage_others' ),
+		'administrator' => array( 'read', 'edit_posts', 'delete_posts', 'manage_others', 'manage_options', 'publish_posts' ),
+		'editor'        => array( 'read', 'edit_posts', 'delete_posts', 'manage_others', 'publish_posts' ),
 		'author'        => array( 'read', 'edit_posts', 'delete_posts' ),
 	);
 

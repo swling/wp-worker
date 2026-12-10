@@ -13,8 +13,8 @@ use LogicException;
 /**
  * 文章写入服务：一次写入覆盖 post 核心列、postmeta 与 term 关联。
  *
- * 只接收清洗前的字段数组，不判权限、不组 HTTP 响应；实体不存在与写入失败
- * 抛 LogicException，必填字段缺失抛 InvalidArgumentException。
+ * 只接收清洗前的字段数组，不判权限、不做流程控制（status / 发布判定在动作层）、
+ * 不组 HTTP 响应；实体不存在与写入失败抛 LogicException，必填字段缺失抛 InvalidArgumentException。
  */
 final class PostService extends AbstractService {
 	/** @var array<int, string> */
@@ -66,6 +66,81 @@ final class PostService extends AbstractService {
 
 		$this->writeMeta( $postId, $data['meta'] ?? null );
 		$this->writeTerms( $postId, $data );
+
+		return $postId;
+	}
+
+	/**
+	 * 取当前用户可用的编辑草稿（对齐 wnd 的 Wnd_Post::get_draft 三级策略）：
+	 * 1. 复用当前用户最早一篇 auto-draft，重置标题；
+	 * 2. 无则接管其它用户超过一天未编辑的 auto-draft，重置归属并清空其全部 meta；
+	 * 3. 全站无可用草稿时新建一篇 auto-draft。
+	 * 只做草稿的查、接管、建；写入许可与类型白名单的门禁由调用方（HTTP 侧）先行裁决。
+	 *
+	 * @param int    $userId   草稿归属的用户 ID
+	 * @param string $postType 内容类型
+	 * @return int 草稿文章 ID
+	 */
+	public function getDraft( int $userId, string $postType ): int {
+		$posts = new Posts();
+
+		$own = $posts->select(
+			array(
+				'post_status' => 'auto-draft',
+				'post_type'   => $postType,
+				'post_author' => $userId,
+				'ORDER'       => array( 'ID' => 'ASC' ),
+				'LIMIT'       => 1,
+			),
+			array( 'ID' )
+		);
+
+		if ( $own !== array() ) {
+			$postId = (int) $own[0]['ID'];
+			$posts->update( array( 'post_title' => 'Auto-draft', 'post_author' => $userId ), array( 'ID' => $postId ) );
+
+			return $postId;
+		}
+
+		$cutoff = date( 'Y-m-d H:i:s', time() - 86400 );
+		$stale = $posts->select(
+			array(
+				'post_status'  => 'auto-draft',
+				'post_type'    => $postType,
+				'post_date[<]' => $cutoff,
+				'ORDER'        => array( 'ID' => 'ASC' ),
+				'LIMIT'        => 1,
+			),
+			array( 'ID' )
+		);
+
+		if ( $stale !== array() ) {
+			$postId = (int) $stale[0]['ID'];
+			$posts->update( array( 'post_title' => 'Auto-draft', 'post_author' => $userId ), array( 'ID' => $postId ) );
+
+			$metas = new PostMeta();
+			foreach ( $metas->select( array( 'post_id' => $postId ), array( 'meta_key' ) ) as $row ) {
+				$metas->deleteValue( $postId, (string) $row['meta_key'] );
+			}
+
+			return $postId;
+		}
+
+		$postData = $this->normalizePostData(
+			array(
+				'post_title'  => 'Auto-draft',
+				'post_type'   => $postType,
+				'post_author' => $userId,
+				'post_status' => 'auto-draft',
+			),
+			true
+		);
+		$postData['post_name'] = $this->uniquePostSlug( uniqid(), $postType, 0, 0 );
+
+		$postId = $posts->insert( $postData );
+		if ( $postId <= 0 ) {
+			throw new LogicException( 'Failed to insert post' );
+		}
 
 		return $postId;
 	}
@@ -154,7 +229,7 @@ final class PostService extends AbstractService {
 
 		if ( $isCreate ) {
 			if ( ! array_key_exists( 'post_status', $result ) ) {
-				$result['post_status'] = 'publish';
+				$result['post_status'] = 'pending';
 			}
 			if ( ! array_key_exists( 'post_type', $result ) ) {
 				$result['post_type'] = 'post';

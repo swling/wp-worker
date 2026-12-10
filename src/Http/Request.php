@@ -194,6 +194,18 @@ final class Request {
 	}
 
 	/**
+	 * 读取整个请求体，含数组等嵌套结构（如 meta、terms）。
+	 *
+	 * body() 仅取标量、非标量回退默认值；需要嵌套字段时由本访问器取出整包，
+	 * 与 query() 取整包查询参数对称。返回内部数组的只读快照。
+	 *
+	 * @return array<string, mixed> 解析后的请求体
+	 */
+	public function getBodyData(): array {
+		return $this->body;
+	}
+
+	/**
 	 * 解析请求体，支持 JSON 与表单两种格式。
 	 *
 	 * Content-Type 含 json 时按 JSON 解码（解码失败或顶层非对象时按空处理，

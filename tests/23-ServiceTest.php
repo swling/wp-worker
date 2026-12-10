@@ -121,7 +121,7 @@ test( 'PostService 新建时清洗字段并写入 meta、term 关联', function 
 	$post = ( new Posts() )->get( $postId );
 	assertSame( 'Hello', $post['post_title'] );
 	assertSame( 7, $post['post_author'] );
-	assertSame( 'publish', $post['post_status'] );
+	assertSame( 'pending', $post['post_status'] );
 	assertSame( 'post', $post['post_type'] );
 	assertSame( '3', ( new PostMeta() )->getValue( $postId, 'views' ) );
 	assertSame( 1, count( ( new TermRelationships() )->select( array( 'object_id' => $postId ) ) ) );

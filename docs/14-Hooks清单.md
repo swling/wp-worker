@@ -1,6 +1,6 @@
 # Hooks 清单
 
-本文列出项目里所有现成的 action 与 filter，供两件事使用：改动前先查有没有现成的钩子可直接挂载，不必改核心代码；开发功能时按第 4 节的方法预想该在哪些点留扩展位。
+本文列出项目里所有现成的 action 与 filter，供两件事使用：改动前先查有没有现成的钩子可直接挂载，不必改核心代码；开发功能时按第 7 节的方法预想该在哪些点留扩展位。
 
 钩子的机制、注册约束、函数签名见 `docs/10-Hook钩子.md`，本文只列清单与用途。全部定制代码写在根目录 `default-hooks.php`，请求开始后不能再注册。
 
@@ -56,7 +56,16 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 
 - `wkr_posts_public_statuses`（filter）：`src/Api/Query/PostsQueryParamsParser.php` 校验公开请求的状态参数时触发，值为 `array( 'publish' )`。回调返回允许的状态数组，非数组回落默认值。只影响公开请求，`context=admin` 的管理员查询不走这里。
 
-## 4. 横切项
+## 4. post 写动作（Api\Action\Post）
+
+post 新建/更新的写动作基类 `src/Api/Action/Post/PostActionApi.php` 挂三个 filter，规则由部署裁决，核心不写死：
+
+- `wkr_allowed_post_types`（filter）：`allowedTypes()` 调用，值为 `array( 'post', 'page' )`。回调返回允许经接口写入的内容类型数组；不在白名单内的类型按 400 拒绝。
+- `wkr_insert_post_status`（filter）：`resolveStatus()` 调用，第一参数为动作层按常规发布模型算出的默认 `post_status`（匿名 pending；持有 `publish_posts` 的用户按请求状态、未指定则 publish；普通用户公开发布态 publish / future 降级 pending，private 与草稿等非公开状态尊重请求），`acceptedArgs=3` 再收 post 分区 `$postFields` 与文章 ID `$postId`（新建为 0）。回调返回最终写库的 `post_status`；这是常规情况之外的部署定制点，不挂回调即用默认策略。
+- `wkr_can_insert_post`（filter）：`guardCanInsert()` 调用，值为 `array( 'status' => 1, 'msg' => '' )`，`acceptedArgs=3` 再收 post 分区与文章 ID。回调返回 `status=0` 拒绝写入（403），`msg` 为拒绝原因（调用方原文，需自带多语言）；非 0 放行。
+- `wkr_get_post_edit`（filter）：`src/Api/Query/Post/Edit.php` 组装编辑上下文后触发，值为 `array( post, terms, term_options, meta )`，`acceptedArgs=2` 再收文章 ID（自动草稿路径为新建/接管的草稿 ID）。回调可追加部署字段（如缩略图、附件 URL）；返回数组作为最终响应。
+
+## 5. 横切项
 
 - `wkr_rate_limit_params`（filter）：`src/Cache/RateLimiter.php` 调用，值为 `array( max, window )`，`acceptedArgs=2` 再收接口完整类名 `$apiClass`。可按时类名分派放宽或关闭限流，`max<=0` 不限流，`window<1` 按 1 秒。详见 `docs/09-运维横切项.md`。
 - `wkr_redis_connection_params`（filter）：`src/Cache/RedisConnection.php` 每请求配置连接时调用，值为 `array( host, port, password, database )`，`acceptedArgs=2` 再收当前 `Config`。返回数组作为最终连接参数并参与连接标识；返回非数组按类内默认值处理。默认连接参数不进 `config.php`，详见 `docs/07-Redis缓存与失效通知.md`。
@@ -73,7 +82,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 
 原文统一写英文，译文在 PHP 渲染阶段写入 HTML；详见 `docs/16-前端路由.md` 与 `docs/17-管理面板.md`。
 
-## 5. 前端页面层
+## 6. 前端页面层
 
 模板变量先放固定的 `request` / `theme` / `isAdmin` / `route`，再由路由追加 taxonomy、slug、post_type、id 等参数。页面与模板查找规则见 `docs/16-前端路由.md`。
 
@@ -82,7 +91,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 - `wkr_admin_menu`（filter）：`dashboard/index.php` 核心菜单数组，回调追加自己的菜单项后返回整份数组。主题在 hooks.php 里用它加入 extra 模块入口，不必改面板文件。
 - `wkr_admin_per_page`（filter）：`dashboard/index.php` 列表每页条数，默认 20，回调返回正整数；主题可用它按站点调整列表密度。详见 `docs/17-管理面板.md`。
 
-## 6. 开发功能时如何预想扩展点
+## 7. 开发功能时如何预想扩展点
 
 新增一个类或一条流程时，按下面的顺序判断要不要留钩子，只留真实会被用到的点，不为假想需求预埋：
 
@@ -93,9 +102,9 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 5. 需要多个参数时，在注册处显式声明 `acceptedArgs`，别让回调靠猜；参数顺序一旦发布就不要改。
 6. 对照本文前几节，同类的点直接复用现有标签，不要为新接口另起一套命名。数据访问层用 `{object}` 规则，查询层沿用 `{object}_pre_query / clauses / request / results` 四段式。
 
-## 7. 代码位置
+## 8. 代码位置
 
-- 清单对应的触发点：`src/DB/Row.php`、`src/DB/Query/AbstractQuery.php`、`src/Cache/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`、`src/Frontend/PageRouter.php`
+- 清单对应的触发点：`src/DB/Row.php`、`src/DB/Query/AbstractQuery.php`、`src/Cache/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`、`src/Frontend/PageRouter.php`、`src/Api/Action/Post/PostActionApi.php`、`src/Api/Query/Post/Edit.php`
 - 翻译 filter 触发点：`src/Function/i18n.php`；面板菜单与每页条数 filter 触发点：`dashboard/index.php`
 - meta 白名单触发点：`src/DB/Query/MetaDataLoader.php` 的 `publicMetaKeys()`，filter 名由 `PostDataLoader` / `UserDataLoader` 构造时以 `filter` 选项传入；状态白名单触发点：`src/Api/Query/PostsQueryParamsParser.php` 的 `allowedStatuses()`。
 - 查询层标签声明：`src/DB/Query/PostsQuery.php`、`src/DB/Query/UsersQuery.php` 的 `hooks()`；触发点在 `AbstractQuery::query()`

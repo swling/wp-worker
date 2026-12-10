@@ -69,4 +69,14 @@ return array(
 	'User'                             => '用户',
 	'User ID'                          => '用户 ID',
 	'Username'                         => '用户名',
+	// post 写动作（src/Api/Action/Post/）
+	'Insert not allowed'               => '不允许提交该内容',
+	'Invalid post type: %s'            => '不支持的内容类型：%s',
+	'Login required'                   => '请先登录',
+	'Not allowed to delete this post'  => '无权删除该文章',
+	'Not allowed to edit this post'    => '无权编辑该文章',
+	'Post not found'                   => '文章不存在',
+	'post.ID is required'              => '缺少 post.ID',
+	'post id must be a positive integer' => 'post id 必须为正整数',
+	'post_title is required'           => '缺少文章标题',
 );

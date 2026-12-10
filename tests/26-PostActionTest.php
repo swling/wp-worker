@@ -1,0 +1,474 @@
+<?php
+declare( strict_types=1 );
+
+use App\Auth\Auth;
+use App\Auth\Token;
+use App\Config;
+use App\DB\Database;
+use App\DB\Table\Posts;
+use App\DB\Table\PostMeta;
+use App\DB\Table\TermRelationships;
+use App\Http\Request;
+use App\Router;
+use App\Service\TermService;
+
+/**
+ * post 写动作端到端：经 Router.dispatch 打通 HTTP -> 权限 -> 校验 -> Service -> 落库。
+ *
+ * 契约对齐 wnd-frontend 的 Wnd_Insert_Post：新增与更新同一个 insert 动作（带 post.ID 即更新），
+ * 请求体按结构化分区 { post, meta, term }；发布与否由 default-hooks.php 的 status filter 决定
+ * （无发布权限降级 pending），类型建后不可变。新建（投稿）放行匿名，落 pending、作者 0；
+ * 更新与删除未登录 401、缺字段 422、未知类型 400、对象级越权 403、资源不存在 404、发布一并写 meta 与 term。
+ */
+
+/**
+ * 建立一条 sqlite 连接、配置鉴权、建表并按角色播种用户；返回可供 dispatch 的连接。
+ *
+ * @param array<int, array<int, string>> $rolesByUser 用户 ID 到角色列表
+ * @param array<int, array<string, mixed>> $seedPosts 需要预置的文章行（含 ID、post_author 等）
+ * @return Database 鉴权与表类共用同一连接的 Database
+ */
+function postActionFixture( array $rolesByUser, array $seedPosts = array() ): Database {
+	$values               = fixtureConfig();
+	$values['db']['type']     = 'sqlite';
+	$values['db']['database'] = ':memory:';
+
+	$config = Config::fromArray( $values );
+	Token::configure( $config );
+	Auth::configure( $config );
+	resetCacheState();
+
+	$database = new Database( $config );
+	$medoo    = $database->connection();
+	$GLOBALS['wpdb'] = $database->wpdb();
+
+	$medoo->exec( 'CREATE TABLE wp_posts (
+		ID INTEGER PRIMARY KEY,
+		post_author INTEGER DEFAULT 0,
+		post_date TEXT DEFAULT "",
+		post_date_gmt TEXT DEFAULT "",
+		post_content TEXT DEFAULT "",
+		post_title TEXT DEFAULT "",
+		post_excerpt TEXT DEFAULT "",
+		post_status TEXT DEFAULT "publish",
+		post_password TEXT DEFAULT "",
+		post_name TEXT DEFAULT "",
+		post_modified TEXT DEFAULT "",
+		post_modified_gmt TEXT DEFAULT "",
+		post_parent INTEGER DEFAULT 0,
+		menu_order INTEGER DEFAULT 0,
+		post_type TEXT DEFAULT "post",
+		post_mime_type TEXT DEFAULT ""
+	)' );
+	$medoo->exec( 'CREATE TABLE wp_postmeta ( meta_id INTEGER PRIMARY KEY, post_id INTEGER, meta_key TEXT, meta_value TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_terms ( term_id INTEGER PRIMARY KEY, name TEXT, slug TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_term_taxonomy ( term_taxonomy_id INTEGER PRIMARY KEY, term_id INTEGER, taxonomy TEXT, description TEXT DEFAULT "", parent INTEGER DEFAULT 0, count INTEGER DEFAULT 0 )' );
+	$medoo->exec( 'CREATE TABLE wp_term_relationships ( object_id INTEGER, term_taxonomy_id INTEGER, PRIMARY KEY ( object_id, term_taxonomy_id ) )' );
+	$medoo->exec( 'CREATE TABLE wp_users ( ID INTEGER PRIMARY KEY, user_login TEXT, user_pass TEXT DEFAULT "", user_email TEXT DEFAULT "" )' );
+	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
+
+	foreach ( $rolesByUser as $userId => $roles ) {
+		$caps = array();
+		foreach ( $roles as $role ) {
+			$caps[ $role ] = true;
+		}
+		$medoo->insert( 'usermeta', array( 'user_id' => $userId, 'meta_key' => 'wp_capabilities', 'meta_value' => serialize( $caps ) ) );
+	}
+
+	foreach ( $seedPosts as $post ) {
+		$medoo->insert( 'posts', $post );
+	}
+
+	return $database;
+}
+
+/**
+ * 以指定登录身份（null 表示匿名）POST 一个写动作，返回解析后的响应信封。
+ *
+ * @param Database $database 已建库的数据库
+ * @param string $path 形如 /api/action/post/insert
+ * @param ?int $asUserId 签发令牌的用户 ID，null 为匿名
+ * @param array<string, mixed> $body 作为 $_POST 的请求体（结构化分区）
+ * @return array<string, mixed> 解析后的响应
+ */
+function postAction( Database $database, string $path, ?int $asUserId, array $body ): array {
+	$backupServer = $_SERVER;
+	$backupPost   = $_POST;
+	$backupGet    = $_GET;
+	$backupCookie = $_COOKIE;
+
+	$_SERVER['REQUEST_METHOD'] = 'POST';
+	$_SERVER['REQUEST_URI']    = $path;
+	unset( $_SERVER['CONTENT_TYPE'], $_SERVER['HTTP_ORIGIN'], $_SERVER['HTTP_REFERER'], $_SERVER['HTTP_AUTHORIZATION'] );
+	$_POST   = $body;
+	$_GET    = array();
+	$_COOKIE = array();
+	if ( $asUserId !== null ) {
+		$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . Token::signToken( $asUserId );
+	}
+
+	try {
+		$response = ( new Router( $database ) )->dispatch( Request::fromGlobals() );
+
+		$level = error_reporting( 0 );
+		ob_start();
+		$response->send();
+		$raw = (string) ob_get_clean();
+		error_reporting( $level );
+
+		$decoded = json_decode( $raw, true );
+
+		return is_array( $decoded ) ? $decoded : array();
+	} finally {
+		$_SERVER = $backupServer;
+		$_POST   = $backupPost;
+		$_GET    = $backupGet;
+		$_COOKIE = $backupCookie;
+	}
+}
+
+/**
+ * 以指定登录身份（null 表示匿名）GET 一个查询接口，返回解析后的响应信封。
+ *
+ * @param Database $database 已建库的数据库
+ * @param string $path 形如 /api/query/post/edit
+ * @param ?int $asUserId 签发令牌的用户 ID，null 为匿名
+ * @param array<string, mixed> $query 作为 $_GET 的查询参数
+ * @return array<string, mixed> 解析后的响应
+ */
+function queryAction( Database $database, string $path, ?int $asUserId, array $query = array() ): array {
+	$backupServer = $_SERVER;
+	$backupGet    = $_GET;
+	$backupCookie = $_COOKIE;
+
+	$_SERVER['REQUEST_METHOD'] = 'GET';
+	$_SERVER['REQUEST_URI']    = $path;
+	unset( $_SERVER['CONTENT_TYPE'], $_SERVER['HTTP_ORIGIN'], $_SERVER['HTTP_REFERER'], $_SERVER['HTTP_AUTHORIZATION'] );
+	$_GET    = $query;
+	$_COOKIE = array();
+	if ( $asUserId !== null ) {
+		$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . Token::signToken( $asUserId );
+	}
+
+	try {
+		$response = ( new Router( $database ) )->dispatch( Request::fromGlobals() );
+
+		$level = error_reporting( 0 );
+		ob_start();
+		$response->send();
+		$raw = (string) ob_get_clean();
+		error_reporting( $level );
+
+		$decoded = json_decode( $raw, true );
+
+		return is_array( $decoded ) ? $decoded : array();
+	} finally {
+		$_SERVER = $backupServer;
+		$_GET    = $backupGet;
+		$_COOKIE = $backupCookie;
+	}
+}
+
+test( '匿名投稿成功：pending、作者为 0', function (): void {
+	$database = postActionFixture( array() );
+	$body     = postAction( $database, '/api/action/post/insert', null, array( 'post' => array( 'post_title' => 'Guest' ) ) );
+
+	assertSame( 200, $body['status'] );
+	$post = ( new Posts() )->get( (int) $body['data']['ID'] );
+	assertSame( 'pending', $post['post_status'] );
+	assertSame( 0, (int) $post['post_author'] );
+} );
+
+test( '匿名投稿请求发布态降级为 pending', function (): void {
+	$database = postActionFixture( array() );
+	$body     = postAction( $database, '/api/action/post/insert', null, array( 'post' => array( 'post_title' => 'Guest', 'post_status' => 'publish' ) ) );
+
+	assertSame( 200, $body['status'] );
+	assertSame( 'pending', ( new Posts() )->get( (int) $body['data']['ID'] )['post_status'] );
+} );
+
+test( '匿名无法直接写草稿，一律待审', function (): void {
+	$database = postActionFixture( array() );
+	$body     = postAction( $database, '/api/action/post/insert', null, array( 'post' => array( 'post_title' => 'Guest', 'post_status' => 'draft' ) ) );
+
+	assertSame( 200, $body['status'] );
+	assertSame( 'pending', ( new Posts() )->get( (int) $body['data']['ID'] )['post_status'] );
+} );
+
+test( '匿名投稿超过限流阈值返回 429', function (): void {
+	$database = postActionFixture( array() );
+
+	$last = array();
+	for ( $i = 0; $i < 11; $i++ ) {
+		$last = postAction( $database, '/api/action/post/insert', null, array( 'post' => array( 'post_title' => 'N' . $i ) ) );
+	}
+
+	assertSame( 429, $last['status'] );
+	assertSame( 'rate_limited', $last['error']['code'] );
+} );
+
+test( '更新与删除未登录返回 401', function (): void {
+	$database = postActionFixture(
+		array(),
+		array( array( 'ID' => 101, 'post_title' => 'Any', 'post_author' => 7, 'post_status' => 'pending' ) )
+	);
+
+	$update = postAction( $database, '/api/action/post/insert', null, array( 'post' => array( 'ID' => '101', 'post_excerpt' => 'x' ) ) );
+	assertSame( 401, $update['status'] );
+	assertSame( 'unauthorized', $update['error']['code'] );
+
+	$delete = postAction( $database, '/api/action/post/delete', null, array( 'post' => array( 'ID' => '101' ) ) );
+	assertSame( 401, $delete['status'] );
+	assertSame( true, ( new Posts() )->get( 101 ) !== null );
+} );
+
+test( '新建不传状态默认 pending，作者为当前用户', function (): void {
+	$database = postActionFixture( array( 7 => array( 'author' ) ) );
+	$body     = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'post_title' => 'Hello' ) ) );
+
+	assertSame( 200, $body['status'] );
+	$postId = (int) $body['data']['ID'];
+	$post   = ( new Posts() )->get( $postId );
+	assertSame( 'pending', $post['post_status'] );
+	assertSame( 7, (int) $post['post_author'] );
+} );
+
+test( '作者请求 publish 无发布权限降级为 pending 而非报错', function (): void {
+	$database = postActionFixture( array( 7 => array( 'author' ) ) );
+	$body     = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'post_title' => 'Hi', 'post_status' => 'publish' ) ) );
+
+	assertSame( 200, $body['status'] );
+	assertSame( 'pending', ( new Posts() )->get( (int) $body['data']['ID'] )['post_status'] );
+	assertSame( 1, ( new Posts() )->count() );
+} );
+
+test( '编辑请求 publish 落库为 publish', function (): void {
+	$database = postActionFixture( array( 7 => array( 'editor' ) ) );
+	$body     = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'post_title' => 'News', 'post_status' => 'publish' ) ) );
+
+	assertSame( 200, $body['status'] );
+	assertSame( 'publish', ( new Posts() )->get( (int) $body['data']['ID'] )['post_status'] );
+} );
+
+test( '编辑不传状态默认 publish', function (): void {
+	$database = postActionFixture( array( 7 => array( 'editor' ) ) );
+	$body     = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'post_title' => 'News' ) ) );
+
+	assertSame( 200, $body['status'] );
+	assertSame( 'publish', ( new Posts() )->get( (int) $body['data']['ID'] )['post_status'] );
+} );
+
+test( '作者可存草稿，落库为 draft', function (): void {
+	$database = postActionFixture( array( 7 => array( 'author' ) ) );
+	$body     = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'post_title' => 'WIP', 'post_status' => 'draft' ) ) );
+
+	assertSame( 200, $body['status'] );
+	assertSame( 'draft', ( new Posts() )->get( (int) $body['data']['ID'] )['post_status'] );
+} );
+
+test( '缺少 post_title 返回 422 且定位到字段', function (): void {
+	$database = postActionFixture( array( 7 => array( 'author' ) ) );
+	$body     = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'post_content' => 'no title' ) ) );
+
+	assertSame( 422, $body['status'] );
+	assertSame( 'validation_failed', $body['error']['code'] );
+	assertTrue( isset( $body['error']['errors']['post_title'] ) );
+	assertSame( null, $body['data'] );
+} );
+
+test( '未知 post_type 返回 400', function (): void {
+	$database = postActionFixture( array( 7 => array( 'author' ) ) );
+	$body     = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'post_title' => 'X', 'post_type' => 'product' ) ) );
+
+	assertSame( 400, $body['status'] );
+	assertSame( 0, ( new Posts() )->count() );
+} );
+
+test( '新建不传 post_name 自动生成非空 slug', function (): void {
+	$database = postActionFixture( array( 7 => array( 'author' ) ) );
+	$body     = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'post_title' => 'Auto Slug' ) ) );
+
+	assertSame( 200, $body['status'] );
+	assertSame( true, ( new Posts() )->get( (int) $body['data']['ID'] )['post_name'] !== '' );
+} );
+
+test( '更新自己的文章成功、更新他人返回 403', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ), 8 => array( 'author' ) ),
+		array(
+			array( 'ID' => 101, 'post_title' => 'Mine', 'post_author' => 7, 'post_status' => 'pending' ),
+			array( 'ID' => 102, 'post_title' => 'Theirs', 'post_author' => 8, 'post_status' => 'pending' ),
+		)
+	);
+
+	$own = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_excerpt' => 'Updated' ) ) );
+	assertSame( 200, $own['status'] );
+	assertSame( 'Updated', ( new Posts() )->get( 101 )['post_excerpt'] );
+
+	$foreign = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '102', 'post_excerpt' => 'Hacked' ) ) );
+	assertSame( 403, $foreign['status'] );
+} );
+
+test( '编辑可更新他人文章', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'editor' ), 8 => array( 'author' ) ),
+		array( array( 'ID' => 102, 'post_title' => 'Theirs', 'post_author' => 8, 'post_status' => 'pending' ) )
+	);
+
+	$body = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '102', 'post_excerpt' => 'Edited' ) ) );
+
+	assertSame( 200, $body['status'] );
+	assertSame( 'Edited', ( new Posts() )->get( 102 )['post_excerpt'] );
+} );
+
+test( '更新忽略请求传入的 post_type，保留原类型', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'editor' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Origin', 'post_author' => 7, 'post_status' => 'pending', 'post_type' => 'post' ) )
+	);
+
+	$body = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_type' => 'page', 'post_excerpt' => 'e' ) ) );
+
+	assertSame( 200, $body['status'] );
+	assertSame( 'post', ( new Posts() )->get( 101 )['post_type'] );
+} );
+
+test( '更新不存在的文章返回 404', function (): void {
+	$database = postActionFixture( array( 7 => array( 'editor' ) ) );
+	$body     = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '999', 'post_excerpt' => 'x' ) ) );
+
+	assertSame( 404, $body['status'] );
+	assertSame( 'not_found', $body['error']['code'] );
+} );
+
+test( '作者删除自己的文章成功，删除他人的文章 403', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ), 8 => array( 'author' ) ),
+		array(
+			array( 'ID' => 101, 'post_title' => 'Mine', 'post_author' => 7, 'post_status' => 'pending' ),
+			array( 'ID' => 102, 'post_title' => 'Theirs', 'post_author' => 8, 'post_status' => 'pending' ),
+		)
+	);
+
+	$own = postAction( $database, '/api/action/post/delete', 7, array( 'post' => array( 'ID' => '101' ) ) );
+	assertSame( 200, $own['status'] );
+	assertSame( null, ( new Posts() )->get( 101 ) );
+
+	$foreign = postAction( $database, '/api/action/post/delete', 7, array( 'post' => array( 'ID' => '102' ) ) );
+	assertSame( 403, $foreign['status'] );
+	assertSame( true, ( new Posts() )->get( 102 ) !== null );
+} );
+
+test( '发布一并写入 meta 与 term，而不只动 posts 表', function (): void {
+	$database   = postActionFixture( array( 7 => array( 'editor' ) ) );
+	$categoryId = (int) ( new TermService() )->create( array( 'taxonomy' => 'category', 'name' => 'News' ) );
+
+	$body = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post' => array( 'post_title' => 'Rich Post', 'post_status' => 'publish' ),
+			'meta' => array( 'views' => 5 ),
+			'term' => array( 'category' => array( $categoryId ) ),
+		)
+	);
+
+	assertSame( 200, $body['status'] );
+	$postId = (int) $body['data']['ID'];
+	assertSame( 'publish', ( new Posts() )->get( $postId )['post_status'] );
+	assertSame( '5', ( new PostMeta() )->getValue( $postId, 'views' ) );
+	assertSame( 1, count( ( new TermRelationships() )->select( array( 'object_id' => $postId ) ) ) );
+} );
+
+test( '编辑上下文：未登录 401', function (): void {
+	$database = postActionFixture( array() );
+
+	$body = queryAction( $database, '/api/query/post/edit', null, array( 'id' => '101' ) );
+
+	assertSame( 401, $body['status'] );
+	assertSame( 'unauthorized', $body['error']['code'] );
+} );
+
+test( '编辑上下文：不带 id 复用同一篇 auto-draft，作者归属当前用户', function (): void {
+	$database = postActionFixture( array( 7 => array( 'author' ) ) );
+
+	$first = queryAction( $database, '/api/query/post/edit', 7 );
+	assertSame( 200, $first['status'] );
+	$draftId = (int) $first['data']['post']['ID'];
+	assertSame( 'Auto-draft', $first['data']['post']['post_title'] );
+	assertSame( 'auto-draft', $first['data']['post']['post_status'] );
+
+	$second = queryAction( $database, '/api/query/post/edit', 7 );
+	assertSame( $draftId, (int) $second['data']['post']['ID'] );
+	assertSame( 7, (int) $second['data']['post']['post_author'] );
+	assertSame( 1, ( new Posts() )->count(), '两次装载只应有一篇自动草稿' );
+} );
+
+test( '编辑上下文：接管他人超过一天未编辑的草稿并清空 meta', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ), 8 => array( 'author' ) ),
+		array(
+			array( 'ID' => 201, 'post_title' => 'Auto-draft', 'post_author' => 8, 'post_status' => 'auto-draft', 'post_date' => date( 'Y-m-d H:i:s', time() - 90000 ), 'post_type' => 'post' ),
+		)
+	);
+	( new PostMeta() )->setValue( 201, 'stale', 'old' );
+
+	$body = queryAction( $database, '/api/query/post/edit', 7 );
+
+	assertSame( 200, $body['status'] );
+	assertSame( 201, (int) $body['data']['post']['ID'] );
+	assertSame( 7, (int) $body['data']['post']['post_author'] );
+	assertSame( array(), $body['data']['meta'], '接管草稿应清空原有 meta' );
+	assertSame( 1, ( new Posts() )->count() );
+} );
+
+test( '编辑上下文：带 id 返回 post / meta / terms / term_options', function (): void {
+	$database   = postActionFixture( array( 7 => array( 'author' ) ) );
+	$categoryId = (int) ( new TermService() )->create( array( 'taxonomy' => 'category', 'name' => 'News' ) );
+
+	$created = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post' => array( 'post_title' => 'Loaded', 'post_status' => 'draft' ),
+			'meta' => array( 'views' => 3 ),
+			'term' => array( 'category' => array( $categoryId ) ),
+		)
+	);
+	$postId = (int) $created['data']['ID'];
+
+	$context = queryAction( $database, '/api/query/post/edit', 7, array( 'id' => (string) $postId ) );
+	assertSame( 200, $context['status'] );
+	assertSame( 'Loaded', $context['data']['post']['post_title'] );
+	assertSame( '3', $context['data']['meta']['views'] );
+	assertSame( 'News', $context['data']['terms']['category'][0]['name'] );
+	assertSame( $categoryId, (int) $context['data']['terms']['category'][0]['term_taxonomy_id'] );
+	assertSame( true, isset( $context['data']['term_options']['category'] ), 'post 类型应声明 category 分类法' );
+	assertSame( 'News', $context['data']['term_options']['category'][0]['name'] );
+	assertSame( array(), $context['data']['term_options']['category'][0]['children'] );
+} );
+
+test( '编辑上下文：他人文章 403', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ), 8 => array( 'author' ) ),
+		array( array( 'ID' => 102, 'post_title' => 'Theirs', 'post_author' => 7, 'post_status' => 'auto-draft' ) )
+	);
+
+	$body = queryAction( $database, '/api/query/post/edit', 8, array( 'id' => '102' ) );
+
+	assertSame( 403, $body['status'] );
+} );
+
+test( '更新已发布内容当前不生成 revision 子记录（占位）', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'editor' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Live', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
+	);
+
+	$body = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_title' => 'Changed' ) ) );
+
+	assertSame( 200, $body['status'] );
+	assertSame( 0, ( new Posts() )->count( array( 'post_type' => 'revision' ) ), '本轮 revision 为占位，不应生成子记录' );
+} );

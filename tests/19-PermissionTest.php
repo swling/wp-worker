@@ -78,7 +78,8 @@ test( '多角色能力合并，重复能力不重复', function (): void {
 	assertTrue( isset( $capabilities['read'] ) );
 	assertTrue( isset( $capabilities['edit_posts'] ) );
 	assertTrue( isset( $capabilities['manage_others'] ) );
-	assertSame( 4, count( $capabilities ) );
+	assertTrue( isset( $capabilities['publish_posts'] ) );
+	assertSame( 5, count( $capabilities ) );
 } );
 
 test( '直接能力判断：未知能力、未知角色返回假', function (): void {
