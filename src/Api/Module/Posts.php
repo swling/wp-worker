@@ -30,7 +30,16 @@ final class Posts extends UserModuleApi {
 
 		return array(
 			'template' => static::renderTemplate(),
-			'data'     => array( 'types' => $types ),
+			'data'     => array(
+				'types'    => $types,
+				'statuses' => array( 'publish', 'pending', 'draft', 'auto-draft' ),
+				'status_labels' => array(
+					'publish'    => __( 'Published', 'wkr' ),
+					'pending'    => __( 'Pending review', 'wkr' ),
+					'draft'      => __( 'Draft', 'wkr' ),
+					'auto-draft' => __( 'Auto-draft', 'wkr' ),
+				),
+			),
 		);
 	}
 }

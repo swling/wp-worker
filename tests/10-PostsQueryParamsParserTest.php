@@ -278,3 +278,43 @@ test( 'Posts 接口：omit_content 开启后正文不落地', static function ()
 	assertSame( $full['post_title'], $slim['post_title'] );
 	assertSame( $full['terms'], $slim['terms'] );
 } );
+
+test( 'PostsQueryParamsParser：context=admin 持有 edit_posts 可按已知状态过滤', static function (): void {
+	permissionFunctionFixture( array( 'editor' ) );
+	resolvePermissionIdentity( permissionFunctionFixture( array( 'editor' ) )[1] );
+
+	$parsed = PostsQueryParamsParser::parse( array( 'status' => 'draft', 'context' => 'admin' ) );
+	assertSame( 'draft', $parsed['post_status'] );
+
+	// 缺省查全部已知状态。
+	$all = PostsQueryParamsParser::parse( array( 'context' => 'admin' ) );
+	assertSame(
+		array( 'publish', 'future', 'private', 'pending', 'draft', 'auto-draft' ),
+		$all['post_status']
+	);
+
+	// 未知状态拒绝。
+	$this_throws = static function (): void {
+		PostsQueryParamsParser::parse( array( 'status' => 'bogus', 'context' => 'admin' ) );
+	};
+	try {
+		$this_throws();
+		fail( 'expected InvalidArgumentException' );
+	} catch ( InvalidArgumentException $e ) {
+		assertSame( 'status 不在允许的范围内', $e->getMessage() );
+	}
+} );
+
+test( 'PostsQueryParamsParser：context=admin 未登录仍走公开白名单', static function (): void {
+	permissionFunctionFixture( array( 'author' ) );
+
+	$parsed = PostsQueryParamsParser::parse( array( 'context' => 'admin' ) );
+	assertSame( 'publish', $parsed['post_status'] );
+
+	try {
+		PostsQueryParamsParser::parse( array( 'status' => 'draft', 'context' => 'admin' ) );
+		fail( 'expected InvalidArgumentException' );
+	} catch ( InvalidArgumentException $e ) {
+		assertSame( 'status 不在允许的范围内', $e->getMessage() );
+	}
+} );

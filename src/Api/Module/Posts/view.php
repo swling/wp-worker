@@ -1,4 +1,19 @@
 <div>
+	<div class="field is-grouped list-actions">
+		<button type="button" class="button is-small is-primary" @click="openEditor( 0 )">
+			<i class="fa-solid fa-plus" aria-hidden="true"></i>&nbsp;<?= __( 'New', 'wkr' ) ?>
+		</button>
+	</div>
+	<div class="field status-filter">
+		<label class="label"><?= __( 'Status', 'wkr' ) ?></label>
+		<div class="buttons">
+			<button type="button" class="button is-small" :class="statusClass( '' )"
+				@click="update( { status: '' } )"><?= __( 'All', 'wkr' ) ?></button>
+			<button v-for="status in statuses" :key="status" type="button"
+				class="button is-small" :class="statusClass( status )"
+				@click="update( { status: status } )">{{ statusText( status ) }}</button>
+		</div>
+	</div>
 	<div class="field type-filter">
 		<label class="label"><?= __( 'Type', 'wkr' ) ?></label>
 		<div class="buttons">
@@ -53,7 +68,11 @@
 				<tbody>
 					<tr v-for="item in items" :key="item.ID">
 						<td>{{ item.ID }}</td>
-						<td>{{ item.post_title }}</td>
+						<td>
+							{{ item.post_title }}
+							<button type="button" class="button is-ghost is-small" :aria-label="item.post_title"
+								@click="openEditor( item.ID )"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i></button>
+						</td>
 						<td>{{ item.post_type }}</td>
 						<td><span class="tag is-light">{{ item.post_status }}</span></td>
 						<td>{{ termText( item ) }}</td>

@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Api\Query;
 
 use InvalidArgumentException;
+use function current_user_can;
 
 /**
  * GET 查询串到 WP_Query 参数的转换器，参考 Wnd_Filter_Query::parse_query_vars。
@@ -89,6 +90,9 @@ final class PostsQueryParamsParser {
 	/** @var array<int, string> */
 	private const DEFAULT_STATUSES = array( 'publish' );
 
+	/** @var array<int, string> 管理面板查询可用的全部已知状态。 */
+	private const ADMIN_STATUSES = array( 'publish', 'future', 'private', 'pending', 'draft', 'auto-draft' );
+
 	/** @var array<int, string> */
 	private const ORDERS = array( 'ASC', 'DESC' );
 
@@ -134,7 +138,7 @@ final class PostsQueryParamsParser {
 
 		static::validateScalar( $args, 's', 'search' );
 		static::normalizePagination( $args );
-		static::normalizeStatus( $args );
+		static::normalizeStatus( $args, (string) ( $query['context'] ?? '' ) );
 		static::normalizeOrder( $args );
 
 		return $args;
@@ -385,13 +389,35 @@ final class PostsQueryParamsParser {
 	}
 
 	/**
-	 * 状态必须在允许的列表中，默认 publish。
+	 * 状态必须在允许的列表中：公开查询走 wkr_posts_public_statuses 白名单（默认 publish）；
+	 * context=admin 且当前用户持有 edit_posts 时，可按全部已知状态过滤，缺省查全部状态。
 	 *
-	 * @param array<string, mixed> $args 目标参数数组，按引用修改
-	 * @return void 无返回值
+	 * @param array<string, mixed> $args    目标参数数组，按引用修改
+	 * @param string               $context 查询上下文，admin 为管理面板查询
+	 * @return void 无返回值，状态非法抛 InvalidArgumentException
 	 */
-	private static function normalizeStatus( array &$args ): void {
-		$status = (string) ( $args['post_status'] ?? 'publish' );
+	private static function normalizeStatus( array &$args, string $context ): void {
+		$status = (string) ( $args['post_status'] ?? '' );
+
+		if ( $context === 'admin' && current_user_can( 'edit_posts' ) ) {
+			if ( $status === '' ) {
+				$args['post_status'] = static::ADMIN_STATUSES;
+
+				return;
+			}
+
+			if ( ! in_array( $status, static::ADMIN_STATUSES, true ) ) {
+				throw new InvalidArgumentException( 'status 不在允许的范围内' );
+			}
+
+			$args['post_status'] = $status;
+
+			return;
+		}
+
+		if ( $status === '' ) {
+			$status = 'publish';
+		}
 
 		if ( ! in_array( $status, static::allowedStatuses(), true ) ) {
 			throw new InvalidArgumentException( 'status 不在允许的范围内' );

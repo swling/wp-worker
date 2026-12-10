@@ -17,8 +17,13 @@
 	modules.register(
 		modules.listModule( {
 			endpoint: 'query/posts',
+			queryParams: {
+				// 面板查询走 context=admin：持有 edit_posts 时可按已知状态过滤，缺省查全部状态。
+				context: 'admin',
+			},
 			defaults: {
 				type: '',
+				status: '',
 				search: '',
 				orderby: 'post_date',
 				order: 'DESC',
@@ -28,8 +33,14 @@
 					? this.moduleData.types
 					: [ 'post', 'page' ];
 
+				const statuses = Array.isArray( this.moduleData.statuses ) && this.moduleData.statuses.length
+					? this.moduleData.statuses
+					: [ 'publish', 'pending', 'draft', 'auto-draft' ];
+
 				return {
 					types: types,
+					statuses: statuses,
+					statusLabels: this.moduleData.status_labels || {},
 					searchDraft: String( this.params.search || '' ),
 				};
 			},
@@ -44,8 +55,19 @@
 				},
 			},
 			methods: {
+				openEditor( postId ) {
+					window.location.hash = postId > 0
+						? '#module=post-editor&post_id=' + postId
+						: '#module=post-editor';
+				},
 				typeClass( value ) {
 					return this.filters.type === value ? 'is-link' : 'is-light';
+				},
+				statusClass( value ) {
+					return ( this.filters.status || '' ) === value ? 'is-link' : 'is-light';
+				},
+				statusText( value ) {
+					return this.statusLabels[ value ] || value;
 				},
 				setOrder( value ) {
 					const parts = String( value ).split( ':' );
