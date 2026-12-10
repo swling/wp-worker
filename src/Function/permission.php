@@ -13,12 +13,12 @@ use App\Auth\AuthUser;
  */
 
 /**
- * 取权限判断的目标用户：不传 ID 用当前登录用户，传 ID 则按 ID 读取。
+ * 取当前登录用户身份，传入 ID 时取指定用户身份。
  *
  * @param ?int $userId 指定用户 ID；null 表示当前登录用户
- * @return ?AuthUser 目标用户身份，未登录或用户不存在返回 null
+ * @return ?AuthUser 用户身份，未登录或用户不存在返回 null
  */
-function resolvePermissionUser( ?int $userId ): ?AuthUser {
+function wkr_get_current_user( ?int $userId ): ?AuthUser {
 	if ( $userId === null ) {
 		return Auth::getCurrentUser();
 	}
@@ -33,7 +33,7 @@ function resolvePermissionUser( ?int $userId ): ?AuthUser {
  * @return bool 存在有效身份返回 true
  */
 function is_user_logged_in( ?int $userId = null ): bool {
-	return resolvePermissionUser( $userId ) !== null;
+	return wkr_get_current_user( $userId ) !== null;
 }
 
 /**
@@ -59,7 +59,7 @@ function get_current_user_id(): int {
  * @return bool 用户不存在或能力不足返回 false
  */
 function current_user_can( string $capability, ?int $objectAuthorId = null, ?int $userId = null ): bool {
-	$user = resolvePermissionUser( $userId );
+	$user = wkr_get_current_user( $userId );
 	if ( $user === null ) {
 		return false;
 	}
@@ -75,7 +75,7 @@ function current_user_can( string $capability, ?int $objectAuthorId = null, ?int
  * @return bool 用户不存在或角色不符返回 false
  */
 function has_role( string $role, ?int $userId = null ): bool {
-	$user = resolvePermissionUser( $userId );
+	$user = wkr_get_current_user( $userId );
 	if ( $user === null ) {
 		return false;
 	}
@@ -125,7 +125,7 @@ function is_author( ?int $userId = null ): bool {
  * @return bool 用户不存在或角色低于门槛返回 false
  */
 function has_role_or_higher( string $minimumRole, ?int $userId = null ): bool {
-	$user = resolvePermissionUser( $userId );
+	$user = wkr_get_current_user( $userId );
 	if ( $user === null ) {
 		return false;
 	}

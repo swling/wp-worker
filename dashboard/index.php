@@ -96,7 +96,7 @@ $perPage = max( 1, (int) apply_filters( 'wkr_admin_per_page', 20 ) );
 // 语言选项来自公共层可用列表，标签经 __() 译成当前语言。
 $locales = array();
 
-foreach ( wkrLocales() as $locale ) {
+foreach ( wkr_locales() as $locale ) {
 	$locales[] = array(
 		'value' => $locale,
 		'label' => __( $locale === 'en_US' ? 'English' : 'Simplified Chinese', 'wkr' ),
@@ -105,7 +105,7 @@ foreach ( wkrLocales() as $locale ) {
 
 ?>
 <!doctype html>
-<html lang="<?= htmlspecialchars( wkrLocale(), ENT_QUOTES, 'UTF-8' ) ?>">
+<html lang="<?= htmlspecialchars( wkr_locale(), ENT_QUOTES, 'UTF-8' ) ?>">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -213,7 +213,7 @@ foreach ( wkrLocales() as $locale ) {
 window.WKR_ADMIN_BASE = <?= $jsonEncode( $adminPath ) ?>;
 window.WKR_ADMIN_LOGGED_IN = <?= $jsonEncode( $view['loggedIn'] ) ?>;
 window.WKR_ADMIN_MENU = <?= $jsonEncode( $menu ) ?>;
-window.WKR_ADMIN_LOCALE = <?= $jsonEncode( wkrLocale() ) ?>;
+window.WKR_ADMIN_LOCALE = <?= $jsonEncode( wkr_locale() ) ?>;
 window.WKR_ADMIN_LOCALES = <?= $jsonEncode( $locales ) ?>;
 window.WKR_ADMIN_ROUTE = <?= $jsonEncode( $view['route'] ) ?>;
 window.WKR_ADMIN_TYPES = <?= $jsonEncode( $types ) ?>;

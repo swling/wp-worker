@@ -486,7 +486,7 @@ test( '翻译函数按域读取英文原文词表，复数与回落符合 WP 语
 	assertTrue( __( 'Unlisted text', 'wkr' ) === 'Unlisted text' );
 	assertTrue( __( 'Unlisted text', 'missing' ) === 'Unlisted text' );
 	assertTrue( esc_html__( '<img>', 'wkr' ) === '&lt;img&gt;' );
-	assertTrue( wkrStrings( 'missing' ) === array() );
+	assertTrue( wkr_strings( 'missing' ) === array() );
 	assertTrue( _n( 'SQL {n} query', 'SQL {n} queries', 1, 'default' ) === 'SQL {n} 条' );
 	assertTrue( is_file( dirname( __DIR__ ) . '/languages/wkr/zh_CN.php' ) );
 	assertTrue( is_file( dirname( __DIR__ ) . '/themes/default/languages/zh_CN.php' ) );

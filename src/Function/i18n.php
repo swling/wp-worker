@@ -16,7 +16,7 @@ declare( strict_types=1 );
 /**
  * @return array<int, string> 可用语言标识
  */
-function wkrLocales(): array {
+function wkr_locales(): array {
 	$locales = (array) apply_filters( 'wkr_locales', array( 'zh_CN', 'en_US' ) );
 
 	return array_values( array_filter( $locales, 'is_string' ) );
@@ -27,7 +27,7 @@ function wkrLocales(): array {
  * @param array<int, string> $locales 可用语言
  * @return string 命中的语言，未命中返回空串
  */
-function wkrExactLocale( string $value, array $locales ): string {
+function wkr_exact_locale( string $value, array $locales ): string {
 	$value = str_replace( '-', '_', trim( $value ) );
 
 	foreach ( $locales as $locale ) {
@@ -54,7 +54,7 @@ function wkrExactLocale( string $value, array $locales ): string {
  * @param array<int, string> $locales 可用语言
  * @return string 命中的语言，未命中返回空串
  */
-function wkrBrowserMatch( string $header, array $locales ): string {
+function wkr_browser_match( string $header, array $locales ): string {
 	$parts = explode( ',', $header );
 	$first = trim( explode( ';', $parts[0] )[0] );
 	$first = str_replace( '-', '_', strtolower( $first ) );
@@ -79,12 +79,12 @@ function wkrBrowserMatch( string $header, array $locales ): string {
 /**
  * @return string 请求解析出的语言，未命中时返回空串
  */
-function wkrLocaleFromRequest(): string {
-	$locales = wkrLocales();
+function wkr_locale_from_request(): string {
+	$locales = wkr_locales();
 	$get     = $_GET['lang'] ?? '';
 
 	if ( is_string( $get ) && $get !== '' ) {
-		$locale = wkrExactLocale( $get, $locales );
+		$locale = wkr_exact_locale( $get, $locales );
 
 		if ( $locale !== '' ) {
 			return $locale;
@@ -94,7 +94,7 @@ function wkrLocaleFromRequest(): string {
 	$cookie = $_COOKIE['wkr_lang'] ?? '';
 
 	if ( is_string( $cookie ) && $cookie !== '' ) {
-		$locale = wkrExactLocale( $cookie, $locales );
+		$locale = wkr_exact_locale( $cookie, $locales );
 
 		if ( $locale !== '' ) {
 			return $locale;
@@ -104,7 +104,7 @@ function wkrLocaleFromRequest(): string {
 	$header = $_SERVER['HTTP_ACCEPT_LANGUAGE'] ?? '';
 
 	if ( is_string( $header ) && $header !== '' ) {
-		$locale = wkrBrowserMatch( $header, $locales );
+		$locale = wkr_browser_match( $header, $locales );
 
 		if ( $locale !== '' ) {
 			return $locale;
@@ -117,8 +117,8 @@ function wkrLocaleFromRequest(): string {
 /**
  * @return string 当前语言标识
  */
-function wkrLocale(): string {
-	$locale = wkrLocaleFromRequest();
+function wkr_locale(): string {
+	$locale = wkr_locale_from_request();
 
 	if ( $locale === '' ) {
 		$locale = 'zh_CN';
@@ -137,7 +137,7 @@ function wkrLocale(): string {
  * @param string $file 词表文件路径
  * @return array<string, string> 原文到译文的映射，文件不存在或格式非法时返回空数组
  */
-function wkrReadStrings( string $file ): array {
+function wkr_read_strings( string $file ): array {
 	if ( ! is_file( $file ) ) {
 		return array();
 	}
@@ -151,12 +151,12 @@ function wkrReadStrings( string $file ): array {
  * @param string $domain 词表域，对应 languages/{domain} 目录
  * @return array<string, string> 当前语言的原文到译文映射
  */
-function wkrStrings( string $domain = 'default' ): array {
+function wkr_strings( string $domain = 'default' ): array {
 	if ( preg_match( '/^[a-zA-Z0-9_-]+$/', $domain ) !== 1 ) {
 		return array();
 	}
 
-	$locale = wkrLocale();
+	$locale = wkr_locale();
 	$key    = $locale . '|' . $domain;
 	static $cache = array();
 
@@ -168,7 +168,7 @@ function wkrStrings( string $domain = 'default' ): array {
 	$file  = $domain === 'wkr'
 		? $root . '/languages/wkr/' . $locale . '.php'
 		: $root . '/themes/' . $domain . '/languages/' . $locale . '.php';
-	$cache[ $key ] = (array) apply_filters( 'wkr_strings', wkrReadStrings( $file ), $locale, $domain );
+	$cache[ $key ] = (array) apply_filters( 'wkr_strings', wkr_read_strings( $file ), $locale, $domain );
 
 	return $cache[ $key ];
 }
@@ -179,7 +179,7 @@ function wkrStrings( string $domain = 'default' ): array {
  * @return string 译文，未收录时返回原文
  */
 function __( string $text, string $domain = 'default' ): string {
-	$strings = wkrStrings( $domain );
+	$strings = wkr_strings( $domain );
 
 	return $strings[ $text ] ?? $text;
 }
@@ -189,12 +189,12 @@ function __( string $text, string $domain = 'default' ): string {
  * @param int $count 译文提供的形式数
  * @return int 形式下标
  */
-function wkrPluralIndex( int $number, int $count ): int {
+function wkr_plural_index( int $number, int $count ): int {
 	if ( $count <= 1 ) {
 		return 0;
 	}
 
-	$locale = wkrLocale();
+	$locale = wkr_locale();
 	$index  = str_starts_with( $locale, 'zh' ) ? 0 : ( $number === 1 ? 0 : 1 );
 	$index  = (int) apply_filters( 'wkr_plural_index', $index, $number, $count, $locale );
 
@@ -211,7 +211,7 @@ function wkrPluralIndex( int $number, int $count ): int {
  * @return string 对应形式的译文，未收录时返回原文对应形式
  */
 function _n( string $single, string $plural, int $number, string $domain = 'default' ): string {
-	$strings = wkrStrings( $domain );
+	$strings = wkr_strings( $domain );
 	$value   = $strings[ $single . "\0" . $plural ] ?? '';
 
 	if ( $value === '' ) {
@@ -220,7 +220,7 @@ function _n( string $single, string $plural, int $number, string $domain = 'defa
 
 	$forms = explode( '|', $value );
 
-	return $forms[ wkrPluralIndex( $number, count( $forms ) ) ];
+	return $forms[ wkr_plural_index( $number, count( $forms ) ) ];
 }
 
 /**

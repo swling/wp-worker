@@ -13,7 +13,7 @@
  */
 ?>
 <!doctype html>
-<html lang="<?= htmlspecialchars( wkrLocale(), ENT_QUOTES, 'UTF-8' ) ?>">
+<html lang="<?= htmlspecialchars( wkr_locale(), ENT_QUOTES, 'UTF-8' ) ?>">
 <head>
 <meta charset="utf-8">
 <title><?= htmlspecialchars( (string) ( $view['title'] ?? $view['heading'] ?? $view['theme'] . ' · ' . $view['route']['type'] ), ENT_QUOTES, 'UTF-8' ) ?></title>
