@@ -1,0 +1,113 @@
+<?php
+declare( strict_types=1 );
+
+namespace App\Theme\Permission {
+	use App\Http\HttpException;
+	use App\Permission\PostPermissionController;
+
+	/**
+	 * 测试用主题 PPC：blocked 类型一律拒绝新建。
+	 */
+	class PPC_Blocked extends PostPermissionController {
+		#[\Override]
+		public function checkCreate( array $postFields ): void {
+			throw HttpException::forbidden( 'blocked_by_theme', 'Blocked by theme PPC' );
+		}
+	}
+}
+
+namespace {
+	use App\Http\HttpException;
+	use App\Permission\PostPermissionController;
+
+	test( '默认 PPC 实例按内容类型解析主题子类', function (): void {
+		$blocked = PostPermissionController::getInstance( 'blocked' );
+		$post    = PostPermissionController::getInstance( 'post' );
+
+		assertTrue( $blocked instanceof \App\Theme\Permission\PPC_Blocked );
+		assertFalse( $post instanceof \App\Theme\Permission\PPC_Blocked );
+		assertTrue( PostPermissionController::getInstance( '' ) instanceof PostPermissionController );
+	} );
+
+	test( 'wkr_ppc_instance 过滤器可替换实例，非法实例按 400 拒绝', function (): void {
+		$replace = new class( 'filtered' ) extends PostPermissionController {
+		};
+		$onFilter = static fn ( PostPermissionController $instance, string $type ): PostPermissionController => $type === 'filtered' ? $replace : $instance;
+		add_filter( 'wkr_ppc_instance', $onFilter, 10, 2 );
+		try {
+			assertTrue( PostPermissionController::getInstance( 'filtered' ) === $replace );
+			assertFalse( PostPermissionController::getInstance( 'post' ) === $replace );
+		} finally {
+			remove_filter( 'wkr_ppc_instance', $onFilter, 10 );
+		}
+
+		$invalid = static fn (): object => new \stdClass();
+		add_filter( 'wkr_ppc_instance', $invalid );
+		try {
+			$caught = null;
+			try {
+				PostPermissionController::getInstance( 'post' );
+			} catch ( HttpException $e ) {
+				$caught = $e;
+			}
+			assertTrue( $caught instanceof HttpException );
+			assertSame( 400, $caught->status );
+			assertSame( 'invalid_ppc_instance', $caught->errorCode );
+		} finally {
+			remove_filter( 'wkr_ppc_instance', $invalid );
+		}
+	} );
+
+	test( '一次写请求只解析一次 PPC，匿名门禁不解析实例', function (): void {
+		$database = postActionFixture(
+			array( 7 => array( 'author' ) ),
+			array( array( 'ID' => 101, 'post_title' => 'Mine', 'post_author' => 7, 'post_status' => 'pending', 'post_type' => 'post' ) )
+		);
+		$types   = array();
+		$counter = static function ( PostPermissionController $instance, string $type ) use ( &$types ): PostPermissionController {
+			$types[] = $type;
+
+			return $instance;
+		};
+		add_filter( 'wkr_ppc_instance', $counter, 10, 2 );
+
+		try {
+			$created = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'post_title' => 'New' ) ) );
+			assertSame( 200, $created['status'] );
+			assertSame( array( 'post' ), $types );
+
+			$types   = array();
+			$updated = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_excerpt' => 'ok' ) ) );
+			assertSame( 200, $updated['status'] );
+			assertSame( array( 'post' ), $types );
+
+			$types     = array();
+			$anonymous = postAction( $database, '/api/action/post/status', null, array( 'post' => array( 'ID' => '101', 'post_status' => 'draft' ) ) );
+			assertSame( 401, $anonymous['status'] );
+			assertSame( array(), $types );
+		} finally {
+			remove_filter( 'wkr_ppc_instance', $counter, 10 );
+		}
+	} );
+
+	test( '主题 PPC 的拒绝在 post/insert 端到端生效', function (): void {
+		$database   = postActionFixture( array( 7 => array( 'author' ) ) );
+		$allowTypes = static fn ( array $types ): array => array( 'post', 'page', 'blocked' );
+		add_filter( 'wkr_allowed_post_types', $allowTypes );
+
+		try {
+			$body = postAction(
+				$database,
+				'/api/action/post/insert',
+				7,
+				array( 'post' => array( 'post_title' => 'Blocked', 'post_type' => 'blocked' ) )
+			);
+		} finally {
+			remove_filter( 'wkr_allowed_post_types', $allowTypes );
+		}
+
+		assertSame( 403, $body['status'] );
+		assertSame( 'blocked_by_theme', $body['error']['code'] );
+		assertSame( 0, ( new \App\DB\Table\Posts() )->count() );
+	} );
+}

@@ -5,14 +5,14 @@ namespace App\Api\Action\Post;
 
 use App\Http\HttpException;
 use App\Http\Request;
+use App\Permission\PostPermissionController;
 use App\Service\PostService;
-use function is_user_logged_in;
 use function __;
 
 /**
  * POST /api/action/post/delete
  *
- * 删除文章：权限在框架的 checkAccess 阶段裁决，execute 只做写入。
+ * 删除文章：权限在框架的 checkAccess 阶段交 PPC 裁决，execute 只做写入。
  * 请求体带 post.ID：无效 ID 400、他人内容 403；缺 ID 由 validate 抛 422。
  * 实际删除及其 meta、term 关联清理由 PostService 完成。
  */
@@ -28,18 +28,16 @@ final class Delete extends PostActionApi {
 	 */
 	#[\Override]
 	protected function checkAccess( Request $request ): void {
-		$id = $this->postIdFrom( $this->parsePartitions( $request )['post'] );
+		$id = $this->getPostId( $this->parsePartitions( $request )['post'] );
 		if ( $id <= 0 ) {
 			return;
 		}
 
-		if ( ! is_user_logged_in() ) {
-			throw HttpException::unauthorized( 'unauthorized', __( 'Login required', 'wkr' ) );
-		}
+		// 匿名先挡在装载之前，避免按 ID 存在性区分响应；登录判断与内容类型无关。
+		PostPermissionController::requireAuthenticated();
 		$this->loadPost( $id );
-		if ( ! $this->currentUser->can( 'delete_post', (int) $this->post['post_author'] ) ) {
-			throw HttpException::forbidden( 'forbidden', __( 'Not allowed to delete this post', 'wkr' ) );
-		}
+		$ppc = $this->getPermissionController( (string) $this->post['post_type'] );
+		$ppc->checkDelete( $this->post );
 	}
 
 	/**
@@ -47,7 +45,7 @@ final class Delete extends PostActionApi {
 	 */
 	#[\Override]
 	protected function validate( Request $request ): array {
-		$id = $this->postIdFrom( $this->parsePartitions( $request )['post'] );
+		$id = $this->getPostId( $this->parsePartitions( $request )['post'] );
 
 		if ( $id <= 0 ) {
 			throw HttpException::validationError( array( 'post' => __( 'post.ID is required', 'wkr' ) ) );

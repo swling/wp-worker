@@ -5,22 +5,61 @@ namespace App\Api\Action\Post;
 
 use App\Http\HttpException;
 use App\Http\Request;
+use App\Permission\PostPermissionController;
 use App\Service\PostService;
-use function apply_filters;
-use function is_user_logged_in;
 use function __;
 
 /**
  * POST /api/action/post/insert
  *
  * 新增或更新文章的统一写动作（对齐 Wnd_Insert_Post）：请求体带 post.ID 即更新，否则新建。
- * validate 阶段解析分区、判校验与类型/发布/可写性（不读库）；execute 阶段更新时读作者做
- * 对象级 edit_post 判断，再转交 PostService 一并写入正文、meta 与 term。
+ * checkAccess 阶段经 PPC 裁决权限并装载原文；validate 只校验字段、算出写入状态与待审策略；
+ * execute 只按结果转交 PostService 写入正文、meta 与 term，不再判断权限。
  */
 final class Insert extends PostActionApi {
+	/** 允许请求写入的 post 核心列；作者、密码、排序等管理列由服务端决定。 */
+	private const WRITABLE_COLUMNS = array(
+		'post_title',
+		'post_name',
+		'post_content',
+		'post_excerpt',
+		'post_status',
+		'post_date',
+		'post_date_gmt',
+	);
+
 	// 匿名投稿可直接触发写库，按 IP 限流防刷；部署可用 wkr_rate_limit_params 按类名调整。
 	protected int $rateLimitMax    = 10;
 	protected int $rateLimitWindow = 60;
+
+	/**
+	 * 权限在框架的权限阶段裁决：新建走部署写入门禁，更新先挡匿名再判对象级编辑权。
+	 * 目标文章在这里装载一次并记为属性，validate / execute 复用同一份行。
+	 *
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，鉴权失败抛 401 / 403
+	 */
+	#[\Override]
+	protected function checkAccess( Request $request ): void {
+		$post = $this->parsePartitions( $request )['post'];
+		$id   = $this->getPostId( $post );
+
+		if ( $id <= 0 ) {
+			$ppc = $this->getPermissionController( $this->getTextField( $post, 'post_type' ) );
+			$ppc->guardCanInsert( $post, 0 );
+			$ppc->checkCreate( $post );
+
+			return;
+		}
+
+		// 匿名先挡在装载之前，避免按 ID 存在性区分 401 / 400。
+		PostPermissionController::requireAuthenticated();
+		$this->loadPost( $id );
+		$ppc = $this->getPermissionController( (string) $this->post['post_type'] );
+		$ppc->checkUpdate( $this->post );
+		$ppc->guardCanInsert( $post, $id );
+	}
+
 	/**
 	 * @return array<string, mixed>
 	 */
@@ -28,13 +67,19 @@ final class Insert extends PostActionApi {
 	protected function validate( Request $request ): array {
 		$partitions = $this->parsePartitions( $request );
 		$post       = $partitions['post'];
-		$id         = $this->postIdFrom( $post );
+		$id         = $this->getPostId( $post );
+		$type       = $id > 0 ? (string) $this->post['post_type'] : $this->getTextField( $post, 'post_type' );
+		$ppc        = $this->getPermissionController( $type );
 
-		$this->guardCanInsert( $post, $id );
+		$result = $id <= 0 ? $this->validateCreate( $post, $ppc ) : $this->validateUpdate( $post, $id, $ppc );
+		$result['meta']           = $partitions['meta'];
+		$result['term']           = $partitions['term'];
+		$result['defer_revision'] = $id > 0 && $ppc->shouldDeferRevision( $this->post, (array) $result['post'] );
 
-		$result = $id <= 0 ? $this->validateCreate( $post ) : $this->validateUpdate( $post, $id );
-		$result['meta'] = $partitions['meta'];
-		$result['term'] = $partitions['term'];
+		// 更新 revision 自身时守卫 future：defer 已排除 revision，此处只拦直接写副本的情况。
+		if ( $id > 0 ) {
+			$ppc->guardRevisionFuture( $this->post, (string) $result['post']['post_status'] );
+		}
 
 		return $result;
 	}
@@ -47,22 +92,13 @@ final class Insert extends PostActionApi {
 	protected function execute( array $input ): array {
 		$id          = (int) $input['id'];
 		$serviceData = $this->toServiceInput( $input );
+		$service     = new PostService();
 
 		if ( $id <= 0 ) {
-			return array( 'ID' => ( new PostService() )->create( $serviceData ) );
+			return array( 'ID' => $service->create( $serviceData ) );
 		}
 
-		if ( ! is_user_logged_in() ) {
-			throw HttpException::unauthorized( 'unauthorized', __( 'Login required', 'wkr' ) );
-		}
-		$this->loadPost( $id );
-
-		if ( ! $this->currentUser->can( 'edit_post', (int) $this->post['post_author'] ) ) {
-			throw HttpException::forbidden( 'forbidden', __( 'Not allowed to edit this post', 'wkr' ) );
-		}
-
-		$service = new PostService();
-		if ( $this->shouldDeferToRevision( $serviceData ) ) {
+		if ( $input['defer_revision'] ) {
 			return array( 'ID' => $service->saveRevision( $id, $serviceData, $this->post ) );
 		}
 
@@ -72,138 +108,57 @@ final class Insert extends PostActionApi {
 	}
 
 	/**
-	 * 已发布内容改落 pending 且提交者无发布权限时，改写进待审副本而非原文。
-	 * 对齐 wnd 的 should_be_update_reversion：编辑副本自身时不重复派生。
-	 * @param array<string, mixed> $serviceData 已解析的写入数据
-	 * @return bool 需要走待审副本返回 true
-	 */
-	private function shouldDeferToRevision( array $serviceData ): bool {
-		if ( (string) $this->post['post_type'] === 'revision' ) {
-			return false;
-		}
-		if ( (string) $this->post['post_status'] !== 'publish' ) {
-			return false;
-		}
-		if ( (string) ( $serviceData['post_status'] ?? '' ) !== 'pending' ) {
-			return false;
-		}
-
-		return ! $this->currentUser->can( 'publish_posts' );
-	}
-
-	/**
-	 * 新建校验：标题必填、类型白名单、作者取当前用户（匿名投稿为 0）、发布态由过滤器裁决。
+	 * 新建校验：标题必填、作者取当前用户（匿名投稿为 0）、发布态由 PPC 裁决。
 	 * @param array<string, mixed> $post post 分区
+	 * @param PostPermissionController $ppc 当前内容类型的权限控制器
 	 * @return array<string, mixed>
 	 */
-	private function validateCreate( array $post ): array {
-		$title = $this->textField( $post, 'post_title' );
+	private function validateCreate( array $post, PostPermissionController $ppc ): array {
+		$title = $this->getTextField( $post, 'post_title' );
 		if ( $title === '' ) {
 			throw HttpException::validationError( array( 'post_title' => __( 'post_title is required', 'wkr' ) ) );
 		}
 
-		$type = $this->textField( $post, 'post_type' );
+		$type = $this->getTextField( $post, 'post_type' );
 		$type = $type !== '' ? $type : 'post';
-		$this->guardTypeAllowed( $type );
 
-		$post['post_title']  = $title;
-		$post['post_type']   = $type;
-		$post['post_status'] = $this->resolveStatus( $post, 0 );
+		$postData                = $this->filterWritableFields( $post );
+		$postData['post_title']  = $title;
+		$postData['post_type']   = $type;
+		$postData['post_status'] = $ppc->resolveStatus( $post, 0 );
+		$postData['post_author'] = $this->currentUser?->id ?? 0;
 
-		$post['post_author'] = $this->currentUser?->id ?? 0;
-
-		return array( 'id' => 0, 'post' => $post );
+		return array( 'id' => 0, 'post' => $postData );
 	}
 
 	/**
-	 * 更新校验：发布态由过滤器裁决；post_type 一旦创建不可变，剔除请求传入值。
+	 * 更新校验：发布态由 PPC 裁决；可写字段收窄到前端契约，作者、密码与排序不接受请求输入。
 	 * @param array<string, mixed> $post post 分区
 	 * @param int $id 文章 ID
+	 * @param PostPermissionController $ppc 当前内容类型的权限控制器
 	 * @return array<string, mixed>
 	 */
-	private function validateUpdate( array $post, int $id ): array {
-		$post['post_status'] = $this->resolveStatus( $post, $id );
-		unset( $post['post_type'] );
+	private function validateUpdate( array $post, int $id, PostPermissionController $ppc ): array {
+		$postData                = $this->filterWritableFields( $post );
+		$postData['post_status'] = $ppc->resolveStatus( $post, $id );
 
-		return array( 'id' => $id, 'post' => $post );
+		return array( 'id' => $id, 'post' => $postData );
 	}
 
 	/**
-	 * 允许通过接口写入的内容类型，默认内置 post / page，由部署 filter 扩展。
-	 *
-	 * @return array<int, string>
+	 * 按白名单裁剪 post 分区，丢弃客户端不应写入的管理列（作者、密码、排序等）。
+	 * @param array<string, mixed> $post post 分区
+	 * @return array<string, mixed> 仅含可写列
 	 */
-	private function allowedTypes(): array {
-		return (array) apply_filters( 'wkr_allowed_post_types', array( 'post', 'page' ) );
-	}
-
-	/**
-	 * 内容类型必须在白名单内，未知类型 400。
-	 * @param string $postType 待校验的内容类型
-	 * @return void 无返回值，非法类型抛 400
-	 */
-	private function guardTypeAllowed( string $postType ): void {
-		if ( ! in_array( $postType, $this->allowedTypes(), true ) ) {
-			throw HttpException::badRequest( 'invalid_post_type', sprintf( __( 'Invalid post type: %s', 'wkr' ), $postType ) );
-		}
-	}
-
-	/**
-	 * 解析最终写入状态，计算出的默认值作为 wkr_insert_post_status 过滤器的第一参数，
-	 * 部署可在挂载点挂回调覆盖（常规情况之外的定制点）。
-	 *
-	 * 默认策略（常规发布模型）：匿名投稿一律 pending；持有 publish_posts 的用户按
-	 * 请求状态落库、未指定则直接 publish；普通用户公开发布态（publish / future）降级
-	 * pending，private 及草稿等非公开状态尊重请求，支持暂存。
-	 *
-	 * @param array<string, mixed> $postFields post 分区
-	 * @param int $postId 文章 ID，新建为 0
-	 * @return string 写入 posts 表的 post_status
-	 */
-	private function resolveStatus( array $postFields, int $postId ): string {
-		$default = $this->defaultStatus( $postFields );
-
-		return (string) apply_filters( 'wkr_insert_post_status', $default, $postFields, $postId );
-	}
-
-	/**
-	 * 计算默认写入状态，策略见 resolveStatus()。
-	 * @param array<string, mixed> $postFields post 分区
-	 * @return string 默认 post_status
-	 */
-	private function defaultStatus( array $postFields ): string {
-		$requested = (string) ( $postFields['post_status'] ?? '' );
-		$user      = $this->currentUser;
-
-		if ( $user === null ) {
-			return 'pending';
+	private function filterWritableFields( array $post ): array {
+		$result = array();
+		foreach ( static::WRITABLE_COLUMNS as $column ) {
+			if ( array_key_exists( $column, $post ) ) {
+				$result[ $column ] = $post[ $column ];
+			}
 		}
 
-		if ( $user->can( 'publish_posts' ) ) {
-			return $requested !== '' ? $requested : 'publish';
-		}
-
-		if ( $requested !== '' && ! in_array( $requested, static::PUBLIC_STATES, true ) ) {
-			return $requested;
-		}
-
-		return 'pending';
-	}
-
-	/**
-	 * 写入许可的部署级裁决：过滤器返回 status=0 时按 403 拒绝，默认无过滤器放行。
-	 * @param array<string, mixed> $postFields post 分区
-	 * @param int $postId 文章 ID，新建为 0
-	 * @return void 无返回值，被拒抛 403
-	 */
-	private function guardCanInsert( array $postFields, int $postId ): void {
-		$verdict = (array) apply_filters( 'wkr_can_insert_post', array( 'status' => 1, 'msg' => '' ), $postFields, $postId );
-
-		if ( (int) ( $verdict['status'] ?? 1 ) === 0 ) {
-			$message = (string) ( $verdict['msg'] ?? __( 'Insert not allowed', 'wkr' ) );
-
-			throw HttpException::forbidden( 'insert_denied', $message );
-		}
+		return $result;
 	}
 
 	/**

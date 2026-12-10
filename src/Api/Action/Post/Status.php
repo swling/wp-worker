@@ -5,16 +5,16 @@ namespace App\Api\Action\Post;
 
 use App\Http\HttpException;
 use App\Http\Request;
+use App\Permission\PostPermissionController;
 use App\Service\PostService;
-use function is_user_logged_in;
 use function __;
 
 /**
  * POST /api/action/post/status
  *
  * 只改 post_status 的单点动作，作为审核流转的入口：不触碰正文、meta 与 term。
- * 请求体沿用 post 分区 { post: { ID, post_status } }；对象级 edit_post 按作者归属裁决，
- * 发布态额外要求 publish_posts，避免投稿用户绕过待审直接发布。删除仍走 post/delete。
+ * 请求体沿用 post 分区 { post: { ID, post_status } }；权限在 checkAccess 阶段由 PPC 按
+ * 内容类型裁决，execute 只转交 PostService 改状态。删除仍走 post/delete。
  */
 final class Status extends PostActionApi {
 	/** 允许写入的状态白名单；auto-draft 是内部草稿态，删除是独立动作，都不在此列。 */
@@ -24,18 +24,46 @@ final class Status extends PostActionApi {
 	protected int $rateLimitMax    = 10;
 	protected int $rateLimitWindow = 60;
 	/**
+	 * 权限在框架的权限阶段裁决：先挡匿名，再按原文内容类型判对象级编辑权与发布门槛。
+	 * 原文在这里装载一次并记为属性，execute 只按校验结果写库。
+	 *
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，鉴权失败抛 401 / 403
+	 */
+	#[\Override]
+	protected function checkAccess( Request $request ): void {
+		$input = $this->readInput( $request );
+
+		PostPermissionController::requireAuthenticated();
+		$this->loadPost( $input['id'] );
+		$ppc = $this->getPermissionController( (string) $this->post['post_type'] );
+		$ppc->guardRevisionFuture( $this->post, $input['post_status'] );
+		$ppc->checkStatusUpdate( $this->post, $input['post_status'] );
+	}
+
+	/**
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
 	protected function validate( Request $request ): array {
+		return $this->readInput( $request );
+	}
+
+	/**
+	 * 读取并校验 ID 与状态：权限阶段先挡字段错，避免不存在的 ID 把 422 抢成 400。
+	 *
+	 * @param Request $request 当前请求
+	 * @return array{id: int, post_status: string} 校验后的输入
+	 */
+	private function readInput( Request $request ): array {
 		$postFields = $this->parsePartitions( $request )['post'];
-		$id         = $this->postIdFrom( $postFields );
+		$id         = $this->getPostId( $postFields );
 
 		if ( $id <= 0 ) {
 			throw HttpException::validationError( array( 'post' => __( 'post.ID is required', 'wkr' ) ) );
 		}
 
-		$status = $this->textField( $postFields, 'post_status' );
+		$status = $this->getTextField( $postFields, 'post_status' );
 		if ( ! in_array( $status, static::STATES, true ) ) {
 			throw HttpException::validationError( array( 'post_status' => __( 'Invalid post status', 'wkr' ) ) );
 		}
@@ -49,21 +77,8 @@ final class Status extends PostActionApi {
 	 */
 	#[\Override]
 	protected function execute( array $input ): array {
-		$id     = (int) $input['id'];
-		$status = (string) $input['post_status'];
-		if ( ! is_user_logged_in() ) {
-			throw HttpException::unauthorized( 'unauthorized', __( 'Login required', 'wkr' ) );
-		}
-		$this->loadPost( $id );
-
-		if ( ! $this->currentUser->can( 'edit_post', (int) $this->post['post_author'] ) ) {
-			throw HttpException::forbidden( 'forbidden', __( 'Not allowed to edit this post', 'wkr' ) );
-		}
-
-		if ( in_array( $status, static::PUBLIC_STATES, true ) && ! $this->currentUser->can( 'publish_posts' ) ) {
-			throw HttpException::forbidden( 'publish_denied', __( 'Publish capability required', 'wkr' ) );
-		}
-
+		$id      = (int) $input['id'];
+		$status  = (string) $input['post_status'];
 		$service = new PostService();
 		if ( $status === 'publish' && (string) $this->post['post_type'] === 'revision' ) {
 			$sourceId = $service->restoreRevision( $id, $status );

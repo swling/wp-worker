@@ -12,6 +12,7 @@ use App\DB\Table\Terms;
 use App\DB\Table\TermTaxonomy;
 use App\Http\HttpException;
 use App\Http\Request;
+use App\Permission\PostPermissionController;
 use App\Schema\PostTypes;
 use App\Service\PostService;
 use function apply_filters;
@@ -22,7 +23,7 @@ use function maybe_unserialize;
  * GET /api/query/post/edit?id=1&post_type=post
  *
  * 获取 Post 编辑数据（对齐 wnd-frontend 的 Wnd_Get_Post_Edit）：
- * 带 id 校验对象级 edit_post 后返回该文数据；不带 id 则取当前用户的可复用自动草稿
+ * 带 id 经 PPC 校验对象级 edit_post 后返回该文数据；不带 id 则取当前用户的可复用自动草稿
  * （Wnd_Post::get_draft 三级策略，见 PostService::getDraft()），附件上传即可归属到该 post ID，
  * 正式保存时由 insert 写动作落最终状态。未登录一律 401（匿名无法归属草稿）。
  *
@@ -85,31 +86,17 @@ final class Edit extends QueryApi {
 	}
 
 	/**
-	 * 取当前用户的可复用草稿：先过 HTTP 侧门禁——wkr_can_insert_post 部署裁决
-	 * （status=0 时带 msg 抛 403）与 wkr_allowed_post_types 类型白名单（不含则 400），
+	 * 取当前用户的可复用草稿：先经 PPC 做部署写入裁决与类型校验，
 	 * 通过后转交 PostService::getDraft() 执行三级草稿策略。
 	 * @param string $postType 请求指定类型，缺省 post
 	 * @return int 草稿文章 ID
 	 */
 	private function loadDraft( string $postType ): int {
-		$verdict = (array) apply_filters(
-			'wkr_can_insert_post',
-			array( 'status' => 1, 'msg' => '' ),
-			array( 'post_type' => $postType, 'post_status' => 'auto-draft' ),
-			0
-		);
+		$ppc    = PostPermissionController::getInstance( $postType );
+		$fields = array( 'post_type' => $postType, 'post_status' => 'auto-draft' );
 
-		if ( (int) ( $verdict['status'] ?? 1 ) === 0 ) {
-			$message = (string) ( $verdict['msg'] ?? __( 'Insert not allowed', 'wkr' ) );
-
-			throw HttpException::forbidden( 'insert_denied', $message );
-		}
-
-		$types = (array) apply_filters( 'wkr_allowed_post_types', array( 'post', 'page' ) );
-
-		if ( ! in_array( $postType, $types, true ) ) {
-			throw HttpException::badRequest( 'invalid_post_type', sprintf( __( 'Invalid post type: %s', 'wkr' ), $postType ) );
-		}
+		$ppc->guardCanInsert( $fields, 0 );
+		$ppc->checkCreate( $fields );
 
 		$user = Auth::getCurrentUser();
 
@@ -117,7 +104,7 @@ final class Edit extends QueryApi {
 	}
 
 	/**
-	 * 对象级可编辑校验：不存在 404，无 edit_post 权限 403。
+	 * 对象级可编辑校验：不存在 404，权限交 PPC 按内容类型裁决。
 	 * @param int $postId 文章 ID
 	 * @return void 无返回值，不可编辑抛异常
 	 */
@@ -128,11 +115,8 @@ final class Edit extends QueryApi {
 			throw HttpException::notFound( 'not_found', __( 'Post not found', 'wkr' ) );
 		}
 
-		$user = Auth::getCurrentUser();
-
-		if ( ! $user->can( 'edit_post', (int) $post['post_author'] ) ) {
-			throw HttpException::forbidden( 'forbidden', __( 'Not allowed to edit this post', 'wkr' ) );
-		}
+		$ppc = PostPermissionController::getInstance( (string) $post['post_type'] );
+		$ppc->checkEdit( $post );
 	}
 
 	/**

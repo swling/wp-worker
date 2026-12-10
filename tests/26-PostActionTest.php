@@ -189,6 +189,32 @@ test( '匿名投稿成功：pending、作者为 0', function (): void {
 	assertSame( 0, (int) $post['post_author'] );
 } );
 
+test( '新建接受发布日期，但不接受作者、密码、排序等管理列', function (): void {
+	$database = postActionFixture( array( 7 => array( 'author' ) ) );
+
+	$body = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post' => array(
+				'post_title'    => 'Clean',
+				'post_author'   => 999,
+				'post_date'     => '2030-01-01 00:00:00',
+				'post_password' => 'hacked',
+				'menu_order'    => 99,
+			),
+		)
+	);
+
+	assertSame( 200, $body['status'] );
+	$post = ( new Posts() )->get( (int) $body['data']['ID'] );
+	assertSame( 7, (int) $post['post_author'] );
+	assertSame( '2030-01-01 00:00:00', $post['post_date'] );
+	assertSame( '', $post['post_password'] );
+	assertSame( 0, (int) $post['menu_order'] );
+} );
+
 test( '匿名投稿请求发布态降级为 pending', function (): void {
 	$database = postActionFixture( array() );
 	$body     = postAction( $database, '/api/action/post/insert', null, array( 'post' => array( 'post_title' => 'Guest', 'post_status' => 'publish' ) ) );
@@ -281,6 +307,63 @@ test( '编辑不传状态默认 publish', function (): void {
 	assertSame( 'publish', ( new Posts() )->get( (int) $body['data']['ID'] )['post_status'] );
 } );
 
+test( '作者请求 future 降级为 pending，不产生定时发布', function (): void {
+	$database = postActionFixture( array( 7 => array( 'author' ) ) );
+	$body     = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post' => array(
+				'post_title'  => 'Scheduled',
+				'post_status' => 'future',
+				'post_date'   => '2030-01-01 00:00:00',
+			),
+		)
+	);
+
+	assertSame( 200, $body['status'] );
+	$post = ( new Posts() )->get( (int) $body['data']['ID'] );
+	assertSame( 'pending', $post['post_status'] );
+} );
+
+test( '状态过滤器不能让普通用户写入 future 绕过审核', function (): void {
+	$database    = postActionFixture( array( 7 => array( 'author' ) ) );
+	$forceFuture = static fn (): string => 'future';
+	add_filter( 'wkr_insert_post_status', $forceFuture );
+
+	try {
+		$body = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'post_title' => 'Scheduled' ) ) );
+	} finally {
+		remove_filter( 'wkr_insert_post_status', $forceFuture );
+	}
+
+	assertSame( 403, $body['status'] );
+	assertSame( 'publish_denied', $body['error']['code'] );
+	assertSame( 0, ( new Posts() )->count() );
+} );
+
+test( '编辑可写入 future 定时发布', function (): void {
+	$database = postActionFixture( array( 8 => array( 'editor' ) ) );
+	$body     = postAction(
+		$database,
+		'/api/action/post/insert',
+		8,
+		array(
+			'post' => array(
+				'post_title'  => 'Scheduled',
+				'post_status' => 'future',
+				'post_date'   => '2030-01-01 00:00:00',
+			),
+		)
+	);
+
+	assertSame( 200, $body['status'] );
+	$post = ( new Posts() )->get( (int) $body['data']['ID'] );
+	assertSame( 'future', $post['post_status'] );
+	assertSame( '2030-01-01 00:00:00', $post['post_date'] );
+} );
+
 test( '作者可存草稿，落库为 draft', function (): void {
 	$database = postActionFixture( array( 7 => array( 'author' ) ) );
 	$body     = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'post_title' => 'WIP', 'post_status' => 'draft' ) ) );
@@ -330,6 +413,55 @@ test( '更新自己的文章成功、更新他人返回 403', function (): void 
 
 	$foreign = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '102', 'post_excerpt' => 'Hacked' ) ) );
 	assertSame( 403, $foreign['status'] );
+} );
+
+test( '更新不接受请求传入的 post_author，归属保持不变', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ), 8 => array( 'author' ), 9 => array( 'editor' ) ),
+		array(
+			array( 'ID' => 101, 'post_title' => 'Mine', 'post_author' => 7, 'post_status' => 'pending' ),
+			array( 'ID' => 102, 'post_title' => 'Theirs', 'post_author' => 8, 'post_status' => 'pending' ),
+		)
+	);
+
+	$own = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_author' => 8, 'post_excerpt' => 'x' ) ) );
+	assertSame( 200, $own['status'] );
+	assertSame( 7, (int) ( new Posts() )->get( 101 )['post_author'] );
+
+	$foreign = postAction( $database, '/api/action/post/insert', 9, array( 'post' => array( 'ID' => '102', 'post_author' => 9, 'post_excerpt' => 'x' ) ) );
+	assertSame( 200, $foreign['status'] );
+	assertSame( 8, (int) ( new Posts() )->get( 102 )['post_author'] );
+} );
+
+test( '更新接受发布日期，但不接受作者、密码、排序等管理列', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Mine', 'post_author' => 7, 'post_status' => 'pending', 'post_date' => '2020-01-01 00:00:00' ) )
+	);
+
+	$body = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post' => array(
+				'ID'            => '101',
+				'post_author'   => 8,
+				'post_date'     => '2030-01-01 00:00:00',
+				'post_password' => 'hacked',
+				'menu_order'    => 99,
+				'post_excerpt'  => 'valid',
+			),
+		)
+	);
+
+	assertSame( 200, $body['status'] );
+	$post = ( new Posts() )->get( 101 );
+	assertSame( 7, (int) $post['post_author'] );
+	assertSame( '2030-01-01 00:00:00', $post['post_date'] );
+	assertSame( '', $post['post_password'] );
+	assertSame( 0, (int) $post['menu_order'] );
+	assertSame( 'valid', $post['post_excerpt'] );
 } );
 
 test( '编辑可更新他人文章', function (): void {
@@ -505,6 +637,33 @@ test( '作者改已发布内容落待审 revision，原文不变', function (): 
 	assertSame( 'Body', $revision['post_content'] );
 } );
 
+test( '作者用 draft / private 改已发布内容仍走待审副本，原文不变', function (): void {
+	foreach ( array( 'draft', 'private' ) as $status ) {
+		$database = postActionFixture(
+			array( 7 => array( 'author' ) ),
+			array( array( 'ID' => 101, 'post_title' => 'Live', 'post_content' => 'Body', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
+		);
+
+		$body = postAction(
+			$database,
+			'/api/action/post/insert',
+			7,
+			array( 'post' => array( 'ID' => '101', 'post_title' => 'Changed', 'post_status' => $status ) )
+		);
+
+		assertSame( 200, $body['status'] );
+		$source = ( new Posts() )->get( 101 );
+		assertSame( 'Live', $source['post_title'] );
+		assertSame( 'Body', $source['post_content'] );
+		assertSame( 'publish', $source['post_status'] );
+		assertSame( 1, ( new Posts() )->count( array( 'post_type' => 'revision' ) ) );
+		$revision = ( new Posts() )->get( (int) $body['data']['ID'] );
+		assertSame( 'revision', $revision['post_type'] );
+		assertSame( 'pending', $revision['post_status'] );
+		assertSame( 'Changed', $revision['post_title'] );
+	}
+} );
+
 test( '重复编辑已发布内容复用同一条 revision', function (): void {
 	$database = postActionFixture(
 		array( 7 => array( 'author' ) ),
@@ -659,6 +818,55 @@ test( '状态动作：作者不能把待审内容直接改为发布或定时，�
 	$draft = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'ID' => '101', 'post_status' => 'draft' ) ) );
 	assertSame( 200, $draft['status'] );
 	assertSame( 'draft', ( new Posts() )->get( 101 )['post_status'] );
+} );
+
+test( '状态动作：revision 禁止 future 定时发布，返回 422 且副本不变', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ), 8 => array( 'editor' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Live', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
+	);
+	$created    = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_title' => 'Changed' ) ) );
+	$revisionId = (int) $created['data']['ID'];
+
+	foreach ( array( 7, 8 ) as $userId ) {
+		$body = postAction(
+			$database,
+			'/api/action/post/status',
+			$userId,
+			array( 'post' => array( 'ID' => (string) $revisionId, 'post_status' => 'future' ) )
+		);
+
+		assertSame( 422, $body['status'], '作者与 editor 都应被同一条 422 拦住' );
+		assertSame( 'validation_failed', $body['error']['code'] );
+		assertTrue( isset( $body['error']['errors']['post_status'] ) );
+	}
+
+	assertSame( 'pending', ( new Posts() )->get( $revisionId )['post_status'] );
+	assertSame( 'Live', ( new Posts() )->get( 101 )['post_title'] );
+	assertSame( 'publish', ( new Posts() )->get( 101 )['post_status'] );
+} );
+
+test( '编辑也不能通过 insert 把 revision 改成 future', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ), 8 => array( 'editor' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Live', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
+	);
+	$created    = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_title' => 'Changed' ) ) );
+	$revisionId = (int) $created['data']['ID'];
+
+	$body = postAction(
+		$database,
+		'/api/action/post/insert',
+		8,
+		array( 'post' => array( 'ID' => (string) $revisionId, 'post_status' => 'future', 'post_title' => 'Sneaky' ) )
+	);
+
+	assertSame( 422, $body['status'] );
+	assertSame( 'validation_failed', $body['error']['code'] );
+	assertTrue( isset( $body['error']['errors']['post_status'] ) );
+	assertSame( 'pending', ( new Posts() )->get( $revisionId )['post_status'] );
+	assertSame( 'Changed', ( new Posts() )->get( $revisionId )['post_title'] );
+	assertSame( 'Live', ( new Posts() )->get( 101 )['post_title'] );
 } );
 
 test( '状态动作：编辑可发布他人待审内容，只改状态不动正文与 meta', function (): void {

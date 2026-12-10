@@ -7,6 +7,7 @@ use App\Api\ActionApi;
 use App\DB\Table\Posts;
 use App\Http\HttpException;
 use App\Http\Request;
+use App\Permission\PostPermissionController;
 use function __;
 
 /**
@@ -14,24 +15,39 @@ use function __;
  *
  * 共用能力：
  * - 解析请求体的结构化分区（post / meta / term），Service 只接收已解析的输入；
- * - 读取目标文章记为属性，权限判断与 Service 更新共用同一份行，不重复查库；
- * - 未登录统一抛 401；对象级权限（能否改/删这篇）由子类用 $post 作者归属判断。
+ * - 读取目标文章记为属性，权限判断与 Service 更新共用同一份行，不重复查库。
  *
- * 发布策略、类型白名单、写入许可等仅 new/update 才用到的规则落在 Insert 子类，
- * delete / status 不继承这些无关逻辑。
+ * 权限策略统一由 App\Permission\PostPermissionController 裁决：新建、编辑、更新、
+ * 状态与删除各有对应检查方法，支持主题按内容类型覆盖；本基类不承载发布规则。
  *
  * 当前用户由 Application::handle() 解析、BaseApi::handle() 记为属性。
  * 本类不写库、不拼字段；SQL 与字段落库交给 Service，缓存失效已在 Row 基类收口。
  */
 abstract class PostActionApi extends ActionApi {
-	/** 发布态列表：公开发布及定时发布，写入需要 publish_posts 能力；private 是私密状态，按非公开状态处理。 */
-	protected const PUBLIC_STATES = array( 'publish', 'future' );
-
 	/** 目标文章行，由 loadPost() 装载；新建为 null。 */
 	protected ?array $post = null;
 
 	/** 已解析的请求体分区，一次请求内复用，避免鉴权与校验各解析一次。 */
 	private ?array $partitions = null;
+
+	/** @var array<string, PostPermissionController> 请求内按内容类型缓存的 PPC 实例 */
+	private array $permissionControllers = array();
+
+	/**
+	 * 按内容类型取 PPC 实例，同一类型在请求内只解析一次。
+	 * 权限阶段与校验阶段因此共用同一实例，部署过滤器非幂等时也不会前后裁决不一致。
+	 *
+	 * @param string $postType 内容类型，空值按 post 处理
+	 * @return PostPermissionController 当前内容类型的权限控制器
+	 */
+	protected function getPermissionController( string $postType = '' ): PostPermissionController {
+		$type = $postType !== '' ? $postType : 'post';
+		if ( ! isset( $this->permissionControllers[ $type ] ) ) {
+			$this->permissionControllers[ $type ] = PostPermissionController::getInstance( $type );
+		}
+
+		return $this->permissionControllers[ $type ];
+	}
 
 	/**
 	 * 读取目标文章并记为属性，重复调用不重复查库。
@@ -85,7 +101,7 @@ abstract class PostActionApi extends ActionApi {
 	 * @param array<string, mixed> $postFields post 分区
 	 * @return int 文章 ID，未提供或非法为 0
 	 */
-	protected function postIdFrom( array $postFields ): int {
+	protected function getPostId( array $postFields ): int {
 		$raw = $postFields['ID'] ?? $postFields['id'] ?? null;
 
 		return is_numeric( $raw ) ? (int) $raw : 0;
@@ -97,7 +113,7 @@ abstract class PostActionApi extends ActionApi {
 	 * @param string $key 字段名
 	 * @return string 去空白后的值
 	 */
-	protected function textField( array $postFields, string $key ): string {
+	protected function getTextField( array $postFields, string $key ): string {
 		return isset( $postFields[ $key ] ) && is_string( $postFields[ $key ] ) ? trim( $postFields[ $key ] ) : '';
 	}
 }
