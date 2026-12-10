@@ -19,7 +19,7 @@ use App\Service\TermService;
  * 契约对齐 wnd-frontend 的 Wnd_Insert_Post：新增与更新同一个 insert 动作（带 post.ID 即更新），
  * 请求体按结构化分区 { post, meta, term }；发布与否由 default-hooks.php 的 status filter 决定
  * （无发布权限降级 pending），类型建后不可变。新建（投稿）放行匿名，落 pending、作者 0；
- * 更新与删除未登录 401、缺字段 422、未知类型 400、对象级越权 403、资源不存在 404、发布一并写 meta 与 term。
+ * 更新与删除未登录 401、缺字段 422、未知类型与无效 ID 400、对象级越权 403、发布一并写 meta 与 term。
  */
 
 /**
@@ -110,7 +110,10 @@ function postAction( Database $database, string $path, ?int $asUserId, array $bo
 	}
 
 	try {
-		$response = ( new Router( $database ) )->dispatch( Request::fromGlobals() );
+		$request = Request::fromGlobals();
+		// 模拟 Application::handle() 的身份解析；直调 Router 不会做这一步。
+		Auth::resolveUser( $request, $database );
+		$response = ( new Router( $database ) )->dispatch( $request );
 
 		$level = error_reporting( 0 );
 		ob_start();
@@ -153,7 +156,10 @@ function queryAction( Database $database, string $path, ?int $asUserId, array $q
 	}
 
 	try {
-		$response = ( new Router( $database ) )->dispatch( Request::fromGlobals() );
+		$request = Request::fromGlobals();
+		// 模拟 Application::handle() 的身份解析；直调 Router 不会做这一步。
+		Auth::resolveUser( $request, $database );
+		$response = ( new Router( $database ) )->dispatch( $request );
 
 		$level = error_reporting( 0 );
 		ob_start();
@@ -222,6 +228,19 @@ test( '更新与删除未登录返回 401', function (): void {
 	$delete = postAction( $database, '/api/action/post/delete', null, array( 'post' => array( 'ID' => '101' ) ) );
 	assertSame( 401, $delete['status'] );
 	assertSame( true, ( new Posts() )->get( 101 ) !== null );
+} );
+
+test( '匿名传不存在的 ID 一律 401，不泄露文章是否存在', function (): void {
+	$database = postActionFixture( array() );
+
+	$update = postAction( $database, '/api/action/post/insert', null, array( 'post' => array( 'ID' => '999', 'post_excerpt' => 'x' ) ) );
+	assertSame( 401, $update['status'] );
+
+	$delete = postAction( $database, '/api/action/post/delete', null, array( 'post' => array( 'ID' => '999' ) ) );
+	assertSame( 401, $delete['status'] );
+
+	$status = postAction( $database, '/api/action/post/status', null, array( 'post' => array( 'ID' => '999', 'post_status' => 'draft' ) ) );
+	assertSame( 401, $status['status'] );
 } );
 
 test( '新建不传状态默认 pending，作者为当前用户', function (): void {
@@ -335,12 +354,12 @@ test( '更新忽略请求传入的 post_type，保留原类型', function (): vo
 	assertSame( 'post', ( new Posts() )->get( 101 )['post_type'] );
 } );
 
-test( '更新不存在的文章返回 404', function (): void {
+test( '更新不存在的文章返回 400 参数错误', function (): void {
 	$database = postActionFixture( array( 7 => array( 'editor' ) ) );
 	$body     = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '999', 'post_excerpt' => 'x' ) ) );
 
-	assertSame( 404, $body['status'] );
-	assertSame( 'not_found', $body['error']['code'] );
+	assertSame( 400, $body['status'] );
+	assertSame( 'post_not_found', $body['error']['code'] );
 } );
 
 test( '作者删除自己的文章成功，删除他人的文章 403', function (): void {
@@ -473,4 +492,72 @@ test( '更新已发布内容当前不生成 revision 子记录（占位）', fun
 
 	assertSame( 200, $body['status'] );
 	assertSame( 0, ( new Posts() )->count( array( 'post_type' => 'revision' ) ), '本轮 revision 为占位，不应生成子记录' );
+} );
+
+test( '状态动作：缺 ID 与非法状态返回 422 并定位字段', function (): void {
+	$database = postActionFixture( array( 7 => array( 'editor' ) ) );
+
+	$missing = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'post_status' => 'publish' ) ) );
+	assertSame( 422, $missing['status'] );
+	assertTrue( isset( $missing['error']['errors']['post'] ) );
+
+	$invalid = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'ID' => '101', 'post_status' => 'trash' ) ) );
+	assertSame( 422, $invalid['status'] );
+	assertTrue( isset( $invalid['error']['errors']['post_status'] ) );
+} );
+
+test( '状态动作：未登录 401、他人文章 403、不存在的 ID 400', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ), 8 => array( 'author' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Mine', 'post_author' => 7, 'post_status' => 'pending', 'post_type' => 'post' ) )
+	);
+
+	$anonymous = postAction( $database, '/api/action/post/status', null, array( 'post' => array( 'ID' => '101', 'post_status' => 'draft' ) ) );
+	assertSame( 401, $anonymous['status'] );
+
+	$foreign = postAction( $database, '/api/action/post/status', 8, array( 'post' => array( 'ID' => '101', 'post_status' => 'draft' ) ) );
+	assertSame( 403, $foreign['status'] );
+
+	$missing = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'ID' => '999', 'post_status' => 'draft' ) ) );
+	assertSame( 400, $missing['status'] );
+	assertSame( 'post_not_found', $missing['error']['code'] );
+} );
+
+test( '状态动作：作者不能把待审内容直接改为发布或定时，草稿等非公开状态仍可改', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Mine', 'post_author' => 7, 'post_status' => 'pending', 'post_type' => 'post' ) )
+	);
+
+	$publish = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'ID' => '101', 'post_status' => 'publish' ) ) );
+	assertSame( 403, $publish['status'] );
+	assertSame( 'publish_denied', $publish['error']['code'] );
+	assertSame( 'pending', ( new Posts() )->get( 101 )['post_status'] );
+
+	$future = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'ID' => '101', 'post_status' => 'future' ) ) );
+	assertSame( 403, $future['status'] );
+	assertSame( 'pending', ( new Posts() )->get( 101 )['post_status'] );
+
+	$draft = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'ID' => '101', 'post_status' => 'draft' ) ) );
+	assertSame( 200, $draft['status'] );
+	assertSame( 'draft', ( new Posts() )->get( 101 )['post_status'] );
+} );
+
+test( '状态动作：编辑可发布他人待审内容，只改状态不动正文与 meta', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'editor' ), 8 => array( 'author' ) ),
+		array( array( 'ID' => 102, 'post_title' => 'Theirs', 'post_content' => 'Body', 'post_author' => 8, 'post_status' => 'pending', 'post_type' => 'post' ) )
+	);
+	( new PostMeta() )->setValue( 102, 'views', '9' );
+
+	$body = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'ID' => '102', 'post_status' => 'publish' ) ) );
+
+	assertSame( 200, $body['status'] );
+	assertSame( 'publish', $body['data']['post_status'] );
+	$post = ( new Posts() )->get( 102 );
+	assertSame( 'publish', $post['post_status'] );
+	assertSame( 'Theirs', $post['post_title'] );
+	assertSame( 'Body', $post['post_content'] );
+	assertSame( '9', ( new PostMeta() )->getValue( 102, 'views' ) );
+	assertSame( true, $post['post_modified'] !== '' );
 } );

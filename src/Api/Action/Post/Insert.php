@@ -3,11 +3,10 @@ declare( strict_types=1 );
 
 namespace App\Api\Action\Post;
 
-use App\Auth\Auth;
-use App\DB\Table\Posts;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Service\PostService;
+use function apply_filters;
 use function __;
 
 /**
@@ -26,8 +25,6 @@ final class Insert extends PostActionApi {
 	 */
 	#[\Override]
 	protected function validate( Request $request ): array {
-		$this->resolveUser( $request );
-
 		$partitions = $this->parsePartitions( $request );
 		$post       = $partitions['post'];
 		$id         = $this->postIdFrom( $post );
@@ -54,18 +51,14 @@ final class Insert extends PostActionApi {
 			return array( 'ID' => ( new PostService() )->create( $serviceData ) );
 		}
 
-		// 编辑态只读一次文章行：作者归属判断与 Service 更新共用同一份 existing，避免重复查询。
-		$post = ( new Posts() )->get( $id );
+		$this->requireCurrentUser();
+		$this->loadPost( $id );
 
-		if ( $post === null ) {
-			throw HttpException::notFound( 'not_found', __( 'Post not found', 'wkr' ) );
-		}
-
-		if ( ! $this->getCurrentUser()->can( 'edit_post', (int) $post['post_author'] ) ) {
+		if ( ! $this->requireCurrentUser()->can( 'edit_post', (int) $this->post['post_author'] ) ) {
 			throw HttpException::forbidden( 'forbidden', __( 'Not allowed to edit this post', 'wkr' ) );
 		}
 
-		( new PostService() )->update( $id, $serviceData, $post );
+		( new PostService() )->update( $id, $serviceData, $this->post );
 
 		return array( 'ID' => $id );
 	}
@@ -88,9 +81,8 @@ final class Insert extends PostActionApi {
 		$post['post_title']  = $title;
 		$post['post_type']   = $type;
 		$post['post_status'] = $this->resolveStatus( $post, 0 );
-		$user = Auth::getCurrentUser();
 
-		$post['post_author'] = $user !== null ? $user->id : 0;
+		$post['post_author'] = $this->currentUser?->id ?? 0;
 
 		return array( 'id' => 0, 'post' => $post );
 	}
@@ -106,6 +98,84 @@ final class Insert extends PostActionApi {
 		unset( $post['post_type'] );
 
 		return array( 'id' => $id, 'post' => $post );
+	}
+
+	/**
+	 * 允许通过接口写入的内容类型，默认内置 post / page，由部署 filter 扩展。
+	 *
+	 * @return array<int, string>
+	 */
+	private function allowedTypes(): array {
+		return (array) apply_filters( 'wkr_allowed_post_types', array( 'post', 'page' ) );
+	}
+
+	/**
+	 * 内容类型必须在白名单内，未知类型 400。
+	 * @param string $postType 待校验的内容类型
+	 * @return void 无返回值，非法类型抛 400
+	 */
+	private function guardTypeAllowed( string $postType ): void {
+		if ( ! in_array( $postType, $this->allowedTypes(), true ) ) {
+			throw HttpException::badRequest( 'invalid_post_type', sprintf( __( 'Invalid post type: %s', 'wkr' ), $postType ) );
+		}
+	}
+
+	/**
+	 * 解析最终写入状态，计算出的默认值作为 wkr_insert_post_status 过滤器的第一参数，
+	 * 部署可在挂载点挂回调覆盖（常规情况之外的定制点）。
+	 *
+	 * 默认策略（常规发布模型）：匿名投稿一律 pending；持有 publish_posts 的用户按
+	 * 请求状态落库、未指定则直接 publish；普通用户公开发布态（publish / future）降级
+	 * pending，private 及草稿等非公开状态尊重请求，支持暂存。
+	 *
+	 * @param array<string, mixed> $postFields post 分区
+	 * @param int $postId 文章 ID，新建为 0
+	 * @return string 写入 posts 表的 post_status
+	 */
+	private function resolveStatus( array $postFields, int $postId ): string {
+		$default = $this->defaultStatus( $postFields );
+
+		return (string) apply_filters( 'wkr_insert_post_status', $default, $postFields, $postId );
+	}
+
+	/**
+	 * 计算默认写入状态，策略见 resolveStatus()。
+	 * @param array<string, mixed> $postFields post 分区
+	 * @return string 默认 post_status
+	 */
+	private function defaultStatus( array $postFields ): string {
+		$requested = (string) ( $postFields['post_status'] ?? '' );
+		$user      = $this->currentUser;
+
+		if ( $user === null ) {
+			return 'pending';
+		}
+
+		if ( $user->can( 'publish_posts' ) ) {
+			return $requested !== '' ? $requested : 'publish';
+		}
+
+		if ( $requested !== '' && ! in_array( $requested, static::PUBLIC_STATES, true ) ) {
+			return $requested;
+		}
+
+		return 'pending';
+	}
+
+	/**
+	 * 写入许可的部署级裁决：过滤器返回 status=0 时按 403 拒绝，默认无过滤器放行。
+	 * @param array<string, mixed> $postFields post 分区
+	 * @param int $postId 文章 ID，新建为 0
+	 * @return void 无返回值，被拒抛 403
+	 */
+	private function guardCanInsert( array $postFields, int $postId ): void {
+		$verdict = (array) apply_filters( 'wkr_can_insert_post', array( 'status' => 1, 'msg' => '' ), $postFields, $postId );
+
+		if ( (int) ( $verdict['status'] ?? 1 ) === 0 ) {
+			$message = (string) ( $verdict['msg'] ?? __( 'Insert not allowed', 'wkr' ) );
+
+			throw HttpException::forbidden( 'insert_denied', $message );
+		}
 	}
 
 	/**

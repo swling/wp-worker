@@ -4,26 +4,24 @@ declare( strict_types=1 );
 namespace App\Api\Action\Post;
 
 use App\Api\ActionApi;
-use App\Auth\Auth;
 use App\Auth\AuthUser;
 use App\DB\Table\Posts;
 use App\Http\HttpException;
 use App\Http\Request;
-use function apply_filters;
 use function __;
 
 /**
- * post 写动作基类：承载写入链路的流程控制，是 HTTP 侧唯一的权限与规则入口。
+ * post 写动作基类：只承载三个动作共用的身份、目标文章与请求分区。
  *
- * 职责边界（对齐 wnd-frontend 的 Wnd_Insert_Post 设计）：
+ * 共用能力：
  * - 解析请求体的结构化分区（post / meta / term），Service 只接收已解析的输入；
- * - 发布策略（谁能发布、未指定时的默认状态）在动作层按常规发布模型实现，
- *   wkr_insert_post_status / wkr_can_insert_post 等钩子是常规情况之外的部署定制点；
- * - 对象级权限（能否改/删这篇）由子类用已装载的 $post 作者归属判断；
- * - 新建（投稿）放行匿名，落 pending、作者 0；更新与删除需要登录，子类经 $currentUser 取当前用户。
+ * - 读取目标文章记为属性，权限判断与 Service 更新共用同一份行，不重复查库；
+ * - 未登录统一抛 401；对象级权限（能否改/删这篇）由子类用 $post 作者归属判断。
  *
- * 当前用户由 Application::handle() 解析、BaseApi::handle() 记为属性；目标文章由 loadPost()
- * 读取一次记为属性，权限判断与 Service 更新共用同一份行，不在各动作里重复查库。
+ * 发布策略、类型白名单、写入许可等仅 new/update 才用到的规则落在 Insert 子类，
+ * delete / status 不继承这些无关逻辑。
+ *
+ * 当前用户由 Application::handle() 解析、BaseApi::handle() 记为属性。
  * 本类不写库、不拼字段；SQL 与字段落库交给 Service，缓存失效已在 Row 基类收口。
  */
 abstract class PostActionApi extends ActionApi {
@@ -33,16 +31,8 @@ abstract class PostActionApi extends ActionApi {
 	/** 目标文章行，由 loadPost() 装载；新建为 null。 */
 	protected ?array $post = null;
 
-	/**
-	 * 解析请求令牌并写入 $currentUser；匿名不报错。
-	 *
-	 * Application::handle() 已解析过身份时命中缓存不查库；独立走 Router 分发时由本方法补齐。
-	 * @param Request $request 当前请求
-	 * @return void 无返回值，匿名不报错
-	 */
-	protected function resolveUser( Request $request ): void {
-		$this->currentUser = Auth::resolveUser( $request, $this->database );
-	}
+	/** 已解析的请求体分区，一次请求内复用，避免鉴权与校验各解析一次。 */
+	private ?array $partitions = null;
 
 	/**
 	 * 当前登录用户，未登录抛 401（更新与删除必须登录）。
@@ -90,91 +80,17 @@ abstract class PostActionApi extends ActionApi {
 	 * @return array{post: array<string, mixed>, meta: array<string, mixed>, term: array<string, mixed>}
 	 */
 	protected function parsePartitions( Request $request ): array {
-		$body = $request->getBodyData();
+		if ( $this->partitions === null ) {
+			$body = $request->getBodyData();
 
-		return array(
-			'post' => isset( $body['post'] ) && is_array( $body['post'] ) ? $body['post'] : array(),
-			'meta' => isset( $body['meta'] ) && is_array( $body['meta'] ) ? $body['meta'] : array(),
-			'term' => isset( $body['term'] ) && is_array( $body['term'] ) ? $body['term'] : array(),
-		);
-	}
-
-	/**
-	 * 允许通过接口写入的内容类型，默认内置 post / page，由部署 filter 扩展。
-	 *
-	 * @return array<int, string>
-	 */
-	protected function allowedTypes(): array {
-		return (array) apply_filters( 'wkr_allowed_post_types', array( 'post', 'page' ) );
-	}
-
-	/**
-	 * 内容类型必须在白名单内，未知类型 400。
-	 * @param string $postType 待校验的内容类型
-	 * @return void 无返回值，非法类型抛 400
-	 */
-	protected function guardTypeAllowed( string $postType ): void {
-		if ( ! in_array( $postType, $this->allowedTypes(), true ) ) {
-			throw HttpException::badRequest( 'invalid_post_type', sprintf( __( 'Invalid post type: %s', 'wkr' ), $postType ) );
-		}
-	}
-
-	/**
-	 * 解析最终写入状态，计算出的默认值作为 wkr_insert_post_status 过滤器的第一参数，
-	 * 部署可在挂载点挂回调覆盖（常规情况之外的定制点）。
-	 *
-	 * 默认策略（常规发布模型）：匿名投稿一律 pending；持有 publish_posts 的用户按
-	 * 请求状态落库、未指定则直接 publish；普通用户公开发布态（publish / future）降级
-	 * pending，private 及草稿等非公开状态尊重请求，支持暂存。
-	 *
-	 * @param array<string, mixed> $postFields post 分区
-	 * @param int $postId 文章 ID，新建为 0
-	 * @return string 写入 posts 表的 post_status
-	 */
-	protected function resolveStatus( array $postFields, int $postId ): string {
-		$default = $this->defaultStatus( $postFields );
-
-		return (string) apply_filters( 'wkr_insert_post_status', $default, $postFields, $postId );
-	}
-
-	/**
-	 * 计算默认写入状态，策略见 resolveStatus()。
-	 * @param array<string, mixed> $postFields post 分区
-	 * @return string 默认 post_status
-	 */
-	private function defaultStatus( array $postFields ): string {
-		$requested = (string) ( $postFields['post_status'] ?? '' );
-		$user      = $this->currentUser;
-
-		if ( $user === null ) {
-			return 'pending';
+			$this->partitions = array(
+				'post' => isset( $body['post'] ) && is_array( $body['post'] ) ? $body['post'] : array(),
+				'meta' => isset( $body['meta'] ) && is_array( $body['meta'] ) ? $body['meta'] : array(),
+				'term' => isset( $body['term'] ) && is_array( $body['term'] ) ? $body['term'] : array(),
+			);
 		}
 
-		if ( $user->can( 'publish_posts' ) ) {
-			return $requested !== '' ? $requested : 'publish';
-		}
-
-		if ( $requested !== '' && ! in_array( $requested, self::PUBLIC_STATES, true ) ) {
-			return $requested;
-		}
-
-		return 'pending';
-	}
-
-	/**
-	 * 写入许可的部署级裁决：过滤器返回 status=0 时按 403 拒绝，默认无过滤器放行。
-	 * @param array<string, mixed> $postFields post 分区
-	 * @param int $postId 文章 ID，新建为 0
-	 * @return void 无返回值，被拒抛 403
-	 */
-	protected function guardCanInsert( array $postFields, int $postId ): void {
-		$verdict = (array) apply_filters( 'wkr_can_insert_post', array( 'status' => 1, 'msg' => '' ), $postFields, $postId );
-
-		if ( (int) ( $verdict['status'] ?? 1 ) === 0 ) {
-			$message = (string) ( $verdict['msg'] ?? __( 'Insert not allowed', 'wkr' ) );
-
-			throw HttpException::forbidden( 'insert_denied', $message );
-		}
+		return $this->partitions;
 	}
 
 	/**
