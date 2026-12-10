@@ -14,8 +14,10 @@ use App\Logging\Logger;
  *
  * 请求内缓存：$runtime 以完整缓存键名为键、解码后的值为值，命中不再访问后端；
  * set / delete 同步更新它，保证同一请求内立即可见。Application::handle() 每请求调用
- * resetRuntime() 清空，worker 下不跨请求残留。$force 为 true 时绕过它直读后端。
- * setRuntime() / getRuntime() 只访问这份请求内数组，供批量预取使用，不碰持久化层。
+ * resetRuntime() 清空，worker 下不跨请求残留；Row 写库成功后也调用它，避免
+ * PostDataLoader 等批量预取留下的 runtime 值在同请求后续读取中变旧。$force 为 true
+ * 时绕过它直读后端。setRuntime() / getRuntime() 只访问这份请求内数组，供批量预取使用，
+ * 不碰持久化层。
  *
  * 键格式：前缀 + obj: + group + : + key，group / key 均做 rawurlencode，避免分隔符冲突。
  * 值格式：整数直接存十进制字符串，其余存 s:serialize(任意值)；整数裸存便于后端
@@ -33,7 +35,9 @@ final class ObjectCache {
 	private static array $runtime = array();
 
 	/**
-	 * 每请求开头清空请求内缓存；持久化后端不受影响。
+	 * 清空请求内缓存；持久化后端不受影响。
+	 *
+	 * 每请求开头由 Application 调用，Row 写库成功后也调用，以清掉批量预取的旧值。
 	 * @return void 无返回值，清空请求级缓存
 	 */
 	public static function resetRuntime(): void {

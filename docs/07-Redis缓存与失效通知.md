@@ -120,7 +120,7 @@ require '/path/to/wp-worker/bootstrap.php';
 
 ## 6. 对象缓存与可替换的持久化后端
 
-`wp_cache_*` 系列函数由 `ObjectCache` 提供请求内缓存：同一请求内重复读同一个键只访问持久化后端一次，`set` / `delete` 同步更新，读己之写立即可见。`Application::handle()` 每请求调用 `ObjectCache::resetRuntime()` 清空，worker 下不跨请求残留。
+`wp_cache_*` 系列函数由 `ObjectCache` 提供请求内缓存：同一请求内重复读同一个键只访问持久化后端一次，`set` / `delete` 同步更新，读己之写立即可见。`Application::handle()` 每请求调用 `ObjectCache::resetRuntime()` 清空，worker 下不跨请求残留；`Row` 写库成功后也会清空，避免同一请求后续读到旧的预取值。
 
 持久化部分由 `CacheBackend` 接口定义，`ObjectCache` 只依赖该接口，不感知具体存储。默认实现是 `RedisBackend`，由 `CacheBackendFactory::current()` 按配置选择；后端不可用时退化为只读写请求内缓存，不抛异常。要换成其它内存缓存，实现 `CacheBackend` 并调用 `CacheBackendFactory::setBackend()` 注入即可，全局函数与调用方不用改。缓存键前缀由 `CacheBackendFactory::prefix()` 统一提供，请求内缓存在后端未启用时同样依赖它。
 

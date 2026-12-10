@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\DB;
 
 use App\Cache\Invalidator;
+use App\Cache\ObjectCache;
 use InvalidArgumentException;
 use Medoo\Medoo;
 use function apply_filters;
@@ -19,7 +20,8 @@ use function do_action;
  *   命中该主键时精确清掉（借鉴 wnd WPDB_Row_Cache::clean_row_cache，仅请求内，不
  *   持久化）；其余条件读对全表内容敏感（改任何行、插入、删除都可能改写结果），本表
  *   任何写库都清；批量写无法定位主键时整表清空。列表查询的持久缓存仍由 QueryApi
- *   按表代际统一处理；
+ *   按表代际统一处理；写库成功后同时清空 ObjectCache 的请求内缓存，避免
+ *   PostDataLoader 等批量预取值留在同请求后续读取中；
  * - 写操作用 Medoo 的条件数组一次执行，不为逐行触发钩子反复查询。
  *
  * 子类只需声明 $table / $object / $primaryKey / $required，必要时覆写校验方法。
@@ -255,6 +257,7 @@ abstract class Row {
 
 		Invalidator::invalidate( $this->table );
 		RequestRowCache::flush( $this->table, $pk, $data );
+		ObjectCache::resetRuntime();
 		do_action( "wkr_after_{$this->object}_inserted", $id, $data );
 		return $id;
 	}
@@ -284,6 +287,7 @@ abstract class Row {
 		if ( $affected > 0 ) {
 			Invalidator::invalidate( $this->table );
 			RequestRowCache::flush( $this->table, $this->affectedRowId( $where ), $data );
+			ObjectCache::resetRuntime();
 			do_action( "wkr_after_{$this->object}_updated", $where, $data, $affected );
 		}
 		return $affected;
@@ -325,6 +329,7 @@ abstract class Row {
 			Invalidator::invalidate( $this->table );
 			// 原子加减只改数值列，不产生或消灭行，也不触碰唯一键，反查无需写入值。
 			RequestRowCache::flush( $this->table, $this->affectedRowId( $where ), array() );
+			ObjectCache::resetRuntime();
 			do_action( "wkr_after_{$this->object}_updated", $where, $data, $affected );
 		}
 		return $affected;
@@ -354,6 +359,7 @@ abstract class Row {
 		if ( $affected > 0 ) {
 			Invalidator::invalidate( $this->table );
 			RequestRowCache::flush( $this->table, $this->affectedRowId( $where ), array() );
+			ObjectCache::resetRuntime();
 			do_action( "wkr_after_{$this->object}_deleted", $where, $affected );
 		}
 		return $affected;

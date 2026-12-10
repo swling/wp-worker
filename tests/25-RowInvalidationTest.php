@@ -4,6 +4,7 @@ declare( strict_types=1 );
 use App\Cache\CacheBackend;
 use App\Cache\CacheBackendFactory;
 use App\Cache\GenerationKeys;
+use App\Cache\ObjectCache;
 use App\DB\LoggedMedoo;
 use App\DB\Table\Posts;
 use App\DB\Table\Terms;
@@ -266,6 +267,25 @@ test( '行读请求内缓存：get / getBy / select 相同读不查库，写库�
 	$posts2 = new Posts();
 	$id2    = $posts2->insert( array( 'post_title' => 'fresh' ) );
 	assertSame( 'fresh', $posts2->get( $id2 )['post_title'] );
+} );
+
+test( '写库成功后清空请求内对象缓存，避免 loader runtime 留旧值', function (): void {
+	useConfig( cacheFixture( 'db_a' ) );
+	invalDb();
+	ObjectCache::resetRuntime();
+
+	$users = new UniqueLoginUsers();
+	$id    = $users->insert( array( 'user_login' => 'alice', 'user_email' => 'a@x' ) );
+	ObjectCache::setRuntime( $id, 'wkr_user_meta', array( 'description' => array( 'v1' ) ) );
+
+	$found = false;
+	assertSame( array( 'description' => array( 'v1' ) ), ObjectCache::getRuntime( $id, 'wkr_user_meta', $found ) );
+	assertTrue( $found );
+
+	$users->update( array( 'user_email' => 'a2@x' ), array( 'ID' => $id ) );
+
+	ObjectCache::getRuntime( $id, 'wkr_user_meta', $found );
+	assertFalse( $found, 'Row 写库后请求内 loader 缓存应清空' );
 } );
 
 test( '非主键条件的读同样缓存，写库后失效并反映全表最新状态', function (): void {
