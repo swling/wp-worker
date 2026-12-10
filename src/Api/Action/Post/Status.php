@@ -6,6 +6,7 @@ namespace App\Api\Action\Post;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Service\PostService;
+use function is_user_logged_in;
 use function __;
 
 /**
@@ -50,18 +51,27 @@ final class Status extends PostActionApi {
 	protected function execute( array $input ): array {
 		$id     = (int) $input['id'];
 		$status = (string) $input['post_status'];
-		$this->requireCurrentUser();
+		if ( ! is_user_logged_in() ) {
+			throw HttpException::unauthorized( 'unauthorized', __( 'Login required', 'wkr' ) );
+		}
 		$this->loadPost( $id );
 
-		if ( ! $this->requireCurrentUser()->can( 'edit_post', (int) $this->post['post_author'] ) ) {
+		if ( ! $this->currentUser->can( 'edit_post', (int) $this->post['post_author'] ) ) {
 			throw HttpException::forbidden( 'forbidden', __( 'Not allowed to edit this post', 'wkr' ) );
 		}
 
-		if ( in_array( $status, static::PUBLIC_STATES, true ) && ! $this->requireCurrentUser()->can( 'publish_posts' ) ) {
+		if ( in_array( $status, static::PUBLIC_STATES, true ) && ! $this->currentUser->can( 'publish_posts' ) ) {
 			throw HttpException::forbidden( 'publish_denied', __( 'Publish capability required', 'wkr' ) );
 		}
 
-		( new PostService() )->update( $id, array( 'post_status' => $status ), $this->post );
+		$service = new PostService();
+		if ( $status === 'publish' && (string) $this->post['post_type'] === 'revision' ) {
+			$sourceId = $service->restoreRevision( $id, $status );
+
+			return array( 'ID' => $sourceId, 'post_status' => $status );
+		}
+
+		$service->update( $id, array( 'post_status' => $status ), $this->post );
 
 		return array( 'ID' => $id, 'post_status' => $status );
 	}

@@ -4,7 +4,6 @@ declare( strict_types=1 );
 namespace App\Api\Action\Post;
 
 use App\Api\ActionApi;
-use App\Auth\AuthUser;
 use App\DB\Table\Posts;
 use App\Http\HttpException;
 use App\Http\Request;
@@ -33,18 +32,6 @@ abstract class PostActionApi extends ActionApi {
 
 	/** 已解析的请求体分区，一次请求内复用，避免鉴权与校验各解析一次。 */
 	private ?array $partitions = null;
-
-	/**
-	 * 当前登录用户，未登录抛 401（更新与删除必须登录）。
-	 * @return AuthUser 当前登录用户
-	 */
-	protected function requireCurrentUser(): AuthUser {
-		if ( $this->currentUser === null ) {
-			throw HttpException::unauthorized( 'unauthorized', __( 'Login required', 'wkr' ) );
-		}
-
-		return $this->currentUser;
-	}
 
 	/**
 	 * 读取目标文章并记为属性，重复调用不重复查库。

@@ -30,7 +30,16 @@ final class Auth {
 	 */
 	public static function configure( Config $config ): void {
 		static::$capabilitiesKey = $config->tablePrefix . 'capabilities';
-		static::$current         = null;
+		static::clearCurrentUser();
+	}
+
+	/**
+	 * 清空请求级登录用户，保留 capabilities 配置。
+	 * configure() 重置身份时复用本方法；只需清身份、不换配置时可直接调用。
+	 * @return void 无返回值
+	 */
+	public static function clearCurrentUser(): void {
+		static::$current = null;
 	}
 
 	/**

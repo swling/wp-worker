@@ -147,7 +147,8 @@ final class Edit extends QueryApi {
 			throw HttpException::notFound( 'not_found', __( 'Post not found', 'wkr' ) );
 		}
 
-		$taxonomies = PostTypes::getTaxonomiesFor( (string) $post['post_type'] );
+		$postType   = $this->contentTypeOf( $post );
+		$taxonomies = PostTypes::getTaxonomiesFor( $postType );
 
 		$data = array(
 			'post'         => $post,
@@ -157,6 +158,21 @@ final class Edit extends QueryApi {
 		);
 
 		return (array) apply_filters( 'wkr_get_post_edit', $data, $postId );
+	}
+
+	/**
+	 * 取文章的内容类型：revision 沿用原文的 post_type，避免编辑待审副本时丢失分类法与模板。
+	 * @param array<string, mixed> $post 文章行
+	 * @return string 内容类型
+	 */
+	private function contentTypeOf( array $post ): string {
+		if ( (string) $post['post_type'] !== 'revision' ) {
+			return (string) $post['post_type'];
+		}
+
+		$source = ( new Posts() )->get( (int) $post['post_parent'] );
+
+		return $source === null ? 'revision' : (string) $source['post_type'];
 	}
 
 	/**

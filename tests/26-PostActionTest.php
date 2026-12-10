@@ -111,7 +111,8 @@ function postAction( Database $database, string $path, ?int $asUserId, array $bo
 
 	try {
 		$request = Request::fromGlobals();
-		// 模拟 Application::handle() 的身份解析；直调 Router 不会做这一步。
+		// 模拟 Application::handle() 的请求级身份初始化；直调 Router 不会做这一步。
+		Auth::clearCurrentUser();
 		Auth::resolveUser( $request, $database );
 		$response = ( new Router( $database ) )->dispatch( $request );
 
@@ -157,7 +158,8 @@ function queryAction( Database $database, string $path, ?int $asUserId, array $q
 
 	try {
 		$request = Request::fromGlobals();
-		// 模拟 Application::handle() 的身份解析；直调 Router 不会做这一步。
+		// 模拟 Application::handle() 的请求级身份初始化；直调 Router 不会做这一步。
+		Auth::clearCurrentUser();
 		Auth::resolveUser( $request, $database );
 		$response = ( new Router( $database ) )->dispatch( $request );
 
@@ -482,16 +484,132 @@ test( '编辑上下文：他人文章 403', function (): void {
 	assertSame( 403, $body['status'] );
 } );
 
-test( '更新已发布内容当前不生成 revision 子记录（占位）', function (): void {
+test( '作者改已发布内容落待审 revision，原文不变', function (): void {
 	$database = postActionFixture(
-		array( 7 => array( 'editor' ) ),
-		array( array( 'ID' => 101, 'post_title' => 'Live', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
+		array( 7 => array( 'author' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Live', 'post_content' => 'Body', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
 	);
 
 	$body = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_title' => 'Changed' ) ) );
 
 	assertSame( 200, $body['status'] );
-	assertSame( 0, ( new Posts() )->count( array( 'post_type' => 'revision' ) ), '本轮 revision 为占位，不应生成子记录' );
+	$source = ( new Posts() )->get( 101 );
+	assertSame( 'Live', $source['post_title'] );
+	assertSame( 'publish', $source['post_status'] );
+	assertSame( 1, ( new Posts() )->count( array( 'post_type' => 'revision' ) ) );
+	$revision = ( new Posts() )->get( (int) $body['data']['ID'] );
+	assertSame( 'revision', $revision['post_type'] );
+	assertSame( 101, (int) $revision['post_parent'] );
+	assertSame( 'pending', $revision['post_status'] );
+	assertSame( 'Changed', $revision['post_title'] );
+	assertSame( 'Body', $revision['post_content'] );
+} );
+
+test( '重复编辑已发布内容复用同一条 revision', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Live', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
+	);
+
+	$first  = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_title' => 'First' ) ) );
+	$second = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_title' => 'Second' ) ) );
+
+	assertSame( 200, $first['status'] );
+	assertSame( 200, $second['status'] );
+	assertSame( $first['data']['ID'], $second['data']['ID'] );
+	assertSame( 1, ( new Posts() )->count( array( 'post_type' => 'revision' ) ) );
+	assertSame( 'Second', ( new Posts() )->get( (int) $second['data']['ID'] )['post_title'] );
+} );
+
+test( '复用 revision 时未带分类分区不清空首次保存的分类', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Live', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
+	);
+	$categoryId = (int) ( new TermService() )->create( array( 'taxonomy' => 'category', 'name' => 'News' ) );
+
+	$first  = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post' => array( 'ID' => '101', 'post_title' => 'First' ),
+			'term' => array( 'category' => array( $categoryId ) ),
+		)
+	);
+	$second = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_title' => 'Second' ) ) );
+
+	assertSame( 200, $first['status'] );
+	assertSame( 200, $second['status'] );
+	assertSame( $first['data']['ID'], $second['data']['ID'] );
+	assertSame( 1, count( ( new TermRelationships() )->select( array( 'object_id' => (int) $second['data']['ID'] ) ) ), '复用时未带分类不应清空首次分类' );
+} );
+
+test( '编辑 revision 自身直接更新，不派生新副本', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Live', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
+	);
+
+	$created   = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_title' => 'First' ) ) );
+	$revisionId = (int) $created['data']['ID'];
+	$again     = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => (string) $revisionId, 'post_title' => 'Edited' ) ) );
+
+	assertSame( 200, $again['status'] );
+	assertSame( $revisionId, (int) $again['data']['ID'] );
+	assertSame( 1, ( new Posts() )->count( array( 'post_type' => 'revision' ) ) );
+	assertSame( 'Edited', ( new Posts() )->get( $revisionId )['post_title'] );
+} );
+
+test( 'editor 通过 revision 后正文/meta/分类恢复到原文，副本删除且 views 不回灌', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ), 8 => array( 'editor' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Live', 'post_content' => 'Body', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
+	);
+	$categoryId = (int) ( new TermService() )->create( array( 'taxonomy' => 'category', 'name' => 'News' ) );
+
+	$created = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post' => array( 'ID' => '101', 'post_title' => 'Changed' ),
+			'meta' => array( 'views' => 99, 'extra' => 'v' ),
+			'term' => array( 'category' => array( $categoryId ) ),
+		)
+	);
+	$revisionId = (int) $created['data']['ID'];
+
+	$denied = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'ID' => (string) $revisionId, 'post_status' => 'publish' ) ) );
+	assertSame( 403, $denied['status'] );
+	assertSame( 'publish_denied', $denied['error']['code'] );
+
+	$review = postAction( $database, '/api/action/post/status', 8, array( 'post' => array( 'ID' => (string) $revisionId, 'post_status' => 'publish' ) ) );
+
+	assertSame( 200, $review['status'] );
+	assertSame( 101, (int) $review['data']['ID'] );
+	$source = ( new Posts() )->get( 101 );
+	assertSame( 'Changed', $source['post_title'] );
+	assertSame( 'publish', $source['post_status'] );
+	assertSame( null, ( new Posts() )->get( $revisionId ) );
+	assertSame( 'v', ( new PostMeta() )->getValue( 101, 'extra' ) );
+	assertSame( null, ( new PostMeta() )->getValue( 101, 'views' ) );
+	assertSame( 1, count( ( new TermRelationships() )->select( array( 'object_id' => 101 ) ) ) );
+} );
+
+test( '编辑 revision 时按原文类型返回分类选项', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Live', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
+	);
+
+	$created    = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_title' => 'Changed' ) ) );
+	$revisionId = (int) $created['data']['ID'];
+	$context    = queryAction( $database, '/api/query/post/edit', 7, array( 'id' => (string) $revisionId ) );
+
+	assertSame( 200, $context['status'] );
+	assertSame( 'revision', $context['data']['post']['post_type'] );
+	assertSame( true, isset( $context['data']['term_options']['category'] ) );
 } );
 
 test( '状态动作：缺 ID 与非法状态返回 422 并定位字段', function (): void {

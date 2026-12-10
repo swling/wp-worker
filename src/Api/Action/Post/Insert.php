@@ -7,6 +7,7 @@ use App\Http\HttpException;
 use App\Http\Request;
 use App\Service\PostService;
 use function apply_filters;
+use function is_user_logged_in;
 use function __;
 
 /**
@@ -51,16 +52,43 @@ final class Insert extends PostActionApi {
 			return array( 'ID' => ( new PostService() )->create( $serviceData ) );
 		}
 
-		$this->requireCurrentUser();
+		if ( ! is_user_logged_in() ) {
+			throw HttpException::unauthorized( 'unauthorized', __( 'Login required', 'wkr' ) );
+		}
 		$this->loadPost( $id );
 
-		if ( ! $this->requireCurrentUser()->can( 'edit_post', (int) $this->post['post_author'] ) ) {
+		if ( ! $this->currentUser->can( 'edit_post', (int) $this->post['post_author'] ) ) {
 			throw HttpException::forbidden( 'forbidden', __( 'Not allowed to edit this post', 'wkr' ) );
 		}
 
-		( new PostService() )->update( $id, $serviceData, $this->post );
+		$service = new PostService();
+		if ( $this->shouldDeferToRevision( $serviceData ) ) {
+			return array( 'ID' => $service->saveRevision( $id, $serviceData, $this->post ) );
+		}
+
+		$service->update( $id, $serviceData, $this->post );
 
 		return array( 'ID' => $id );
+	}
+
+	/**
+	 * 已发布内容改落 pending 且提交者无发布权限时，改写进待审副本而非原文。
+	 * 对齐 wnd 的 should_be_update_reversion：编辑副本自身时不重复派生。
+	 * @param array<string, mixed> $serviceData 已解析的写入数据
+	 * @return bool 需要走待审副本返回 true
+	 */
+	private function shouldDeferToRevision( array $serviceData ): bool {
+		if ( (string) $this->post['post_type'] === 'revision' ) {
+			return false;
+		}
+		if ( (string) $this->post['post_status'] !== 'publish' ) {
+			return false;
+		}
+		if ( (string) ( $serviceData['post_status'] ?? '' ) !== 'pending' ) {
+			return false;
+		}
+
+		return ! $this->currentUser->can( 'publish_posts' );
 	}
 
 	/**

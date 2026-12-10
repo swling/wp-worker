@@ -6,6 +6,7 @@ namespace App\Api\Action\Post;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Service\PostService;
+use function is_user_logged_in;
 use function __;
 
 /**
@@ -32,9 +33,11 @@ final class Delete extends PostActionApi {
 			return;
 		}
 
-		$this->requireCurrentUser();
+		if ( ! is_user_logged_in() ) {
+			throw HttpException::unauthorized( 'unauthorized', __( 'Login required', 'wkr' ) );
+		}
 		$this->loadPost( $id );
-		if ( ! $this->requireCurrentUser()->can( 'delete_post', (int) $this->post['post_author'] ) ) {
+		if ( ! $this->currentUser->can( 'delete_post', (int) $this->post['post_author'] ) ) {
 			throw HttpException::forbidden( 'forbidden', __( 'Not allowed to delete this post', 'wkr' ) );
 		}
 	}

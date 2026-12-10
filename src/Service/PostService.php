@@ -9,6 +9,7 @@ use App\DB\Table\TermRelationships;
 use App\DB\Table\TermTaxonomy;
 use InvalidArgumentException;
 use LogicException;
+use function maybe_unserialize;
 
 /**
  * 文章写入服务：一次写入覆盖 post 核心列、postmeta 与 term 关联。
@@ -209,6 +210,128 @@ final class PostService extends AbstractService {
 		$this->refreshTermCounts( $termTaxonomyIds );
 
 		return $posts->delete( array( 'ID' => $postId ) );
+	}
+
+	/**
+	 * 把已发布内容的编辑保存为待审 revision：同原文只保留一条，重复编辑覆盖最新那条。
+	 *
+	 * 对齐 wnd 的 Wnd_Insert_Post::should_be_update_reversion：普通用户改已发布内容落 pending 时，
+	 * 正文不直接覆盖原文，而是写进 post_type=revision、post_parent=原文 的副本，等审核通过再恢复。
+	 * 副本的作者沿用原文，保证对象级 edit_post 判断与原文一致。
+	 *
+	 * @param int                  $sourcePostId 原文 ID
+	 * @param array<string, mixed> $data         待写入的正文与 meta / term
+	 * @param array<string, mixed> $existing     调用方已读出的原文行，避免重复查询
+	 * @return int revision ID
+	 */
+	public function saveRevision( int $sourcePostId, array $data, ?array $existing = null ): int {
+		$source = $existing ?? ( new Posts() )->get( $sourcePostId );
+		if ( $source === null ) {
+			throw new LogicException( 'Post not found' );
+		}
+
+		$revisionData = array(
+			'post_author'  => (int) $source['post_author'],
+			'post_title'   => $data['post_title'] ?? $source['post_title'],
+			'post_content' => $data['post_content'] ?? $source['post_content'],
+			'post_excerpt' => $data['post_excerpt'] ?? $source['post_excerpt'],
+			'post_status'  => 'pending',
+			'post_parent'  => $sourcePostId,
+			'post_type'    => 'revision',
+			'post_name'    => uniqid(),
+		);
+
+		// 只有调用方确实带了分区才透传，避免 null 被 update() 当成清空指令。
+		if ( array_key_exists( 'meta', $data ) ) {
+			$revisionData['meta'] = $data['meta'];
+		}
+		if ( array_key_exists( 'terms', $data ) ) {
+			$revisionData['terms'] = $data['terms'];
+		}
+
+		$revisionId = $this->latestRevisionId( $sourcePostId );
+		if ( $revisionId > 0 ) {
+			$this->update( $revisionId, $revisionData );
+
+			return $revisionId;
+		}
+
+		return $this->create( $revisionData );
+	}
+
+	/**
+	 * 审核通过：把 revision 的正文、meta、分类恢复到原文，再删除 revision。
+	 *
+	 * 对齐 wnd 的 Wnd_Post::restore_post_revision：views 是统计字段，不随副本回灌；
+	 * 分类按 term_taxonomy_id 整组替换，删除副本时一并由 PostService::delete 清理关联。
+	 *
+	 * @param int    $revisionId revision ID
+	 * @param string $status     恢复后原文状态
+	 * @return int 原文 ID
+	 */
+	public function restoreRevision( int $revisionId, string $status ): int {
+		$revision = ( new Posts() )->get( $revisionId );
+		if ( $revision === null || (string) $revision['post_type'] !== 'revision' ) {
+			throw new LogicException( 'Revision not found' );
+		}
+
+		$sourcePostId = (int) $revision['post_parent'];
+		$source       = ( new Posts() )->get( $sourcePostId );
+		if ( $source === null ) {
+			throw new LogicException( 'Post not found' );
+		}
+
+		$data = array(
+			'post_title'        => $revision['post_title'],
+			'post_content'      => $revision['post_content'],
+			'post_excerpt'      => $revision['post_excerpt'],
+			'post_status'       => $status,
+			'meta'              => $this->revisionMeta( $revisionId ),
+			'term_taxonomy_ids' => $this->termTaxonomyIds( $revisionId ),
+		);
+		$this->update( $sourcePostId, $data, $source );
+		$this->delete( $revisionId );
+
+		return $sourcePostId;
+	}
+
+	/**
+	 * 取原文最新一条 pending revision，没有返回 0。
+	 * @param int $sourcePostId 原文 ID
+	 * @return int revision ID，无副本为 0
+	 */
+	private function latestRevisionId( int $sourcePostId ): int {
+		$rows = ( new Posts() )->select(
+			array(
+				'post_parent' => $sourcePostId,
+				'post_type'   => 'revision',
+				'ORDER'       => array( 'ID' => 'DESC' ),
+				'LIMIT'       => 1,
+			),
+			array( 'ID' )
+		);
+
+		return $rows === array() ? 0 : (int) $rows[0]['ID'];
+	}
+
+	/**
+	 * 读取 revision 全部 meta，跳过 views 统计字段。
+	 * @param int $revisionId revision ID
+	 * @return array<string, mixed> meta 键到值的映射
+	 */
+	private function revisionMeta( int $revisionId ): array {
+		$rows = ( new PostMeta() )->select( array( 'post_id' => $revisionId ), array( 'meta_key', 'meta_value' ) );
+
+		$meta = array();
+		foreach ( $rows as $row ) {
+			$key = (string) $row['meta_key'];
+			if ( $key === 'views' ) {
+				continue;
+			}
+			$meta[ $key ] = maybe_unserialize( $row['meta_value'] );
+		}
+
+		return $meta;
 	}
 
 	/**
