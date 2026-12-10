@@ -30,6 +30,8 @@
 - `body`：存在时用 JSON 提交并自动加 `Content-Type`。
 - `acceptFailure`：健康检查用 503 表达故障但仍返回完整响应体，设 `true` 时按状态字段自行判定，不因非 200 抛错。
 
+失败请求抛出的 `Error` 带 `status`、`code`、`errors`。`errors` 来自 422 的 `error.errors`，为字段名到消息的映射，表单据此把消息显示到具体输入下方；无字段错误时为空对象。
+
 ## 凭证流程
 
 每个请求都带 `credentials: include`，由浏览器自动附上同源 cookie；脚本不读写令牌。续签由服务端在响应里直接写新 cookie，前端无需处理响应头。写操作会在服务端校验同源 `Origin` / `Referer`，跨站 POST 返回 403。遇到 401 抛错并带 `unauthorized` 错误码，调用方据此跳登录。公开接口没有 cookie 也照常请求，不受影响。

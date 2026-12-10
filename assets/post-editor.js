@@ -49,14 +49,16 @@
 				loading: true,
 				saving: false,
 				error: '',
+				fieldErrors: {}, // 字段名到错误消息，来自 422 的 error.errors
 				message: '',
 			};
 		};
 
 		const baseMethods = {
 			async load() {
-				this.loading = true;
-				this.error   = '';
+				this.loading    = true;
+				this.error      = '';
+				this.fieldErrors = {};
 
 				const params = this.postId > 0 ? { id: String( this.postId ) } : { post_type: this.postType };
 
@@ -139,9 +141,10 @@
 				return { post: post, meta: this.meta, term: term };
 			},
 			async save() {
-				this.saving  = true;
-				this.error   = '';
-				this.message = '';
+				this.saving      = true;
+				this.error       = '';
+				this.fieldErrors = {};
+				this.message     = '';
 
 				try {
 					const result = await window.WKR_API.request( 'action/post/insert', {}, { method: 'POST', body: this.payload() } );
@@ -153,10 +156,25 @@
 
 					this.message = String( this.moduleData.saved_text || 'Saved' );
 				} catch ( error ) {
-					this.error = error.message;
+					this.applyFieldErrors( error );
 				} finally {
 					this.saving = false;
 				}
+			},
+			applyFieldErrors( apiError ) {
+				this.fieldErrors = {};
+				this.error       = apiError.message;
+
+				if ( ! apiError.errors || typeof apiError.errors !== 'object' ) {
+					return;
+				}
+				if ( Object.keys( apiError.errors ).length === 0 ) {
+					return;
+				}
+
+				// 有字段级错误时由输入框下方逐项展示，顶部不再重复整段消息。
+				this.fieldErrors = apiError.errors;
+				this.error       = '';
 			},
 			async destroy() {
 				if ( ! window.confirm( String( this.moduleData.confirm_delete || 'Delete this post?' ) ) ) {
@@ -208,6 +226,17 @@
 				return Object.assign( baseData.call( this ), extra );
 			},
 			methods: Object.assign( {}, baseMethods, config.methods || {} ),
+			watch: Object.assign(
+				{
+					form: {
+						deep: true,
+						handler: function () {
+							this.fieldErrors = {};
+						},
+					},
+				},
+				config.watch || {}
+			),
 		};
 
 		options.mounted = config.mounted

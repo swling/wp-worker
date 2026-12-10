@@ -5,6 +5,7 @@
 		<div class="field">
 			<label class="label"><?= __( 'Title', 'wkr' ) ?></label>
 			<div class="control"><input class="input" type="text" v-model.trim="form.post_title"></div>
+			<p class="help is-danger" v-if="fieldErrors.post_title">{{ fieldErrors.post_title }}</p>
 		</div>
 		<div class="field">
 			<label class="label"><?= __( 'Status', 'wkr' ) ?></label>
@@ -13,20 +14,24 @@
 				<option value="draft"><?= __( 'Draft', 'wkr' ) ?></option>
 				<option value="pending"><?= __( 'Pending review', 'wkr' ) ?></option>
 			</select></div>
+			<p class="help is-danger" v-if="fieldErrors.post_status">{{ fieldErrors.post_status }}</p>
 			<p class="help"><?= __( 'Saved as pending without publish capability', 'wkr' ) ?></p>
 		</div>
 		<div class="field">
 			<label class="label"><?= __( 'Excerpt', 'wkr' ) ?></label>
 			<div class="control"><textarea class="textarea" v-model="form.post_excerpt" rows="2"></textarea></div>
+			<p class="help is-danger" v-if="fieldErrors.post_excerpt">{{ fieldErrors.post_excerpt }}</p>
 		</div>
 		<div class="field">
 			<label class="label"><?= __( 'Content', 'wkr' ) ?></label>
 			<div class="control"><textarea class="textarea content-area" v-model="form.post_content" rows="14"></textarea></div>
+			<p class="help is-danger" v-if="fieldErrors.post_content">{{ fieldErrors.post_content }}</p>
 		</div>
 		<div class="field">
 			<label class="label"><?= __( 'Slug', 'wkr' ) ?></label>
 			<div class="control"><input class="input" type="text" v-model.trim="form.post_name"
 				placeholder="<?= esc_attr__( 'Page URL uses this slug, leave empty to generate automatically', 'wkr' ) ?>"></div>
+			<p class="help is-danger" v-if="fieldErrors.post_name">{{ fieldErrors.post_name }}</p>
 		</div>
 
 		<p v-if="message" class="help is-success">{{ message }}</p>

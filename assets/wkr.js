@@ -37,11 +37,18 @@
 	}
 
 	function createApiError( response, responseBody ) {
-		const message = responseBody && responseBody.msg ? responseBody.msg : 'Request failed (' + response.status + ')';
-		const error   = new Error( message );
+		const message   = responseBody && responseBody.msg ? responseBody.msg : 'Request failed (' + response.status + ')';
+		const error     = new Error( message );
+		const errorBody = responseBody && responseBody.error ? responseBody.error : {};
 
 		error.status = response.status;
-		error.code   = responseBody && responseBody.error && responseBody.error.code ? responseBody.error.code : '';
+		error.code   = errorBody.code || '';
+		error.errors = {};
+
+		// 422 的字段级错误随错误对象一起抛出，表单据此定位到具体输入。
+		if ( errorBody.errors && typeof errorBody.errors === 'object' ) {
+			error.errors = errorBody.errors;
+		}
 
 		return error;
 	}
