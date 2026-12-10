@@ -110,23 +110,58 @@ abstract class ModuleApi extends BaseApi {
 
 	/**
 	 * 前端资源：script.js / style.css 按目录约定，文件存在才下发地址；deps 由子类按需声明。
+	 *
+	 * 全部资源 URL 追加 ?v=<文件 mtime>：模板经接口实时下发、脚本被浏览器缓存，
+	 * 不带版本号时模板与脚本会出现新旧不一致（模板引用了旧脚本没有的方法）。
 	 * @return array<string, mixed> script / deps / style
 	 */
 	private function assets(): array {
 		$dir = static::directory();
 
 		if ( $dir['file'] === '' ) {
-			return array( 'script' => '', 'deps' => $this->deps, 'style' => '' );
+			return array( 'script' => '', 'deps' => $this->versionedDeps(), 'style' => '' );
 		}
 
-		$script = is_file( $dir['file'] . '/script.js' ) ? $dir['url'] . '/script.js' : '';
-		$style  = is_file( $dir['file'] . '/style.css' ) ? $dir['url'] . '/style.css' : '';
+		$script = is_file( $dir['file'] . '/script.js' )
+			? $dir['url'] . '/script.js' . $this->assetVersion( $dir['file'] . '/script.js' )
+			: '';
+		$style  = is_file( $dir['file'] . '/style.css' )
+			? $dir['url'] . '/style.css' . $this->assetVersion( $dir['file'] . '/style.css' )
+			: '';
 
 		return array(
 			'script' => $script,
-			'deps'   => $this->deps,
+			'deps'   => $this->versionedDeps(),
 			'style'  => $style,
 		);
+	}
+
+	/**
+	 * 给 deps 声明的共享资源 URL 追加版本参数；相对站点根路径，文件存在才处理。
+	 * @return array<int, string> 带版本参数的依赖 URL 列表
+	 */
+	private function versionedDeps(): array {
+		$root = dirname( __DIR__, 2 );
+
+		return array_map(
+			function ( string $url ) use ( $root ): string {
+				$file = $root . $url;
+
+				return is_file( $file ) ? $url . $this->assetVersion( $file ) : $url;
+			},
+			$this->deps
+		);
+	}
+
+	/**
+	 * 资源版本参数：文件修改时间戳，文件变更后 URL 随之变化破开浏览器缓存。
+	 * @param string $file 资源文件绝对路径
+	 * @return string 形如 ?v=1700000000 的查询串；取不到 mtime 返回空串
+	 */
+	private function assetVersion( string $file ): string {
+		$mtime = filemtime( $file );
+
+		return $mtime !== false ? '?v=' . (string) $mtime : '';
 	}
 
 	/**

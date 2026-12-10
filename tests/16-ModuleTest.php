@@ -129,3 +129,133 @@ test( '未定义的模块类返回 404，非法类名返回 404', function (): v
 
 	assertTrue( str_contains( $invalid, '"status":404' ) );
 } );
+
+test( '文章编辑器模块按路径命中，交付模板、脚本与初始参数', function (): void {
+	$body = moduleDispatch( '/api/module/post-editor' );
+
+	assertTrue( str_contains( $body, '"status":200' ) );
+	assertTrue( str_contains( $body, '/src/Api/Module/PostEditor/script.js' ) );
+	assertTrue( str_contains( $body, '"post_id":0' ) );
+	assertTrue( str_contains( $body, '/assets/post-editor.js' ) );
+
+	// 编辑逻辑已收敛到公共构建器，入口脚本只保留类型分发的换挂逻辑。
+	$entry  = (string) file_get_contents( dirname( __DIR__ ) . '/src/Api/Module/PostEditor/script.js' );
+	$shared = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-editor.js' );
+
+	assertTrue( str_contains( $entry, 'modules.postEditorModule(' ) );
+	assertTrue( str_contains( $entry, 'form_module' ) );
+	assertTrue( str_contains( $shared, 'Number( this.moduleData.post_id ) || 0' ) );
+} );
+
+test( '文章编辑器模块：匿名返回 401，非法类型返回 400', function (): void {
+	$guest = moduleDispatch( '/api/module/post-editor', false );
+	assertTrue( str_contains( $guest, '"status":401' ) );
+
+	$fixture = permissionFunctionFixture( array( 'author' ) );
+	resolvePermissionIdentity( $fixture[1] );
+
+	$_SERVER['REQUEST_URI']    = '/api/module/post-editor?post_type=product';
+	$_SERVER['REQUEST_METHOD'] = 'GET';
+	$_GET                      = array( 'post_type' => 'product' );
+
+	$request  = Request::fromGlobals();
+	$response = ( new Router( $fixture[1] ) )->dispatch( $request );
+
+	$level = error_reporting( 0 );
+	ob_start();
+	$response->send();
+	$body = (string) ob_get_clean();
+	error_reporting( $level );
+
+	assertTrue( str_contains( $body, '"status":400' ) );
+	assertTrue( str_contains( $body, 'invalid_post_type' ) );
+} );
+
+test( '编辑器按类型分发：存在类型专属表单类时返回 form_module', function (): void {
+	$fixture = permissionFunctionFixture( array( 'author' ) );
+	resolvePermissionIdentity( $fixture[1] );
+
+	// page 类型已按约定落了专属表单类，返回其模块路径。
+	$_SERVER['REQUEST_URI']    = '/api/module/post-editor?post_type=page';
+	$_SERVER['REQUEST_METHOD'] = 'GET';
+	$_GET                      = array( 'post_type' => 'page' );
+
+	$request  = Request::fromGlobals();
+	$response = ( new Router( $fixture[1] ) )->dispatch( $request );
+
+	$level = error_reporting( 0 );
+	ob_start();
+	$response->send();
+	$body = (string) ob_get_clean();
+	error_reporting( $level );
+
+	assertTrue( str_contains( $body, '"status":200' ) );
+	$jsonBody = str_replace( '\/', '/', $body );
+	assertTrue( str_contains( $jsonBody, 'post-editor/page' ) );
+
+	// post 类型有专属表单类。
+	$_SERVER['REQUEST_URI'] = '/api/module/post-editor';
+	$_GET                   = array();
+
+	$response = ( new Router( $fixture[1] ) )->dispatch( Request::fromGlobals() );
+
+	ob_start();
+	$response->send();
+	$body = (string) ob_get_clean();
+
+	assertTrue( str_contains( str_replace( '\/', '/', $body ), '"form_module":"post-editor/post"' ) );
+
+	// 已声明但无表单实现的类型（主题声明的 radio）显式 404，不静默回落。
+	$_SERVER['REQUEST_URI'] = '/api/module/post-editor?post_type=radio';
+	$_GET                   = array( 'post_type' => 'radio' );
+
+	$response = ( new Router( $fixture[1] ) )->dispatch( Request::fromGlobals() );
+
+	ob_start();
+	$response->send();
+	$body = (string) ob_get_clean();
+
+	assertTrue( str_contains( $body, '"status":404' ) );
+	assertTrue( str_contains( $body, 'form_not_found' ) );
+} );
+
+test( 'page 类型表单模块按自身路径命中', function (): void {
+	$body = moduleDispatch( '/api/module/post-editor/page' );
+
+	assertTrue( str_contains( $body, '"status":200' ) );
+	assertTrue( str_contains( $body, '"post_type":"page"' ) );
+	assertTrue( str_contains( $body, '/src/Api/Module/PostEditor/Page/script.js' ) );
+	assertTrue( str_contains( $body, '/assets/post-editor.js' ) );
+} );
+
+test( '文章编辑器模块：编辑他人文章返回 403', function (): void {
+	$fixture  = permissionFunctionFixture( array( 'author' ) );
+	$database = $fixture[1];
+	$database->connection()->exec( 'CREATE TABLE wp_posts (
+		ID INTEGER PRIMARY KEY,
+		post_author INTEGER DEFAULT 0,
+		post_date TEXT DEFAULT "",
+		post_title TEXT DEFAULT "",
+		post_status TEXT DEFAULT "publish",
+		post_type TEXT DEFAULT "post"
+	)' );
+	$database->connection()->insert( 'posts', array( 'ID' => 102, 'post_title' => 'Theirs', 'post_author' => 8 ) );
+	$GLOBALS['wpdb'] = $database->wpdb();
+	resolvePermissionIdentity( $database );
+
+	$_SERVER['REQUEST_URI']    = '/api/module/post-editor?post_id=102';
+	$_SERVER['REQUEST_METHOD'] = 'GET';
+	$_GET                      = array( 'post_id' => '102' );
+
+	$request  = Request::fromGlobals();
+	$response = ( new Router( $database ) )->dispatch( $request );
+
+	$level = error_reporting( 0 );
+	ob_start();
+	$response->send();
+	$body = (string) ob_get_clean();
+	error_reporting( $level );
+
+	assertTrue( str_contains( $body, '"status":403' ) );
+	assertTrue( str_contains( $body, 'forbidden' ) );
+} );

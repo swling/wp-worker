@@ -283,12 +283,13 @@ test( 'wkr_admin_menu 钩子让主题在核心菜单后追加入口', function (
 	$menu = json_decode( $matches[1], true );
 
 	assertTrue( is_array( $menu ) );
-	assertTrue( count( $menu ) === 4 );
+	assertTrue( count( $menu ) === 5 );
 	assertTrue( $menu[0]['id'] === 'overview' );
 	assertTrue( $menu[1]['id'] === 'posts' );
-	assertTrue( $menu[2]['id'] === 'permissions' );
-	assertTrue( $menu[3]['id'] === 'extra/demo' );
-	assertTrue( $menu[3]['label'] === '主题示例' );
+	assertTrue( $menu[2]['id'] === 'post-editor' );
+	assertTrue( $menu[3]['id'] === 'permissions' );
+	assertTrue( $menu[4]['id'] === 'extra/demo' );
+	assertTrue( $menu[4]['label'] === '主题示例' );
 } );
 
 test( '模块路径按分段编码，extra 前缀转成 extra/module', function (): void {

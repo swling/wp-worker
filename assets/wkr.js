@@ -179,7 +179,9 @@
 			return '';
 		}
 
-		const pathTail = currentScript.src.slice( markerAt + pathMarker.length ).replace( /\/script\.js$/i, '' );
+		// 先剥掉缓存版本查询串（?v=...），再做路径后缀匹配。
+		const scriptPath = currentScript.src.split( '?' )[ 0 ];
+		const pathTail   = scriptPath.slice( markerAt + pathMarker.length ).replace( /\/script\.js$/i, '' );
 		const pathSegments = pathTail.split( '/' ).filter( Boolean ).map( function ( segment ) {
 			return segment.replace( /([a-z0-9])([A-Z])/g, '$1-$2' ).toLowerCase();
 		} );

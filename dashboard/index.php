@@ -47,6 +47,13 @@ $menu = array(
 		'role'  => 'user',
 	),
 	array(
+		'id'    => 'post-editor',
+		'label' => __( 'Write', 'wkr' ),
+		'group' => __( 'Manage', 'wkr' ),
+		'icon'  => 'pen-to-square',
+		'role'  => 'user',
+	),
+	array(
 		'id'    => 'permissions',
 		'label' => __( 'Permissions', 'wkr' ),
 		'group' => __( 'Test', 'wkr' ),
@@ -213,7 +220,7 @@ window.WKR_ADMIN_TYPES = <?= $jsonEncode( $types ) ?>;
 window.WKR_ADMIN_PER_PAGE = <?= $jsonEncode( $perPage ) ?>;
 </script>
 <script src="https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.global.prod.js"></script>
-<script src="/assets/wkr.js"></script>
+<script src="/assets/wkr.js?v=<?= (string) filemtime( dirname( __DIR__ ) . '/assets/wkr.js' ) ?>"></script>
 <script src="<?= $adminPathAttr ?>/app.js"></script>
 </body>
 </html>
