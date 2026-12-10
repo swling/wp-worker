@@ -58,21 +58,36 @@ final class Response {
 
 	/**
 	 * 构造错误响应：data 为 null，msg 为错误提示，error 保留错误码与提示。
+	 *
+	 * 字段级校验错误由 HttpException::toResponse() 经 withFieldErrors() 附加。
+	 *
 	 * @param string $code 对外错误码
 	 * @param string $message 错误描述
 	 * @param int $status HTTP 状态码
 	 * @return static 当前响应实例
 	 */
 	public static function error( string $code, string $message, int $status ): static {
-		return static::envelope(
-			$status,
-			null,
-			$message,
-			array(
-				'code'    => $code,
-				'message' => $message,
-			)
+		$error = array(
+			'code'    => $code,
+			'message' => $message,
 		);
+
+		return static::envelope( $status, null, $message, $error );
+	}
+
+	/**
+	 * 以不可变方式把字段级校验错误附加到 error.errors，供表单定位到具体输入。
+	 *
+	 * 仅用于错误响应；不调用时错误形状与既有约定一致。
+	 *
+	 * @param array<string, string> $fieldErrors 字段名到错误消息
+	 * @return static 当前响应实例
+	 */
+	public function withFieldErrors( array $fieldErrors ): static {
+		$payload                    = $this->payload;
+		$payload['error']['errors'] = $fieldErrors;
+
+		return new static( $this->status, $payload, $this->headers );
 	}
 
 	/**
@@ -94,7 +109,7 @@ final class Response {
 	 * @param int $status
 	 * @param mixed $data
 	 * @param string $msg
-	 * @param array<string, string>|null $error
+	 * @param array<string, mixed>|null $error
 	 * @return static 当前响应实例
 	 */
 	private static function envelope( int $status, mixed $data, string $msg, ?array $error = null ): static {

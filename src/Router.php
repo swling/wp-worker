@@ -82,7 +82,7 @@ final class Router {
 		try {
 			return $api->handle( $request );
 		} catch ( HttpException $e ) {
-			return $this->httpError( $e );
+			return $e->toResponse();
 		}
 	}
 
@@ -216,26 +216,11 @@ final class Router {
 	// ----------------------------------------------------------------------
 
 	/**
-	 * 把接口抛出的预期 HTTP 异常转成统一错误响应。
-	 * @param HttpException $e 已转换的 HTTP 异常
-	 * @return Response 由异常状态码与消息构造的响应
-	 */
-	private function httpError( HttpException $e ): Response {
-		$response = Response::error( $e->errorCode, $e->getMessage(), $e->status );
-
-		foreach ( $e->headers as $name => $value ) {
-			$response = $response->withHeader( $name, $value );
-		}
-
-		return $response;
-	}
-
-	/**
 	 * 普通模式下路径不是 /api/ 开头，或路径没有有效路径段。
 	 * @return Response 404 响应
 	 */
 	private function notFound(): Response {
-		return Response::error( 'not_found', '接口不存在', 404 );
+		return Response::error( 'not_found', 'Endpoint not found', 404 );
 	}
 
 	/**
@@ -247,7 +232,7 @@ final class Router {
 	 * @return Response 404 接口不存在响应
 	 */
 	private function apiNotFound( array $segments ): Response {
-		return Response::error( 'endpoint_not_found', '接口不存在：' . implode( '/', $segments ), 404 );
+		return Response::error( 'endpoint_not_found', 'Endpoint not found: ' . implode( '/', $segments ), 404 );
 	}
 
 	/**
@@ -255,6 +240,6 @@ final class Router {
 	 * @return Response 404 非法接口响应
 	 */
 	private function invalidApi(): Response {
-		return Response::error( 'invalid_endpoint', '接口类必须继承 App\\Api\\BaseApi 且不能是抽象类', 500 );
+		return Response::error( 'invalid_endpoint', 'Endpoint class must extend App\\Api\\BaseApi and must not be abstract', 500 );
 	}
 }

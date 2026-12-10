@@ -4,41 +4,49 @@ declare( strict_types=1 );
 namespace App\Http;
 
 use Exception;
-use Throwable;
 
 /**
  * 预期内的 HTTP 错误。
  *
  * 校验失败、权限不足、资源不存在等需要立即终止的场景抛出本异常；
- * Router 统一捕获并转成 Response::error()，不会进入 500 兜底流程。
+ * Router 统一捕获并调用 toResponse() 转成错误响应，不会进入 500 兜底流程。
  */
 final class HttpException extends Exception {
 	public readonly int $status;
 	public readonly string $errorCode;
 
-	/** @var array<string, string> */
-	public readonly array $headers;
+	/** @var array<string, string> 随错误响应输出的响应头，仅 405/429 工厂填充 */
+	public array $headers = array();
+
+	/** @var array<string, string> 字段名到错误消息，仅校验类错误填充，输出到 error.errors */
+	public array $errors = array();
 
 	/**
 	 * @param int $status HTTP 状态码
 	 * @param string $errorCode 对外错误码
 	 * @param string $message 错误描述
-	 * @param array<string, string> $headers 随错误响应输出的响应头
-	 * @param ?Throwable $previous 上游异常
 	 */
-	public function __construct(
-		int $status,
-		string $errorCode,
-		string $message,
-		array $headers = array(),
-		?Throwable $previous = null,
-	) {
+	public function __construct( int $status, string $errorCode, string $message ) {
 		$this->status    = $status;
 		$this->errorCode = $errorCode;
-		$this->headers   = $headers;
 
-		// 内置 $code 固定为 0：业务错误码用字符串 $errorCode 表达。
-		parent::__construct( $message, 0, $previous );
+		parent::__construct( $message );
+	}
+
+	/**
+	 * 字段校验失败：422，携带按字段的错误消息，供表单定位到具体输入。
+	 *
+	 * 请求格式合法但字段值不满足语义校验时使用，与参数错误 400 区分。
+	 *
+	 * @param array<string, string> $errors 字段名到错误消息
+	 * @param string $message 总体错误描述
+	 * @return static 422 异常实例
+	 */
+	public static function validationError( array $errors, string $message = 'Data validation failed' ): static {
+		$exception         = new static( 422, 'validation_failed', $message );
+		$exception->errors = $errors;
+
+		return $exception;
 	}
 
 	/**
@@ -87,12 +95,10 @@ final class HttpException extends Exception {
 	 * @return static 429 异常实例
 	 */
 	public static function tooManyRequests( int $retryAfter ): static {
-		return new static(
-			429,
-			'rate_limited',
-			'请求过于频繁，请稍后重试',
-			array( 'Retry-After' => (string) $retryAfter )
-		);
+		$exception          = new static( 429, 'rate_limited', 'Too many requests, please retry later' );
+		$exception->headers = array( 'Retry-After' => (string) $retryAfter );
+
+		return $exception;
 	}
 
 	/**
@@ -102,11 +108,27 @@ final class HttpException extends Exception {
 	 * @return static 405 异常实例
 	 */
 	public static function methodNotAllowed( array $methods ): static {
-		return new static(
-			405,
-			'method_not_allowed',
-			'请求方法不被允许',
-			array( 'Allow' => implode( ', ', $methods ) )
-		);
+		$exception          = new static( 405, 'method_not_allowed', 'Method not allowed' );
+		$exception->headers = array( 'Allow' => implode( ', ', $methods ) );
+
+		return $exception;
+	}
+
+	/**
+	 * 转成统一错误响应：状态码、错误码与消息，按需附加字段级错误与响应头。
+	 * @return Response 由本异常构造的错误响应
+	 */
+	public function toResponse(): Response {
+		$response = Response::error( $this->errorCode, $this->getMessage(), $this->status );
+
+		if ( $this->errors !== array() ) {
+			$response = $response->withFieldErrors( $this->errors );
+		}
+
+		foreach ( $this->headers as $name => $value ) {
+			$response = $response->withHeader( $name, $value );
+		}
+
+		return $response;
 	}
 }
