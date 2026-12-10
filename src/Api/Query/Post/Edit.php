@@ -111,10 +111,6 @@ final class Edit extends QueryApi {
 			throw HttpException::badRequest( 'invalid_post_type', sprintf( __( 'Invalid post type: %s', 'wkr' ), $postType ) );
 		}
 
-		if ( ! in_array( $postType, $types, true ) ) {
-			return 0;
-		}
-
 		$user = Auth::getCurrentUser();
 
 		return ( new PostService() )->getDraft( $user->id, $postType );

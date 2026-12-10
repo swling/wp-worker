@@ -105,11 +105,11 @@ final class PostService extends AbstractService {
 		$cutoff = date( 'Y-m-d H:i:s', time() - 86400 );
 		$stale = $posts->select(
 			array(
-				'post_status'  => 'auto-draft',
-				'post_type'    => $postType,
-				'post_date[<]' => $cutoff,
-				'ORDER'        => array( 'ID' => 'ASC' ),
-				'LIMIT'        => 1,
+				'post_status'      => 'auto-draft',
+				'post_type'        => $postType,
+				'post_modified[<]' => $cutoff,
+				'ORDER'            => array( 'ID' => 'ASC' ),
+				'LIMIT'            => 1,
 			),
 			array( 'ID' )
 		);

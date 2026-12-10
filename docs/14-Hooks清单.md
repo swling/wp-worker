@@ -54,7 +54,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 
 文章状态默认只放行 `publish`：
 
-- `wkr_posts_public_statuses`（filter）：`src/Api/Query/PostsQueryParamsParser.php` 校验公开请求的状态参数时触发，值为 `array( 'publish' )`。回调返回允许的状态数组，非数组回落默认值。只影响公开请求，`context=admin` 的管理员查询不走这里。
+- `wkr_posts_public_statuses`（filter）：`src/Api/Query/PostsQueryParamsParser.php` 校验公开请求的状态参数时触发，值为 `array( 'publish' )`。回调返回允许的状态数组，非数组回落默认值。只影响公开请求，`context=admin` 的面板查询不走这里；面板查询另按 `manage_others` 决定作者范围，无该能力时强制限定当前作者。
 
 ## 4. post 写动作（Api\Action\Post）
 

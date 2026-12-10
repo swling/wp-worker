@@ -5,6 +5,7 @@ namespace App\Api\Query;
 
 use InvalidArgumentException;
 use function current_user_can;
+use function get_current_user_id;
 
 /**
  * GET 查询串到 WP_Query 参数的转换器，参考 Wnd_Filter_Query::parse_query_vars。
@@ -138,7 +139,9 @@ final class PostsQueryParamsParser {
 
 		static::validateScalar( $args, 's', 'search' );
 		static::normalizePagination( $args );
-		static::normalizeStatus( $args, (string) ( $query['context'] ?? '' ) );
+		$context = (string) ( $query['context'] ?? '' );
+		static::normalizeStatus( $args, $context );
+		static::scopeAdminQuery( $args, $context );
 		static::normalizeOrder( $args );
 
 		return $args;
@@ -391,6 +394,7 @@ final class PostsQueryParamsParser {
 	/**
 	 * 状态必须在允许的列表中：公开查询走 wkr_posts_public_statuses 白名单（默认 publish）；
 	 * context=admin 且当前用户持有 edit_posts 时，可按全部已知状态过滤，缺省查全部状态。
+	 * 作者范围由 scopeAdminQuery() 另行追加，避免这里放开状态后越权读到他人内容。
 	 *
 	 * @param array<string, mixed> $args    目标参数数组，按引用修改
 	 * @param string               $context 查询上下文，admin 为管理面板查询
@@ -424,6 +428,27 @@ final class PostsQueryParamsParser {
 		}
 
 		$args['post_status'] = $status;
+	}
+
+	/**
+	 * 面板查询的作者范围：持有 manage_others 的用户可跨作者查询；
+	 * 其余登录用户强制限定为当前作者，防止 edit_posts 被放大成读取他人内容的权限。
+	 * 公开查询与匿名请求不受影响。
+	 *
+	 * @param array<string, mixed> $args    目标参数数组，按引用修改
+	 * @param string               $context 查询上下文，admin 为管理面板查询
+	 * @return void 无返回值
+	 */
+	private static function scopeAdminQuery( array &$args, string $context ): void {
+		if ( $context !== 'admin' || ! current_user_can( 'edit_posts' ) ) {
+			return;
+		}
+
+		if ( current_user_can( 'manage_others' ) ) {
+			return;
+		}
+
+		$args['author'] = get_current_user_id();
 	}
 
 	/**
