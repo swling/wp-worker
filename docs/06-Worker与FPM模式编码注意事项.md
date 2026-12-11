@@ -224,19 +224,30 @@ private array $databases = array();
 
 ```php
 public function handle(): void {
+	++static::$requestCount;
+	Registry::lock();
+	RequestState::reset(); // 无上下文依赖的请求级缓存集中清空
+
 	$startedAt = hrtime( true );
 	$this->config = Config::fromFile();
+	Token::configure( $this->config );   // 顺带重置令牌标记
+	Auth::configure( $this->config );    // 顺带重置当前用户
 	$database = $this->databaseFor( $this->config );
-	$database->resetLog();
+	$database->resetLog();               // SQL 日志依赖连接，取得后清
 
-	$request = Request::fromGlobals();
 	// ... dispatch ...
-	$response = $response->withMeta( $this->buildMeta( $startedAt, $database ) );
-	$response->send();
 }
 ```
 
+所有静态状态的分类与清理入口集中在 `src/Cache/RequestState.php` 的类注释里，新增请求级缓存时同步登记。请求级状态分两种：无上下文依赖的，加进 `RequestState::reset()` 一处清；清理依赖 `Config` / `Request` / 连接的，留在各自装配步骤并在注释里注明。
+
 接口类由 `Router` 在每次分发时 `new $class( $database )`，不跨请求复用；`QueryApi` 在 `execute()` 时才懒创建 `QueryCache`。所以接口类里用实例属性临时存放当前请求数据虽然不会串请求，但仍建议只通过 `validate()` 返回的 `$input` 传递，保持无状态。
+
+**全局静态状态清单**（详见 `RequestState` 类注释）：
+
+- 请求级，集中清理：语言解析结果、文章状态表、查询命中统计、运行时对象缓存、请求行缓存，由 `RequestState::reset()` 在每请求开头统一清。
+- 请求级，就地清理：当前用户与令牌标记由 `Auth::configure()` / `Token::configure()` 注入配置时重置，日志上下文由 `Logger::setRequest()` 覆盖，SQL 日志由 `Database::resetLog()` 清。
+- 进程级，不按请求清：内容模型配置按主题名缓存，词表按语言与域缓存，Redis 与数据库连接按配置复用，钩子表启动期锁定，worker 请求计数按进程累计。这些由启动期注册或 `configure()` 注入，清掉会破坏复用。
 
 ### 3.5 数据库连接的复用与重置
 
@@ -279,7 +290,7 @@ Redis 连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 
 
 连接参数默认写在 `RedisConnection::DEFAULT_PARAMS`，`configure()` 每请求解析 `wkr_redis_connection_params` 钩子并用最终参数计算连接标识，`get()` 按标识复用连接。
 
-`Application::handle()` 每请求开头调用 `QueryCache::resetStats()`，只重置 `meta.cache`，不重建连接。查询命中状态因此不会跨请求残留。
+`Application::handle()` 每请求开头调 `RequestState::reset()`，其中 `QueryCache::resetStats()` 只重置 `meta.cache`，不重建连接。查询命中状态因此不会跨请求残留。
 
 `RedisFactory` 使用 0.2 秒连接与读取超时。`QueryCache::getOrLoad()` 捕获 `RedisException` / `JsonException` 后把 `meta.cache` 记为 `unavailable`，`ObjectCache` 捕获 `RedisException` 后返回未命中；两者都调用 `RedisConnection::drop()` 丢弃共享连接，下次使用任一方时重建。Redis 短暂不可用只会让接口退化为无缓存，不会产生 500。
 
@@ -288,8 +299,8 @@ Redis 连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 
 ## 4. 新增功能时的 worker 检查清单
 
 1. 是否把请求级数据（当前用户、参数、ID、token）写进了 `Config` / `Database` / `Router` 或任何启动期单例？有则改为方法参数传递。
-2. 是否用了 `static` / 全局变量缓存请求相关的值？有则去掉，或确认只缓存启动期不可变数据。
-3. 新增的计数器 / 日志 / 临时数组是否在每请求开始时重置？
+2. 是否用了 `static` / 全局变量缓存请求相关的值？有则改为请求级实例，或登记到 `RequestState` 每请求清理；只缓存启动期不可变数据的保留。
+3. 新增的计数器 / 日志 / 临时数组是否在每请求开始时重置？无上下文依赖的加进 `RequestState::reset()`，依赖 `Config` / `Request` / 连接的就地清并在注释注明。
 4. 新增的异常路径是否最终能被 `Router` 的 `HttpException` 转换或 `Application` 的 `Throwable` 兜底覆盖？
 5. 是否有直接 `echo` / `var_dump` 绕过 `Response`？有则改为返回响应对象。
 6. 是否用了 `$_SESSION` 或其它 PHP 全局状态？本服务为无状态 API，不应引入。
@@ -298,7 +309,7 @@ Redis 连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 
 9. 改动后是否重启了 worker？未重启时运行的仍是旧代码。
 10. 是否引入了依赖随机数、最近错误、libxml 错误或上次 HTTP 响应头的逻辑？这些状态跨请求保留，需在每轮结束重置或改用隔离实现。
 11. 是否设置了 `MAX_REQUESTS`？长跑 worker 应配置请求上限以释放累积内存。
-12. 新增的缓存 / 连接对象是否为启动期共享、请求级状态是否每请求重置？本项目由 `QueryCache::resetStats()` 重置命中状态，连接本身保留。
+12. 新增的缓存 / 连接对象是否为启动期共享、请求级状态是否每请求重置？本项目由 `RequestState::reset()` 集中清理无依赖的请求级缓存，连接本身保留；新增请求级缓存时登记到该类。
 13. 缓存失效是否只递增代际键、不扫描或删除正文键？调用 `Invalidator::invalidate()` 后应能观察到代际键变化。
 14. Redis 不可用时是否绕过缓存直查数据库，而不是返回 500？
 15. 需要按站点区分主题钩子时，是否用 `WKR_THEME` 在启动期选定，而不是在请求里注册？

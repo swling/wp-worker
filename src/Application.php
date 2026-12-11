@@ -5,10 +5,9 @@ namespace App;
 
 use App\Auth\Token;
 use App\Cache\CacheBackendFactory;
-use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
+use App\Cache\RequestState;
 use App\DB\Database;
-use App\DB\RequestRowCache;
 use App\Frontend\PageRouter;
 use App\Http\Cors;
 use App\Http\Request;
@@ -19,7 +18,6 @@ use App\Logging\Logger;
 use App\Auth\Auth;
 use Exception;
 use Throwable;
-use function wkr_locale_reset;
 
 /**
  * 应用装配与请求入口。
@@ -78,10 +76,10 @@ final class Application {
 	 */
 	public function handle(): void {
 		// 1. 入口前置：worker 计数在每请求开头累加，首个请求后禁止再注册钩子；
-		//    语言解析结果每请求清空，避免上一请求的语言串入本请求。
+		//    无上下文依赖的请求级缓存统一在此清空，清单见 RequestState。
 		++static::$requestCount;
 		Registry::lock();
-		wkr_locale_reset();
+		RequestState::reset();
 
 		// 2. 请求上下文：创建请求并挂到日志，耗时从这里开始计。
 		$startedAt = hrtime( true );
@@ -89,6 +87,7 @@ final class Application {
 		Logger::setRequest( $request );
 
 		// 3. 每请求配置：按 HTTP_HOST 重读 config.php，再注入缓存后端与鉴权组件。
+		//    Token / Auth 的 configure 顺带重置令牌标记与当前用户，属就地清理，清单见 RequestState。
 		$this->config = Config::fromFile();
 		CacheBackendFactory::configure( $this->config );
 		Token::configure( $this->config );
@@ -101,12 +100,10 @@ final class Application {
 			return;
 		}
 
-		// 5. 请求级状态重置：连接按域名复用，日志与缓存只保留本请求数据。
+		// 5. 请求级状态重置：连接按域名复用，SQL 日志依赖连接，取得后清空；
+		//    其余请求级缓存已在第 1 步由 RequestState 统一清。
 		$database = $this->databaseFor( $this->config );
 		$database->resetLog();
-		QueryCache::resetStats();
-		ObjectCache::resetRuntime();
-		RequestRowCache::reset();
 
 		// 6. 身份解析：一次填充请求级用户，供全局权限函数与后续鉴权共用；无令牌不查库。
 		Auth::resolveUser( $request, $database );
