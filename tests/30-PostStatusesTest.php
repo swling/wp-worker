@@ -15,7 +15,7 @@ test( 'PostStatuses 内置状态带完整属性，读取方法按声明返回', 
 		array_keys( PostStatuses::getAll() )
 	);
 
-	assertSame( __( 'Published', 'wkr' ), PostStatuses::getLabel( 'publish' ) );
+	assertSame( 'Published', PostStatuses::getLabel( 'publish' ) );
 	assertSame( '', PostStatuses::getLabel( 'bogus' ) );
 	assertTrue( PostStatuses::has( 'publish' ) );
 	assertFalse( PostStatuses::has( 'bogus' ) );
@@ -31,9 +31,9 @@ test( 'PostStatuses 内置状态带完整属性，读取方法按声明返回', 
 	assertSame( array( 'publish', 'future' ), PostStatuses::getPublicationNames() );
 	assertSame(
 		array(
-			'publish' => __( 'Published', 'wkr' ),
-			'pending' => __( 'Pending review', 'wkr' ),
-			'draft'   => __( 'Draft', 'wkr' ),
+			'publish' => 'Published',
+			'pending' => 'Pending review',
+			'draft'   => 'Draft',
 		),
 		PostStatuses::getEditorOptions()
 	);
@@ -121,7 +121,7 @@ test( 'wkr_post_statuses 新增的状态可被公开查询与编辑器消费', s
 	);
 } );
 
-test( '内置文章状态的标签在声明处按 wkr 域翻译', static function (): void {
+test( '内置文章状态只存英文原文，翻译由展示层按域完成', static function (): void {
 	$originals = array(
 		'publish'    => 'Published',
 		'future'     => 'Scheduled',
@@ -134,11 +134,12 @@ test( '内置文章状态的标签在声明处按 wkr 域翻译', static functio
 	);
 
 	foreach ( $originals as $name => $original ) {
-		assertSame( __( $original, 'wkr' ), PostStatuses::getLabel( $name ), "状态 {$name} 的标签未按域翻译" );
+		assertSame( $original, PostStatuses::getLabel( $name ), "状态 {$name} 的标签不是英文原文" );
+		assertSame( __( $original, 'wkr' ), __( PostStatuses::getLabel( $name ), 'wkr' ), '展示层按 wkr 域翻译' );
 	}
 } );
 
-test( 'PostStatuses 状态表按 locale 缓存，同一 locale 内只构建一次，reset 后重建', static function (): void {
+test( 'PostStatuses 状态表为进程级缓存，构建一次且不随语言变化', static function (): void {
 	$builds = 0;
 	$count  = static function ( array $statuses ) use ( &$builds ): array {
 		++$builds;
@@ -149,17 +150,30 @@ test( 'PostStatuses 状态表按 locale 缓存，同一 locale 内只构建一�
 	PostStatuses::reset();
 	add_filter( 'wkr_post_statuses', $count );
 
+	$wanted = 'en_US';
+	$locale = static function () use ( &$wanted ): string {
+		return $wanted;
+	};
+	add_filter( 'wkr_locale', $locale );
+
 	try {
+		wkr_locale_reset();
+		$enLabels = PostStatuses::getLabel( 'publish' );
 		PostStatuses::getAll();
 		PostStatuses::getPublicNames();
 		PostStatuses::getEditorOptions();
-		assertSame( 1, $builds, '同一 locale 的读取复用缓存，钩子只触发一次' );
+		assertSame( 1, $builds, '进程内读取复用缓存，钩子只触发一次' );
 
+		wkr_locale_reset();
+		$wanted = 'zh_CN';
 		PostStatuses::reset();
-		PostStatuses::getAll();
+		assertSame( 'zh_CN', wkr_locale() );
+		assertSame( $enLabels, PostStatuses::getLabel( 'publish' ), '声明只存原文，切换语言不改变标签' );
 		assertSame( 2, $builds, 'reset 后重新构建状态表' );
 	} finally {
+		remove_filter( 'wkr_locale', $locale );
 		remove_filter( 'wkr_post_statuses', $count );
+		wkr_locale_reset();
 		PostStatuses::reset();
 	}
 } );

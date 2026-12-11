@@ -21,7 +21,7 @@
 				@click="update( { type: '' } )"><?= __( 'All', 'wkr' ) ?></button>
 			<button v-for="type in types" :key="type" type="button"
 				class="button is-small" :class="typeClass( type )"
-				@click="update( { type: type } )">{{ type }}</button>
+				@click="update( { type: type } )">{{ typeText( type ) }}</button>
 		</div>
 	</div>
 	<div class="filter-bar">
@@ -73,7 +73,7 @@
 							<button type="button" class="button is-ghost is-small" :aria-label="item.post_title"
 								@click="openEditor( item.ID )"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i></button>
 						</td>
-						<td>{{ item.post_type }}</td>
+						<td>{{ typeText( item.post_type ) }}</td>
 						<td><span class="tag is-light">{{ statusText( item.post_status ) }}</span></td>
 						<td>{{ termText( item ) }}</td>
 						<td>{{ formatDate( item.post_date ) }}</td>

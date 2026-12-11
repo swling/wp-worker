@@ -28,6 +28,29 @@ final class Taxonomies {
 	}
 
 	/**
+	 * 取全部分类法的标签原文，展示方按所在域调 __() 翻译。
+	 * @return array<string, string> taxonomy 到英文原文
+	 */
+	public static function getLabels(): array {
+		$labels = array();
+
+		foreach ( ContentSchema::getConfig()['taxonomy_definitions'] as $taxonomy => $definition ) {
+			$labels[ $taxonomy ] = (string) ( $definition['label'] ?? '' );
+		}
+
+		return $labels;
+	}
+
+	/**
+	 * 取分类法的标签原文；未声明返回空串。
+	 * @param string $taxonomy 分类法名
+	 * @return string 英文原文
+	 */
+	public static function getLabel( string $taxonomy ): string {
+		return static::getLabels()[ $taxonomy ] ?? '';
+	}
+
+	/**
 	 * 判断分类法是否已声明。
 	 * @param string $taxonomy 分类法名
 	 * @return bool 已声明返回 true

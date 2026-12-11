@@ -6,6 +6,7 @@ namespace App\Api\Module;
 use App\Api\UserModuleApi;
 use App\Schema\PostStatuses;
 use App\Schema\PostTypes;
+use function __;
 
 /**
  * 文章列表模块：GET /api/module/posts。
@@ -32,13 +33,19 @@ final class Posts extends UserModuleApi {
 		$statusLabels = array();
 
 		foreach ( array_keys( PostStatuses::getAll() ) as $name ) {
-			$statusLabels[ $name ] = PostStatuses::getLabel( $name );
+			$statusLabels[ $name ] = __( PostStatuses::getLabel( $name ), 'wkr' );
+		}
+
+		$typeLabels = array();
+		foreach ( $types as $type ) {
+			$typeLabels[ $type ] = __( PostTypes::getLabel( $type ), 'wkr' );
 		}
 
 		return array(
 			'template' => static::renderTemplate(),
 			'data'     => array(
 				'types'         => $types,
+				'type_labels'   => $typeLabels,
 				'statuses'      => array_keys( $statusLabels ),
 				'status_labels' => $statusLabels,
 			),

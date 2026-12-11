@@ -45,6 +45,15 @@ final class PostTypes {
 	}
 
 	/**
+	 * 取内容类型的标签原文，展示方按所在域调 __() 翻译；未声明返回空串。
+	 * @param string $postType 内容类型
+	 * @return string 英文原文
+	 */
+	public static function getLabel( string $postType ): string {
+		return (string) ( static::getDefinitions()[ $postType ]['label'] ?? '' );
+	}
+
+	/**
 	 * 判断内容类型是否允许经写接口创建；未声明或显式关闭时返回 false。
 	 * @param string $postType 内容类型
 	 * @return bool 允许写入返回 true

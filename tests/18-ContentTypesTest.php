@@ -30,12 +30,16 @@ test( '类型声明类读取全部声明与双向关联', function (): void {
 
 		assertSame(
 			array(
-				'page'  => array( 'url_identifier' => 'post_name', 'url_prefix' => '', 'writable' => true ),
-				'post'  => array( 'url_identifier' => 'id', 'url_prefix' => 'archives', 'writable' => true ),
-				'radio' => array( 'url_identifier' => 'id', 'url_prefix' => 'radio', 'writable' => false ),
+				'page'  => array( 'label' => 'Page', 'url_identifier' => 'post_name', 'url_prefix' => '', 'writable' => true ),
+				'post'  => array( 'label' => 'Post', 'url_identifier' => 'id', 'url_prefix' => 'archives', 'writable' => true ),
+				'radio' => array( 'url_identifier' => 'id', 'url_prefix' => 'radio', 'writable' => false, 'label' => 'radio' ),
 			),
 			PostTypes::getDefinitions()
 		);
+		assertSame( 'Post', PostTypes::getLabel( 'post' ) );
+		assertSame( 'Page', PostTypes::getLabel( 'page' ) );
+		assertSame( 'radio', PostTypes::getLabel( 'radio' ), '未声明 label 时用类型名' );
+		assertSame( '', PostTypes::getLabel( 'missing' ) );
 		assertSame( array( 'page', 'post' ), PostTypes::getWritableNames() );
 		assertTrue( PostTypes::isWritable( 'post' ) );
 		assertFalse( PostTypes::isWritable( 'radio' ) );
@@ -43,6 +47,14 @@ test( '类型声明类读取全部声明与双向关联', function (): void {
 
 		assertSame( array( 'category' => array( 'post', 'radio' ), 'genre' => array( 'radio' ), 'post_tag' => array( 'post' ) ), Taxonomies::getAll() );
 		assertSame( array( 'category', 'genre', 'post_tag' ), Taxonomies::getNames() );
+		assertSame( 'Category', Taxonomies::getLabel( 'category' ) );
+		assertSame( 'genre', Taxonomies::getLabel( 'genre' ), '未声明 label 时用分类法名' );
+		assertSame( 'Tag', Taxonomies::getLabel( 'post_tag' ) );
+		assertSame( '', Taxonomies::getLabel( 'missing' ) );
+		assertSame(
+			array( 'category' => 'Category', 'genre' => 'genre', 'post_tag' => 'Tag' ),
+			Taxonomies::getLabels()
+		);
 		assertTrue( Taxonomies::has( 'genre' ) );
 		assertFalse( Taxonomies::has( 'missing' ) );
 		assertSame( array( 'post', 'radio' ), Taxonomies::getPostTypesFor( 'category' ) );
@@ -76,7 +88,11 @@ test( '主题无有效配置时使用内置 post/page/category/post_tag', functi
 		assertSame( array( 'post', 'page' ), PostTypes::getWritableNames() );
 		assertTrue( PostTypes::isWritable( 'post' ) );
 		assertTrue( PostTypes::isWritable( 'page' ) );
+		assertSame( 'Post', PostTypes::getLabel( 'post' ) );
+		assertSame( 'Page', PostTypes::getLabel( 'page' ) );
 		assertSame( array( 'category' => array( 'post' ), 'post_tag' => array( 'post' ) ), Taxonomies::getAll() );
+		assertSame( 'Category', Taxonomies::getLabel( 'category' ) );
+		assertSame( 'Tag', Taxonomies::getLabel( 'post_tag' ) );
 		assertSame( array( 'category', 'post_tag' ), Taxonomies::getNames() );
 		assertSame( array( 'category', 'post_tag' ), PostTypes::getTaxonomiesFor( 'post' ) );
 		assertSame( array( 'post' ), Taxonomies::getPostTypesFor( 'category' ) );

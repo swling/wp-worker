@@ -39,6 +39,7 @@
 
 				return {
 					types: types,
+					typeLabels: this.moduleData.type_labels || {},
 					statuses: statuses,
 					statusLabels: this.moduleData.status_labels || {},
 					searchDraft: String( this.params.search || '' ),
@@ -68,6 +69,9 @@
 				},
 				statusText( value ) {
 					return this.statusLabels[ value ] || value;
+				},
+				typeText( value ) {
+					return this.typeLabels[ value ] || value;
 				},
 				setOrder( value ) {
 					const parts = String( value ).split( ':' );

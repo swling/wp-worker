@@ -71,6 +71,8 @@ test( '文章列表模块按路径命中并声明依赖脚本', function (): voi
 		array( 'publish', 'future', 'private', 'pending', 'draft', 'auto-draft', 'trash', 'inherit' ),
 		$structure['data']['structure']['data']['statuses']
 	);
+	assertSame( '已发布', $structure['data']['structure']['data']['status_labels']['publish'] );
+	assertSame( '文章', $structure['data']['structure']['data']['type_labels']['post'] );
 } );
 
 test( '面板对未知模块不回退到菜单首项，交由接口报错', function (): void {

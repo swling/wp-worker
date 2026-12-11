@@ -3,17 +3,15 @@ declare( strict_types=1 );
 
 namespace App\Schema;
 
-use function __;
 use function apply_filters;
-use function wkr_locale;
 
 /**
  * 项目的文章状态声明：状态名到属性对象的集中定义。
  *
  * 对齐 WordPress 的 register_post_status：每个状态带可见性与展示属性，主题可在
  * 启动期用 wkr_post_statuses 钩子覆盖内置定义或新增状态，不必改 src/ 下的代码。
- * 本类只声明与读取，不查数据库、不做权限裁决；label 在声明处按域翻译，消费者直接显示。
- * 主题新增状态时用自己域的 __() 包住标签，核心内置标签用 wkr 域，词表按域定位。
+ * 本类只声明与读取，不查数据库、不做权限裁决；label 存英文原文，展示层按所在域
+ * 调 __() 翻译。声明不含译文，因此状态表按主题构建一次即可，进程级复用。
  * 属性含义如下：
  * - public：前台可见，公开查询据此放行；
  * - private / protected / internal：私有、受保护、系统内部态，供消费者判断边界；
@@ -24,8 +22,9 @@ use function wkr_locale;
  */
 final class PostStatuses {
 	/**
-	 * 请求级状态表缓存：locale => 归一化后的状态表。
-	 * @var array<string, array<string, array<string, mixed>>>
+	 * 进程级状态表缓存：归一化后的状态表，构建一次复用至 worker 结束。
+	 * label 存英文原文、不含译文，故无需按请求或语言清理。
+	 * @var array<string, array<string, mixed>>
 	 */
 	private static array $cache = array();
 
@@ -36,7 +35,7 @@ final class PostStatuses {
 	private static function builtin(): array {
 		return array(
 			'publish'    => array(
-				'label'                     => __( 'Published', 'wkr' ),
+				'label'                     => 'Published',
 				'public'                    => true,
 				'private'                   => false,
 				'protected'                 => false,
@@ -48,7 +47,7 @@ final class PostStatuses {
 				'publication'               => true,
 			),
 			'future'     => array(
-				'label'                     => __( 'Scheduled', 'wkr' ),
+				'label'                     => 'Scheduled',
 				'public'                    => false,
 				'private'                   => false,
 				'protected'                 => true,
@@ -60,7 +59,7 @@ final class PostStatuses {
 				'publication'               => true,
 			),
 			'private'    => array(
-				'label'                     => __( 'Private', 'wkr' ),
+				'label'                     => 'Private',
 				'public'                    => false,
 				'private'                   => true,
 				'protected'                 => false,
@@ -72,7 +71,7 @@ final class PostStatuses {
 				'publication'               => false,
 			),
 			'pending'    => array(
-				'label'                     => __( 'Pending review', 'wkr' ),
+				'label'                     => 'Pending review',
 				'public'                    => false,
 				'private'                   => false,
 				'protected'                 => true,
@@ -84,7 +83,7 @@ final class PostStatuses {
 				'publication'               => false,
 			),
 			'draft'      => array(
-				'label'                     => __( 'Draft', 'wkr' ),
+				'label'                     => 'Draft',
 				'public'                    => false,
 				'private'                   => false,
 				'protected'                 => true,
@@ -96,7 +95,7 @@ final class PostStatuses {
 				'publication'               => false,
 			),
 			'auto-draft' => array(
-				'label'                     => __( 'Auto-draft', 'wkr' ),
+				'label'                     => 'Auto-draft',
 				'public'                    => false,
 				'private'                   => false,
 				'protected'                 => false,
@@ -108,7 +107,7 @@ final class PostStatuses {
 				'publication'               => false,
 			),
 			'trash'      => array(
-				'label'                     => __( 'Trash', 'wkr' ),
+				'label'                     => 'Trash',
 				'public'                    => false,
 				'private'                   => false,
 				'protected'                 => false,
@@ -120,7 +119,7 @@ final class PostStatuses {
 				'publication'               => false,
 			),
 			'inherit'    => array(
-				'label'                     => __( 'Inherit', 'wkr' ),
+				'label'                     => 'Inherit',
 				'public'                    => false,
 				'private'                   => false,
 				'protected'                 => false,
@@ -136,14 +135,12 @@ final class PostStatuses {
 
 	/**
 	 * 取全部状态定义：内置基线经 wkr_post_statuses 钩子过滤，主题可覆盖或新增。
-	 * 结果按 locale 缓存，同一请求内复用，避免权限判定反复重建状态表与重复翻译 label。
+	 * 声明只含英文原文，进程内构建一次复用，权限判定不再重复重建状态表。
 	 * @return array<string, array<string, mixed>> 状态名到归一化属性
 	 */
 	public static function getAll(): array {
-		$locale = wkr_locale();
-
-		if ( isset( static::$cache[ $locale ] ) ) {
-			return static::$cache[ $locale ];
+		if ( static::$cache !== array() ) {
+			return static::$cache;
 		}
 
 		$declared = apply_filters( 'wkr_post_statuses', static::builtin() );
@@ -161,13 +158,13 @@ final class PostStatuses {
 			$result[ $name ] = static::normalize( $attributes );
 		}
 
-		static::$cache[ $locale ] = $result;
+		static::$cache = $result;
 
 		return $result;
 	}
 
 	/**
-	 * 清空状态缓存，供每请求入口与测试切换钩子后调用。
+	 * 清空状态缓存，供测试切换钩子后调用；声明为进程级，请求入口不再清理。
 	 * @return void
 	 */
 	public static function reset(): void {
@@ -193,9 +190,9 @@ final class PostStatuses {
 	}
 
 	/**
-	 * 取状态显示名，声明时已按域翻译。
+	 * 取状态标签原文，展示方按所在域调 __() 翻译。
 	 * @param string $name 状态名
-	 * @return string 显示名；未声明返回空串
+	 * @return string 英文原文；未声明返回空串
 	 */
 	public static function getLabel( string $name ): string {
 		return (string) ( static::get( $name )['label'] ?? '' );
@@ -239,8 +236,8 @@ final class PostStatuses {
 	}
 
 	/**
-	 * 取编辑器下拉的状态名到显示名，供模板渲染；显示名已翻译，消费方直接输出。
-	 * @return array<string, string> 状态名到显示名
+	 * 取编辑器下拉的状态名到标签原文，供展示方按域翻译后再输出。
+	 * @return array<string, string> 状态名到英文原文
 	 */
 	public static function getEditorOptions(): array {
 		$options = array();

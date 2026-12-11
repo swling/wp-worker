@@ -26,7 +26,11 @@ final class Page extends UserModuleApi {
 	#[\Override]
 	protected function build( array $params ): array {
 		$postId = isset( $params['post_id'] ) ? (int) $params['post_id'] : 0;
-		$status = PostStatuses::getEditorOptions();
+		$status = array();
+
+		foreach ( PostStatuses::getEditorOptions() as $name => $original ) {
+			$status[ $name ] = __( $original, 'wkr' );
+		}
 
 		return array(
 			'template' => static::renderTemplate( array( 'status_options' => $status ) ),

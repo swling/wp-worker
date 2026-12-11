@@ -5,6 +5,8 @@ declare( strict_types=1 );
  * default 主题配置；顶层只放对象名，对象内部用键名说明每项配置的含义。
  *
  * taxonomies.<name>.post_types：该分类法关联哪些 post_type，归档查询按此限定类型。
+ * taxonomies.<name>.label：分类法的展示用英文原文，缺省用分类法名。
+ * post_types.<name>.label：内容类型的展示用英文原文，缺省用类型名；译文由展示层按域翻译。
  * post_types.<name>.url_identifier：详情 URL 的唯一标识字段，id 或 post_name。
  * post_types.<name>.url_prefix：详情 URL 的第一段；空串表示根目录单段页面 /{post_name}，
  * 此时 url_identifier 必须是 post_name。

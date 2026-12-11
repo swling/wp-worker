@@ -25,7 +25,7 @@ final class ContentSchema {
 
 	/**
 	 * 取解析后的内容模型配置。
-	 * @return array{taxonomy_post_types: array<string, array<int, string>>, post_type_url_identifier: array<string, string>, post_type_url_prefix: array<string, string>, post_type_definitions: array<string, array<string, mixed>>, home_post_types: array<int, string>, home_per_page: int, archive_per_page: int} 配置
+	 * @return array{taxonomy_post_types: array<string, array<int, string>>, taxonomy_definitions: array<string, array<string, mixed>>, post_type_url_identifier: array<string, string>, post_type_url_prefix: array<string, string>, post_type_definitions: array<string, array<string, mixed>>, home_post_types: array<int, string>, home_per_page: int, archive_per_page: int} 配置
 	 */
 	public static function getConfig(): array {
 		$theme = Theme::getName();
@@ -47,11 +47,12 @@ final class ContentSchema {
 		}
 
 		$merged      = static::mergeConfig( $themeConfig, $warnings );
-		$identifiers = static::parseUrlIdentifiers( $merged['post_types'], $warnings );
-		$taxonomies  = static::parseTaxonomyPostTypes( $merged['taxonomies'], $identifiers, $warnings );
-		$prefixes    = static::parseUrlPrefixes( $merged['post_types'], $identifiers, $warnings );
-		$definitions = static::parsePostTypeDefinitions( $merged['post_types'], $identifiers, $warnings );
-		$perPage     = static::parsePerPage( $merged['per_page'], $warnings );
+		$identifiers       = static::parseUrlIdentifiers( $merged['post_types'], $warnings );
+		$taxonomies        = static::parseTaxonomyPostTypes( $merged['taxonomies'], $identifiers, $warnings );
+		$taxonomyDefs      = static::parseTaxonomyDefinitions( $merged['taxonomies'], $taxonomies, $warnings );
+		$prefixes          = static::parseUrlPrefixes( $merged['post_types'], $identifiers, $warnings );
+		$definitions       = static::parsePostTypeDefinitions( $merged['post_types'], $identifiers, $warnings );
+		$perPage           = static::parsePerPage( $merged['per_page'], $warnings );
 
 		// URL 第一段同名时 taxonomy 优先：移除该类型的前缀映射，既不可路由也不生成链接。
 		foreach ( $prefixes as $type => $prefix ) {
@@ -68,6 +69,7 @@ final class ContentSchema {
 
 		$config = array(
 			'taxonomy_post_types'      => $taxonomies,
+			'taxonomy_definitions'     => $taxonomyDefs,
 			'post_type_url_identifier' => $identifiers,
 			'post_type_url_prefix'     => $prefixes,
 			'post_type_definitions'    => $definitions,
@@ -186,16 +188,18 @@ final class ContentSchema {
 	private static function builtinConfig(): array {
 		return array(
 			'taxonomies' => array(
-				'category' => array( 'post_types' => array( 'post' ) ),
-				'post_tag' => array( 'post_types' => array( 'post' ) ),
+				'category' => array( 'label' => 'Category', 'post_types' => array( 'post' ) ),
+				'post_tag' => array( 'label' => 'Tag', 'post_types' => array( 'post' ) ),
 			),
 			'post_types' => array(
 				'post' => array(
+					'label'          => 'Post',
 					'url_identifier' => 'id',
 					'url_prefix'     => 'post',
 					'writable'       => true,
 				),
 				'page' => array(
+					'label'          => 'Page',
 					'url_identifier' => 'post_name',
 					'url_prefix'     => '',
 					'writable'       => true,
@@ -297,6 +301,13 @@ final class ContentSchema {
 				$writable   = true;
 			}
 
+			$label = $definition['label'] ?? $type;
+			if ( ! is_string( $label ) || $label === '' ) {
+				$warnings[] = 'post_types.' . $type . '.label must be a non-empty string; type name applied';
+				$label      = $type;
+			}
+
+			$definition['label']    = $label;
 			$definition['writable'] = $writable;
 			$definitions[ $type ]   = $definition;
 		}
@@ -336,6 +347,34 @@ final class ContentSchema {
 		}
 
 		return $taxonomies;
+	}
+
+	/**
+	 * 解析 taxonomies.<name>.label 原文，未声明时用分类法名，非法值回落到分类法名。
+	 * 只保留合法分类法的定义，顺序与 taxonomy_post_types 一致。
+	 *
+	 * @param mixed $values 主题声明的原始 taxonomy 定义
+	 * @param array<string, array<int, string>> $taxonomies 合法 taxonomy 到 post_type 列表的映射
+	 * @param array<int, string> $warnings 解析期收集的问题描述
+	 * @return array<string, array<string, mixed>> taxonomy 到声明属性的映射
+	 */
+	private static function parseTaxonomyDefinitions( mixed $values, array $taxonomies, array &$warnings ): array {
+		$raw         = is_array( $values ) ? $values : array();
+		$definitions = array();
+
+		foreach ( array_keys( $taxonomies ) as $taxonomy ) {
+			$definition = $raw[ $taxonomy ] ?? array();
+			$label      = is_array( $definition ) ? ( $definition['label'] ?? $taxonomy ) : $taxonomy;
+
+			if ( ! is_string( $label ) || $label === '' ) {
+				$warnings[] = 'taxonomies.' . $taxonomy . '.label must be a non-empty string; taxonomy name applied';
+				$label      = $taxonomy;
+			}
+
+			$definitions[ $taxonomy ] = array( 'label' => $label );
+		}
+
+		return $definitions;
 	}
 
 	/**

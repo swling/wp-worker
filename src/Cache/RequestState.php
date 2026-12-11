@@ -4,7 +4,6 @@ declare( strict_types=1 );
 namespace App\Cache;
 
 use App\DB\RequestRowCache;
-use App\Schema\PostStatuses;
 use function wkr_locale_reset;
 
 /**
@@ -16,7 +15,6 @@ use function wkr_locale_reset;
  *
  * 本类收口的请求级状态：
  * - 语言解析结果（wkr_locale_cache），由 wkr_locale_reset() 清；
- * - 文章状态表（PostStatuses::$cache），由 PostStatuses::reset() 清；
  * - 查询统计（QueryCache::$meta），由 resetStats() 清；
  * - 运行时对象缓存（ObjectCache::$runtime），由 resetRuntime() 清；
  * - 请求行缓存（RequestRowCache::$entries），由 reset() 清。
@@ -28,7 +26,8 @@ use function wkr_locale_reset;
  * - SQL 日志由 Database::resetLog() 在取得连接后清。
  *
  * 进程级状态不按请求清，由 configure() 注入或启动期锁定：
- * - 内容模型配置（ContentSchema::$configCache）、词表（wkr_strings 的 static）；
+ * - 内容模型配置（ContentSchema::$configCache）与状态表（PostStatuses::$cache），
+ *   两者的 label 只存英文原文、不含随语言变化的译文；词表（wkr_strings 的 static）；
  * - Redis 连接与后端（RedisConnection、CacheBackendFactory）、数据库连接；
  * - 钩子表（Registry）、请求计数（Application）。
  */
@@ -39,7 +38,6 @@ final class RequestState {
 	 */
 	public static function reset(): void {
 		wkr_locale_reset();
-		PostStatuses::reset();
 		QueryCache::resetStats();
 		ObjectCache::resetRuntime();
 		RequestRowCache::reset();
