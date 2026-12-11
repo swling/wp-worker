@@ -48,6 +48,16 @@ final class CapabilityMap {
 	}
 
 	/**
+	 * 判断角色名是否在框架声明的三角色内。
+	 *
+	 * @param string $role 角色名
+	 * @return bool 已声明返回 true
+	 */
+	public static function hasRole( string $role ): bool {
+		return isset( static::DIRECT_CAPABILITIES[ $role ] );
+	}
+
+	/**
 	 * 判断角色是否具备某项能力。
 	 *
 	 * @param array<int, string> $roles 角色名列表

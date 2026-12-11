@@ -220,6 +220,26 @@ test( 'UserService 更新核心列与 usermeta，删除时一起清理', functio
 	assertSame( array(), ( new UserMeta() )->select( array( 'user_id' => 7 ) ) );
 } );
 
+test( 'UserService 改密码写哈希，邮箱判重排除自身，目标不存在抛可转 400 的异常', function (): void {
+	serviceFixture();
+	$users = new Users();
+	$users->insert( array( 'ID' => 7, 'user_login' => 'author', 'user_email' => 'author@example.com' ) );
+	$users->insert( array( 'ID' => 8, 'user_login' => 'editor', 'user_email' => 'editor@example.com' ) );
+
+	$service = new UserService();
+	$service->update( 7, array( 'password' => 'new-secret' ) );
+	assertTrue( password_verify( 'new-secret', $users->get( 7 )['user_pass'] ), 'password 更新应写入哈希' );
+	assertSame( '', $users->get( 8 )['user_pass'], '不应波及其它用户' );
+
+	$service->update( 7, array( 'user_email' => 'author@example.com' ) );
+	assertSame( 'author@example.com', $users->get( 7 )['user_email'], '邮箱未变时应放行' );
+
+	assertThrows( InvalidArgumentException::class, fn () => $service->update( 7, array( 'user_email' => 'editor@example.com' ) ) );
+	assertThrows( InvalidArgumentException::class, fn () => $service->update( 7, array( 'user_email' => 'bad-email' ) ) );
+	assertThrows( InvalidArgumentException::class, fn () => $service->update( 999, array( 'display_name' => 'X' ) ) );
+	assertThrows( InvalidArgumentException::class, fn () => $service->delete( 999 ) );
+} );
+
 test( 'OptionService 通过表类完成 upsert 与删除', function (): void {
 	serviceFixture();
 	$service = new OptionService();

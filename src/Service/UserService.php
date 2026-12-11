@@ -18,10 +18,17 @@ final class UserService extends AbstractService {
 	/** @var array<int, string> */
 	private const INTEGER_COLUMNS = array( 'user_status' );
 
+	/** @var array<string, int> 角色到 WordPress user_level 的映射 */
+	private const ROLE_LEVELS = array(
+		'author'        => 2,
+		'editor'        => 7,
+		'administrator' => 10,
+	);
+
 	/**
 	 * 新建用户及其 meta，登录名必填且唯一，密码哈希后写入。
 	 *
-	 * @param array<string, mixed> $data user_login 必填，password 可选明文，meta 为可选键
+	 * @param array<string, mixed> $data user_login 必填，password 可选明文，role 与 meta 为可选键
 	 * @return int 新用户 ID
 	 */
 	public function create( array $data ): int {
@@ -32,7 +39,7 @@ final class UserService extends AbstractService {
 
 		$users = new Users();
 		if ( $users->getByLogin( $login ) !== null ) {
-			throw new InvalidArgumentException( 'user_login already exists' );
+			throw new ServiceException( 'user_login_exists', 'User login already exists' );
 		}
 
 		$userData = array( 'user_login' => $login );
@@ -63,22 +70,25 @@ final class UserService extends AbstractService {
 			throw new LogicException( 'Failed to insert user' );
 		}
 
+		if ( array_key_exists( 'role', $data ) ) {
+			$this->writeRole( $userId, $this->normalizeText( $data['role'] ) );
+		}
 		$this->writeMeta( $userId, $data['meta'] ?? null );
 
 		return $userId;
 	}
 
 	/**
-	 * 更新用户核心列与 meta。
+	 * 更新用户核心列、密码、角色与 meta。
 	 *
 	 * @param int                  $userId 用户 ID
-	 * @param array<string, mixed> $data   待更新字段，meta 为可选键
+	 * @param array<string, mixed> $data   待更新字段，password 为明文，meta 为可选键
 	 * @return int users 表受影响行数
 	 */
 	public function update( int $userId, array $data ): int {
 		$users = new Users();
 		if ( $users->get( $userId ) === null ) {
-			throw new LogicException( 'User not found' );
+			throw new ServiceException( 'user_not_found', 'User not found' );
 		}
 
 		$userData = array();
@@ -90,8 +100,21 @@ final class UserService extends AbstractService {
 				? $this->normalizeInteger( $data[ $column ] )
 				: $this->normalizeText( $data[ $column ] );
 		}
+		if ( array_key_exists( 'user_email', $userData ) ) {
+			$userData['user_email'] = $this->validateEmail( $userData['user_email'], $userId );
+		}
+		if ( array_key_exists( 'password', $data ) ) {
+			$password = $this->normalizeText( $data['password'] );
+			if ( $password !== '' ) {
+				$userData['user_pass'] = password_hash( $password, PASSWORD_BCRYPT );
+			}
+		}
 
 		$affected = $userData === array() ? 0 : $users->update( $userData, array( 'ID' => $userId ) );
+
+		if ( array_key_exists( 'role', $data ) ) {
+			$this->writeRole( $userId, $this->normalizeText( $data['role'] ) );
+		}
 
 		if ( array_key_exists( 'meta', $data ) ) {
 			$this->writeMeta( $userId, $data['meta'] );
@@ -109,12 +132,31 @@ final class UserService extends AbstractService {
 	public function delete( int $userId ): int {
 		$users = new Users();
 		if ( $users->get( $userId ) === null ) {
-			throw new LogicException( 'User not found' );
+			throw new ServiceException( 'user_not_found', 'User not found' );
 		}
 
 		( new UserMeta() )->delete( array( 'user_id' => $userId ) );
 
 		return $users->delete( array( 'ID' => $userId ) );
+	}
+
+	/**
+	 * 写入角色与等级：只接受框架声明的三种角色。
+	 *
+	 * @param int $userId 用户 ID
+	 * @param string $role 角色名
+	 * @return void 无返回值，非法角色抛 ServiceException
+	 */
+	private function writeRole( int $userId, string $role ): void {
+		if ( ! isset( static::ROLE_LEVELS[ $role ] ) ) {
+			throw new ServiceException( 'unknown_role', 'Unknown role' );
+		}
+
+		global $wpdb;
+
+		$table = new UserMeta();
+		$table->setValue( $userId, $wpdb->prefix . 'capabilities', array( $role => true ) );
+		$table->setValue( $userId, $wpdb->prefix . 'user_level', static::ROLE_LEVELS[ $role ] );
 	}
 
 	/**
@@ -145,21 +187,23 @@ final class UserService extends AbstractService {
 	}
 
 	/**
-	 * 校验邮箱是否可写入：空邮箱放行，格式非法或已被占用则拒绝创建。
+	 * 校验邮箱是否可写入：空邮箱放行，格式非法或已被他人占用则拒绝。
 	 *
-	 * @param string $email 第三方邮箱
+	 * @param string $email         待校验邮箱
+	 * @param int    $excludeUserId 判重时排除的用户 ID，更新时传自身
 	 * @return string 可写入的邮箱，空邮箱返回空串
-	 * @throws InvalidArgumentException 邮箱格式非法或已被占用时抛出
+	 * @throws ServiceException 邮箱格式非法或已被他人占用时抛出
 	 */
-	private function validateEmail( string $email ): string {
+	private function validateEmail( string $email, int $excludeUserId = 0 ): string {
 		if ( $email === '' ) {
 			return '';
 		}
 		if ( filter_var( $email, FILTER_VALIDATE_EMAIL ) === false ) {
-			throw new InvalidArgumentException( 'invalid email' );
+			throw new ServiceException( 'invalid_email', 'Invalid email' );
 		}
-		if ( ( new Users() )->getByEmail( $email ) !== null ) {
-			throw new InvalidArgumentException( 'email already exists' );
+		$existing = ( new Users() )->getByEmail( $email );
+		if ( $existing !== null && (int) $existing['ID'] !== $excludeUserId ) {
+			throw new ServiceException( 'user_email_exists', 'User email already exists' );
 		}
 
 		return $email;
