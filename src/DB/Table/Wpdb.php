@@ -40,6 +40,7 @@ final class Wpdb {
 		'comments'           => 'comments',
 		'commentmeta'        => 'commentmeta',
 		'terms'              => 'terms',
+		'termmeta'           => 'termmeta',
 		'term_taxonomy'      => 'term_taxonomy',
 		'term_relationships' => 'term_relationships',
 		'options'            => 'options',
