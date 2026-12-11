@@ -6,6 +6,7 @@ namespace App\Service;
 use App\DB\Table\TermRelationships;
 use App\DB\Table\Terms;
 use App\DB\Table\TermTaxonomy;
+use App\Schema\Taxonomies;
 use InvalidArgumentException;
 use LogicException;
 
@@ -29,6 +30,7 @@ final class TermService extends AbstractService {
 		if ( $taxonomy === '' || $name === '' ) {
 			throw new InvalidArgumentException( 'taxonomy and name are required' );
 		}
+		$this->requireDeclaredTaxonomy( $taxonomy );
 		$slug = $this->sanitizeSlug( $slug === '' ? $name : $slug );
 		if ( $slug === '' ) {
 			throw new InvalidArgumentException( 'slug is required' );
@@ -71,9 +73,7 @@ final class TermService extends AbstractService {
 	public function update( int $termTaxonomyId, array $data ): int {
 		$termTaxonomies = new TermTaxonomy();
 		$relation       = $termTaxonomies->get( $termTaxonomyId );
-		if ( $relation === null ) {
-			throw new LogicException( 'Term taxonomy not found' );
-		}
+		$this->requireExistingRelation( $relation );
 
 		$termId   = (int) $relation['term_id'];
 		$taxonomy = (string) $relation['taxonomy'];
@@ -85,6 +85,7 @@ final class TermService extends AbstractService {
 			if ( $taxonomy === '' ) {
 				throw new InvalidArgumentException( 'taxonomy cannot be empty' );
 			}
+			$this->requireDeclaredTaxonomy( $taxonomy );
 			$affected += $termTaxonomies->update( array( 'taxonomy' => $taxonomy ), array( 'term_taxonomy_id' => $termTaxonomyId ) );
 		}
 
@@ -126,9 +127,7 @@ final class TermService extends AbstractService {
 	public function delete( int $termTaxonomyId ): int {
 		$termTaxonomies = new TermTaxonomy();
 		$relation       = $termTaxonomies->get( $termTaxonomyId );
-		if ( $relation === null ) {
-			throw new LogicException( 'Term taxonomy not found' );
-		}
+		$this->requireExistingRelation( $relation );
 
 		$termId = (int) $relation['term_id'];
 		( new TermRelationships() )->deleteByTermTaxonomy( $termTaxonomyId );
@@ -139,6 +138,30 @@ final class TermService extends AbstractService {
 		}
 
 		return $affected;
+	}
+
+	/**
+	 * 校验分类法已在内容声明中注册。
+	 *
+	 * @param string $taxonomy 分类法名
+	 * @return void 未声明时抛 400 可转换的参数异常
+	 */
+	private function requireDeclaredTaxonomy( string $taxonomy ): void {
+		if ( ! Taxonomies::has( $taxonomy ) ) {
+			throw new InvalidArgumentException( 'unknown taxonomy' );
+		}
+	}
+
+	/**
+	 * 校验目标关联行存在。
+	 *
+	 * @param ?array<string, mixed> $relation 关联行，不存在为 null
+	 * @return void 不存在时抛 400 可转换的参数异常
+	 */
+	private function requireExistingRelation( ?array $relation ): void {
+		if ( $relation === null ) {
+			throw new InvalidArgumentException( 'Term taxonomy not found' );
+		}
 	}
 
 	/**

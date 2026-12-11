@@ -182,6 +182,21 @@ test( 'TermService 建立 term 与 term_taxonomy，删除时清掉无引用的 t
 	assertSame( null, ( new Terms() )->get( $termId ) );
 } );
 
+test( 'TermService 自身校验 taxonomy 合法性，目标不存在抛可转 400 的异常', function (): void {
+	serviceFixture();
+	$service = new TermService();
+
+	assertThrows( InvalidArgumentException::class, fn () => $service->create( array( 'taxonomy' => 'product', 'name' => 'Widget' ) ) );
+	assertSame( 0, ( new TermTaxonomy() )->count(), '未知 taxonomy 不应写入关联行' );
+
+	$termTaxonomyId = $service->create( array( 'taxonomy' => 'category', 'name' => 'News' ) );
+	assertThrows( InvalidArgumentException::class, fn () => $service->update( $termTaxonomyId, array( 'taxonomy' => 'product' ) ) );
+	assertSame( 'category', ( new TermTaxonomy() )->get( $termTaxonomyId )['taxonomy'], '非法 taxonomy 不应改写关联行' );
+
+	assertThrows( InvalidArgumentException::class, fn () => $service->update( 999, array( 'name' => 'X' ) ) );
+	assertThrows( InvalidArgumentException::class, fn () => $service->delete( 999 ) );
+} );
+
 test( 'UserService 更新核心列与 usermeta，删除时一起清理', function (): void {
 	serviceFixture();
 	$users = new Users();
