@@ -19,6 +19,7 @@ use App\Logging\Logger;
 use App\Auth\Auth;
 use Exception;
 use Throwable;
+use function wkr_locale_reset;
 
 /**
  * 应用装配与请求入口。
@@ -76,9 +77,11 @@ final class Application {
 	 * @return void 无返回值，直接输出响应
 	 */
 	public function handle(): void {
-		// 1. 入口前置：worker 计数在每请求开头累加，首个请求后禁止再注册钩子。
+		// 1. 入口前置：worker 计数在每请求开头累加，首个请求后禁止再注册钩子；
+		//    语言解析结果每请求清空，避免上一请求的语言串入本请求。
 		++static::$requestCount;
 		Registry::lock();
+		wkr_locale_reset();
 
 		// 2. 请求上下文：创建请求并挂到日志，耗时从这里开始计。
 		$startedAt = hrtime( true );

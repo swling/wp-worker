@@ -97,4 +97,10 @@ return array(
 	'post.ID is required'              => '缺少 post.ID',
 	'post id must be a positive integer' => 'post id 必须为正整数',
 	'post_title is required'           => '缺少文章标题',
+	// 文章状态标签（src/Schema/PostStatuses.php）
+	'Inherit'                          => '继承',
+	'Pending review'                   => '待审核',
+	'Private'                          => '私密',
+	'Scheduled'                        => '定时发布',
+	'Trash'                            => '回收站',
 );

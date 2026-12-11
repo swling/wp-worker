@@ -115,9 +115,27 @@ function wkr_locale_from_request(): string {
 }
 
 /**
+ * @return array<string, string> 请求级语言缓存，按引用返回供读取与重置共用
+ */
+function &wkr_locale_cache(): array {
+	static $cache = array( 'locale' => '' );
+
+	return $cache;
+}
+
+/**
+ * 当前语言在一次请求内只解析一次，后续调用复用结果。
+ * filter 在首次解析时生效；worker 每请求开头由 Application 重置。
+ *
  * @return string 当前语言标识
  */
 function wkr_locale(): string {
+	$cache = &wkr_locale_cache();
+
+	if ( $cache['locale'] !== '' ) {
+		return $cache['locale'];
+	}
+
 	$locale = wkr_locale_from_request();
 
 	if ( $locale === '' ) {
@@ -127,10 +145,21 @@ function wkr_locale(): string {
 	$locale = (string) apply_filters( 'wkr_locale', $locale );
 
 	if ( preg_match( '/^[a-zA-Z0-9_-]+$/', $locale ) !== 1 ) {
-		return 'zh_CN';
+		$locale = 'zh_CN';
 	}
 
+	$cache['locale'] = $locale;
+
 	return $locale;
+}
+
+/**
+ * 清空请求级语言缓存，供 worker 下一请求与测试切换语言前调用。
+ * @return void
+ */
+function wkr_locale_reset(): void {
+	$cache           = &wkr_locale_cache();
+	$cache['locale'] = '';
 }
 
 /**
@@ -168,7 +197,7 @@ function wkr_strings( string $domain = 'default' ): array {
 	$file  = $domain === 'wkr'
 		? $root . '/languages/wkr/' . $locale . '.php'
 		: $root . '/themes/' . $domain . '/languages/' . $locale . '.php';
-	$cache[ $key ] = (array) apply_filters( 'wkr_strings', wkr_read_strings( $file ), $locale, $domain );
+	$cache[ $key ] = wkr_read_strings( $file );
 
 	return $cache[ $key ];
 }

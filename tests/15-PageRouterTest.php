@@ -122,6 +122,7 @@ function dashboardAdminIdentity(): void {
  * @return Response 前端响应
  */
 function frontendResponse( string $uri, string $theme = 'default', array $options = array() ): Response {
+	wkr_locale_reset();
 	$wpdb = postsQueryFixture();
 	$wpdb->insert(
 		'posts',
@@ -496,6 +497,7 @@ test( '翻译函数按域读取英文原文词表，复数与回落符合 WP 语
 	$locale = static fn (): string => 'en_US';
 
 	add_filter( 'wkr_locale', $locale );
+	wkr_locale_reset();
 
 	try {
 		assertTrue( __( 'Admin', 'wkr' ) === 'Admin' );
@@ -504,6 +506,7 @@ test( '翻译函数按域读取英文原文词表，复数与回落符合 WP 语
 		assertTrue( _n( 'SQL {n} query', 'SQL {n} queries', 3, 'default' ) === 'SQL {n} queries' );
 	} finally {
 		remove_filter( 'wkr_locale', $locale );
+		wkr_locale_reset();
 	}
 } );
 
@@ -522,6 +525,7 @@ test( '管理面板语言由 filter 切换并进入词条与页面语言', funct
 		assertTrue( str_contains( $body, '控制台' ) === false );
 	} finally {
 		remove_filter( 'wkr_locale', $locale );
+		wkr_locale_reset();
 	}
 } );
 

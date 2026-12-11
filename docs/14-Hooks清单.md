@@ -74,11 +74,10 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 
 查询缓存另有 `Invalidator` 的对外失效方法，不是钩子，见 `docs/07-Redis缓存与失效通知.md`。
 
-翻译前后台共用一套，四个 filter 都在 `src/Function/i18n.php`：
+翻译前后台共用一套，三个 filter 都在 `src/Function/i18n.php`：
 
 - `wkr_locales`（filter）：值为 `array( 'zh_CN', 'en_US' )`，回调返回可用语言标识数组。
-- `wkr_locale`（filter）：值为按 GET `lang`、cookie、浏览器头、默认值依次解析出的语言标识，最后覆盖。
-- `wkr_strings`（filter）：值为当前域词表数组，`acceptedArgs=3` 再收 `$locale`、`$domain`；可运行时覆盖词条。
+- `wkr_locale`（filter）：值为按 GET `lang`、cookie、浏览器头、默认值依次解析出的语言标识，最后覆盖。只在请求内首次解析时触发（`wkr_locale()` 缓存结果）；worker 每请求由 `Application::handle()` 调 `wkr_locale_reset()` 清空，测试切语言也需显式重置。
 - `wkr_plural_index`（filter）：值为复数形式下标，`acceptedArgs=4` 再收 `$number`、`$count`、`$locale`；可扩展其它语言的复数规则。
 
 原文统一写英文，译文在 PHP 渲染阶段写入 HTML；详见 `docs/16-前端路由.md` 与 `docs/17-管理面板.md`。
