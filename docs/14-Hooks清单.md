@@ -52,9 +52,10 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 
 回调只取非空字符串作为键，其余忽略；返回空数组即不输出任何 meta。过滤发生在 `MetaDataLoader::meta()` 读取处，只影响对外输出，底层查询与内部读取不受限。每个 `MetaDataLoader` 实例只触发一次回调，结果在请求内复用。terms 不属于 meta，不受白名单影响。
 
-文章状态默认只放行 `publish`：
+文章状态集中在 `src/Schema/PostStatuses.php` 声明：内置 publish / future / private / pending / draft / auto-draft / trash / inherit，每个带 label、public、private、protected、internal、show_in_admin_all_list、show_in_admin_status_list、show_in_editor、writable、publication 属性。查询权限由 `src/Permission/PostQueryPermission.php` 收口，status 动作白名单、PPC 发布态判定与列表/编辑器下拉都从这里读取。
 
-- `wkr_posts_public_statuses`（filter）：`src/Api/Query/PostsQueryParamsParser.php` 校验公开请求的状态参数时触发，值为 `array( 'publish' )`。回调返回允许的状态数组，非数组回落默认值。只影响公开请求，`context=admin` 的面板查询不走这里；面板查询另按 `manage_others` 决定作者范围，无该能力时强制限定当前作者。
+- `wkr_post_statuses`（filter）：`PostStatuses::getAll()` 触发，值为内置状态数组（状态名到属性）。回调可改属性、新增状态、删除状态，返回数组须为「状态名 => 属性」；属性只取已知键，缺省补 false、label 补空串。主题在 `themes/{主题}/hooks.php` 注册即可，核心代码不改。label 在声明处按域翻译：核心内置标签用 `__( 'Published', 'wkr' )`，主题新增标签用主题域的 `__()` 包住，译文放各自域的词表文件，消费者直接显示不再翻译。状态表按 locale 在请求内缓存，钩子只在首次构建时触发；每请求入口 `Application::handle()` 调 `PostStatuses::reset()` 清空。运行时增删钩子后须自行调 `PostStatuses::reset()`，否则读到缓存快照。新增 public 状态即进公开查询白名单，同时自动归入 publication（写入需要 publish_posts，作者不能绕过审核）；新增 writable 状态即允许 status 动作写入，新增 show_in_editor 状态即进编辑器下拉。
+- `wkr_posts_public_statuses`（filter）：`PostQueryPermission::applyQueryScope()` 裁决公开请求的状态范围时触发，值为 `PostStatuses::getPublicNames()`（默认 `array( 'publish' )`）。这是公开查询的便捷覆盖入口，非数组回落声明默认值；主题也可直接改状态的 public 属性，效果相同。只影响公开请求，`context=admin` 的面板查询不走这里；面板查询持有 `edit_posts` 可查全部状态，未持有 `manage_others` 时作者强制限定当前用户。
 
 ## 4. post 写动作（Api\Action\Post）
 

@@ -7,12 +7,13 @@ use App\Api\QueryApi;
 use App\DB\Table\Posts;
 use App\Http\HttpException;
 use App\Http\Request;
+use App\Permission\PostQueryPermission;
 
 /**
  * GET /api/query/post?id=1
  *
  * 按 WordPress 文章 ID 读取单条记录，字段限定在 COLUMNS 白名单内；
- * 参数非法返回 400，文章不存在返回 404。
+ * 可见范围由 PostQueryPermission 裁决，记录不存在返回 404，越权返回 403，参数非法返回 400。
  */
 final class Post extends QueryApi {
 	/** @var array<int, string> */
@@ -60,7 +61,10 @@ final class Post extends QueryApi {
 		$post  = $posts->find( array( 'ID' => (int) $input['id'] ), static::COLUMNS );
 
 		if ( ! is_array( $post ) || $post === array() ) {
-			throw HttpException::notFound( 'post_not_found', '指定的 post 不存在' );
+			throw HttpException::notFound( 'post_not_found', 'Post not found' );
+		}
+		if ( ! PostQueryPermission::canReadPost( $post ) ) {
+			throw HttpException::forbidden( 'forbidden', 'Not allowed to read this post' );
 		}
 
 		return $post;

@@ -6,6 +6,7 @@ namespace App\Api\Action\Post;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Permission\PostPermissionController;
+use App\Schema\PostStatuses;
 use App\Service\PostService;
 use function __;
 
@@ -17,9 +18,6 @@ use function __;
  * 内容类型裁决，execute 只转交 PostService 改状态。删除仍走 post/delete。
  */
 final class Status extends PostActionApi {
-	/** 允许写入的状态白名单；auto-draft 是内部草稿态，删除是独立动作，都不在此列。 */
-	private const STATES = array( 'publish', 'future', 'draft', 'pending', 'private' );
-
 	// 状态更新按 IP 限流防刷；部署可用 wkr_rate_limit_params 按类名调整。
 	protected int $rateLimitMax    = 10;
 	protected int $rateLimitWindow = 60;
@@ -64,7 +62,7 @@ final class Status extends PostActionApi {
 		}
 
 		$status = $this->getTextField( $postFields, 'post_status' );
-		if ( ! in_array( $status, static::STATES, true ) ) {
+		if ( ! PostStatuses::has( $status ) || ! in_array( $status, PostStatuses::getWritableNames(), true ) ) {
 			throw HttpException::validationError( array( 'post_status' => __( 'Invalid post status', 'wkr' ) ) );
 		}
 
@@ -80,7 +78,7 @@ final class Status extends PostActionApi {
 		$id      = (int) $input['id'];
 		$status  = (string) $input['post_status'];
 		$service = new PostService();
-		if ( $status === 'publish' && (string) $this->post['post_type'] === 'revision' ) {
+		if ( in_array( $status, PostStatuses::getPublicationNames(), true ) && (string) $this->post['post_type'] === 'revision' ) {
 			$sourceId = $service->restoreRevision( $id, $status );
 
 			return array( 'ID' => $sourceId, 'post_status' => $status );

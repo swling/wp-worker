@@ -65,6 +65,12 @@ test( '文章列表模块按路径命中并声明依赖脚本', function (): voi
 	assertTrue( str_contains( $body, '/src/Api/Module/Posts/script.js' ) );
 	assertTrue( str_contains( $body, '/assets/list.js' ) );
 	assertTrue( str_contains( $body, '"post_type"' ) === false );
+
+	$structure = json_decode( $body, true );
+	assertSame(
+		array( 'publish', 'future', 'private', 'pending', 'draft', 'auto-draft', 'trash', 'inherit' ),
+		$structure['data']['structure']['data']['statuses']
+	);
 } );
 
 test( '面板对未知模块不回退到菜单首项，交由接口报错', function (): void {

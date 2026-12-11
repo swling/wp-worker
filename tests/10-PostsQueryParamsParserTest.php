@@ -132,20 +132,10 @@ test( 'PostsQueryParamsParser：搜索词 false 不被当成布尔开关', stati
 	}
 } );
 
-test( 'PostsQueryParamsParser：status 默认仅 publish，filter 可放行其他状态', static function (): void {
-	assertSame( 'publish', PostsQueryParamsParser::parse( array() )['post_status'] );
-	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryParamsParser::parse( array( 'status' => 'draft' ) ) );
-
-	$allow = static fn ( array $statuses ): array => array( ...$statuses, 'draft' );
-	add_filter( 'wkr_posts_public_statuses', $allow );
-
-	try {
-		assertSame( 'draft', PostsQueryParamsParser::parse( array( 'status' => 'draft' ) )['post_status'] );
-	} finally {
-		remove_filter( 'wkr_posts_public_statuses', $allow );
-	}
-
-	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryParamsParser::parse( array( 'status' => 'draft' ) ) );
+test( 'PostsQueryParamsParser：status 只做别名转换，不设默认值也不判权限', static function (): void {
+	assertSame( 'draft', PostsQueryParamsParser::parse( array( 'status' => 'draft' ) )['post_status'] );
+	assertFalse( array_key_exists( 'post_status', PostsQueryParamsParser::parse( array() ) ) );
+	assertFalse( array_key_exists( 'author', PostsQueryParamsParser::parse( array( 'context' => 'admin' ) ) ) );
 } );
 
 test( 'PostsQueryParamsParser：非法值抛异常', static function (): void {
@@ -277,64 +267,4 @@ test( 'Posts 接口：omit_content 开启后正文不落地', static function ()
 	assertFalse( array_key_exists( 'post_content', $slim ) );
 	assertSame( $full['post_title'], $slim['post_title'] );
 	assertSame( $full['terms'], $slim['terms'] );
-} );
-
-test( 'PostsQueryParamsParser：context=admin 持有 edit_posts 可按已知状态过滤', static function (): void {
-	permissionFunctionFixture( array( 'editor' ) );
-	resolvePermissionIdentity( permissionFunctionFixture( array( 'editor' ) )[1] );
-
-	$parsed = PostsQueryParamsParser::parse( array( 'status' => 'draft', 'context' => 'admin' ) );
-	assertSame( 'draft', $parsed['post_status'] );
-	assertFalse( array_key_exists( 'author', $parsed ), 'editor 具备 manage_others，不受作者范围限制' );
-
-	// 缺省查全部已知状态。
-	$all = PostsQueryParamsParser::parse( array( 'context' => 'admin' ) );
-	assertSame(
-		array( 'publish', 'future', 'private', 'pending', 'draft', 'auto-draft' ),
-		$all['post_status']
-	);
-
-	// 未知状态拒绝。
-	$this_throws = static function (): void {
-		PostsQueryParamsParser::parse( array( 'status' => 'bogus', 'context' => 'admin' ) );
-	};
-	try {
-		$this_throws();
-		fail( 'expected InvalidArgumentException' );
-	} catch ( InvalidArgumentException $e ) {
-		assertSame( 'status 不在允许的范围内', $e->getMessage() );
-	}
-} );
-
-test( 'PostsQueryParamsParser：context=admin 普通作者限定为本人且覆盖传入作者', static function (): void {
-	$fixture = permissionFunctionFixture( array( 'author' ) );
-	resolvePermissionIdentity( $fixture[1] );
-
-	$parsed = PostsQueryParamsParser::parse(
-		array(
-			'context' => 'admin',
-			'status'  => 'draft',
-			'author'  => '999',
-		)
-	);
-
-	assertSame( 'draft', $parsed['post_status'], '作者仍可筛选自己的草稿' );
-	assertSame( 7, $parsed['author'], '作者范围由服务端下发，不能由请求参数指定' );
-
-	$public = PostsQueryParamsParser::parse( array( 'author' => '999' ) );
-	assertSame( '999', $public['author'], '公开查询不受面板作者范围影响' );
-} );
-
-test( 'PostsQueryParamsParser：context=admin 未登录仍走公开白名单', static function (): void {
-	permissionFunctionFixture( array( 'author' ) );
-
-	$parsed = PostsQueryParamsParser::parse( array( 'context' => 'admin' ) );
-	assertSame( 'publish', $parsed['post_status'] );
-
-	try {
-		PostsQueryParamsParser::parse( array( 'status' => 'draft', 'context' => 'admin' ) );
-		fail( 'expected InvalidArgumentException' );
-	} catch ( InvalidArgumentException $e ) {
-		assertSame( 'status 不在允许的范围内', $e->getMessage() );
-	}
 } );

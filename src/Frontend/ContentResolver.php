@@ -7,6 +7,7 @@ use App\DB\Table\Posts;
 use App\DB\Table\Terms;
 use App\DB\Query\PostDataLoader;
 use App\DB\Query\PostsQuery;
+use App\Permission\PostQueryPermission;
 
 /**
  * 前端页面的唯一数据入口。
@@ -15,7 +16,7 @@ use App\DB\Query\PostsQuery;
  * 也只在这里加方法，不在主题里查库。按场景选两条读取路径：详情页单条用 Posts 封装
  * （一次查询，不经 PostsQuery 的扩展点），列表用 PostsQuery（带钩子与 meta / term 预取）。
  * 条件由路由参数拼成白名单字段，未命中一律返回 null / 空数组，由 PageRouter 转 404。
- * 前台只认已发布内容。
+ * 前台只认公开状态，范围与公开 API 共用 PostQueryPermission 的裁决。
  */
 final class ContentResolver {
 	private readonly Posts $posts;
@@ -34,7 +35,7 @@ final class ContentResolver {
 	}
 
 	/**
-	 * 按 post_type 与已经主题声明校验过的标识查一篇已发布内容。
+	 * 按 post_type 与已经主题声明校验过的标识查一篇公开内容。
 	 *
 	 * @param string $postType 内容类型
 	 * @param array{param: string, field: string, value: int|string} $ident Permalink::resolve() 的结果
@@ -44,14 +45,14 @@ final class ContentResolver {
 		$where = array(
 			$ident['field'] => $ident['value'],
 			'post_type'     => $postType,
-			'post_status'   => 'publish',
+			'post_status'   => PostQueryPermission::publicStatuses(),
 		);
 
 		return $this->posts->find( $where );
 	}
 
 	/**
-	 * 按 post_name 查根目录页面，可在主题声明的多个根类型中匹配一篇已发布内容。
+	 * 按 post_name 查根目录页面，可在主题声明的多个根类型中匹配一篇公开内容。
 	 * 多个根类型用了同一个 slug 时按发布日期倒序取最新一篇，避免结果依赖数据库返回顺序。
 	 *
 	 * @param array<int, string> $postTypes 主题声明为根目录的内容类型
@@ -67,7 +68,7 @@ final class ContentResolver {
 			array(
 				'post_name'   => $slug,
 				'post_type'   => $postTypes,
-				'post_status' => 'publish',
+				'post_status' => PostQueryPermission::publicStatuses(),
 				'ORDER'       => array( 'post_date' => 'DESC' ),
 			)
 		);
@@ -85,7 +86,7 @@ final class ContentResolver {
 	}
 
 	/**
-	 * 查分类项下已发布的文章列表；复用 posts 查询类的 tax_query 与分页。
+	 * 查分类项下公开的文章列表；复用 posts 查询类的 tax_query 与分页。
 	 *
 	 * @param array<string, mixed> $term term() 返回的分类项行
 	 * @param array<int, string> $postTypes 该 taxonomy 在主题中关联的文章类型
@@ -98,6 +99,7 @@ final class ContentResolver {
 		$rows  = $query->query(
 			array(
 				'post_type'      => $postTypes,
+				'post_status'    => PostQueryPermission::publicStatuses(),
 				'tax_query'      => array(
 					array(
 						'taxonomy' => (string) $term['taxonomy'],
@@ -115,7 +117,7 @@ final class ContentResolver {
 	}
 
 	/**
-	 * 取首页最新的已发布文章；列表不取正文，但保留默认的 meta / term 预取。
+	 * 取首页最新的公开文章；列表不取正文，但保留默认的 meta / term 预取。
 	 *
 	 * @param array<int, string> $postTypes 主题配置的首页文章类型
 	 * @param int $perPage 条数，由主题 config.php 的 per_page.home 提供
@@ -127,6 +129,7 @@ final class ContentResolver {
 		$rows  = $query->query(
 			array(
 				'post_type'      => $postTypes,
+				'post_status'    => PostQueryPermission::publicStatuses(),
 				'posts_per_page' => $perPage + 1,
 				'offset'         => ( $paged - 1 ) * $perPage,
 				'omit_content'   => true,

@@ -10,6 +10,8 @@ namespace App\Auth;
  * 细粒度权限按具体业务判断，不在这里枚举 WordPress 的全套 capability。
  * 对象级能力按作者归属判断：作者只能操作自己的内容，编辑与超管可操作全部。
  * publish_posts 决定能否把内容置为发布态：仅编辑与超管持有，普通作者只能提交待审。
+ * 查询范围同样由能力表达：edit_posts 可查自己全部状态，manage_others 可查他人
+ * 全部状态，未持有 edit_posts 的登录用户和匿名请求只能查公开状态。
  */
 final class CapabilityMap {
 	/** @var array<string, array<int, string>> 角色 => 直接持有的能力 */

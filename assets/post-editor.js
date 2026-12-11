@@ -17,7 +17,17 @@
 		return;
 	}
 
-	const STATUS_OPTIONS = [ 'publish', 'draft', 'pending' ];
+	const DEFAULT_STATUS_OPTIONS = [ 'publish', 'draft', 'pending' ];
+
+	function statusOptions( moduleData ) {
+		const options = moduleData && moduleData.status_options;
+
+		if ( ! options || typeof options !== 'object' ) {
+			return DEFAULT_STATUS_OPTIONS;
+		}
+
+		return Object.keys( options );
+	}
 
 	window.WKR_MODULES.postEditorModule = function ( editorConfig ) {
 		const config = editorConfig || {};
@@ -73,7 +83,8 @@
 					this.form.post_name    = String( post.post_name || '' );
 					this.form.post_content = String( post.post_content || '' );
 					this.form.post_excerpt = String( post.post_excerpt || '' );
-					this.form.post_status  = STATUS_OPTIONS.indexOf( String( post.post_status || '' ) ) >= 0
+					const statusNames = statusOptions( this.moduleData );
+					this.form.post_status  = statusNames.indexOf( String( post.post_status || '' ) ) >= 0
 						? String( post.post_status )
 						: 'pending';
 

@@ -4,8 +4,6 @@ declare( strict_types=1 );
 namespace App\Api\Query;
 
 use InvalidArgumentException;
-use function current_user_can;
-use function get_current_user_id;
 
 /**
  * GET 查询串到 WP_Query 参数的转换器，参考 Wnd_Filter_Query::parse_query_vars。
@@ -15,8 +13,8 @@ use function get_current_user_id;
  * - 前缀：_post_ 映射 posts 字段，_meta_ 映射等值或 EXISTS 条款，_term_ 映射分类条款；
  * - 白名单键原样透传，让 date_query 等结构化参数可由调用方直接构造；
  * - 字符串 'true' / 'false' 转成布尔值；
- * - status 默认只允许 publish，可由 filter 放行其他状态；order / 分页做枚举与正整数校验；
- *   post_type 不设白名单。
+ * - order / 分页做枚举与正整数校验，post_type 不设白名单；状态与作者范围
+ *   由 PostQueryPermission 在转换后按权限收窄，本类不判权限、不设默认值。
  *
  * 白名单之外的键直接忽略：$_GET 由客户端控制，不能把任意键送进查询层。
  * 复杂结构（meta_query / tax_query / date_query）支持 JSON 字符串，便于真机测试。
@@ -89,12 +87,6 @@ final class PostsQueryParamsParser {
 	private const LIST_KEYS = array( 'post__in', 'post__not_in' );
 
 	/** @var array<int, string> */
-	private const DEFAULT_STATUSES = array( 'publish' );
-
-	/** @var array<int, string> 管理面板查询可用的全部已知状态。 */
-	private const ADMIN_STATUSES = array( 'publish', 'future', 'private', 'pending', 'draft', 'auto-draft' );
-
-	/** @var array<int, string> */
 	private const ORDERS = array( 'ASC', 'DESC' );
 
 	private const DEFAULT_PER_PAGE = 20;
@@ -139,9 +131,6 @@ final class PostsQueryParamsParser {
 
 		static::validateScalar( $args, 's', 'search' );
 		static::normalizePagination( $args );
-		$context = (string) ( $query['context'] ?? '' );
-		static::normalizeStatus( $args, $context );
-		static::scopeAdminQuery( $args, $context );
 		static::normalizeOrder( $args );
 
 		return $args;
@@ -364,91 +353,6 @@ final class PostsQueryParamsParser {
 		}
 
 		return (int) $value;
-	}
-
-	/**
-	 * 允许查询的状态默认只有 publish，外部可通过 filter 放行其他状态。
-	 *
-	 * @return array<int, string> 允许的状态列表
-	 */
-	private static function allowedStatuses(): array {
-		$statuses = apply_filters( 'wkr_posts_public_statuses', static::DEFAULT_STATUSES );
-
-		if ( ! is_array( $statuses ) ) {
-			return static::DEFAULT_STATUSES;
-		}
-
-		$allowed = array();
-
-		foreach ( $statuses as $status ) {
-			if ( ! is_string( $status ) ) {
-				continue;
-			}
-
-			$allowed[] = $status;
-		}
-
-		return $allowed;
-	}
-
-	/**
-	 * 状态必须在允许的列表中：公开查询走 wkr_posts_public_statuses 白名单（默认 publish）；
-	 * context=admin 且当前用户持有 edit_posts 时，可按全部已知状态过滤，缺省查全部状态。
-	 * 作者范围由 scopeAdminQuery() 另行追加，避免这里放开状态后越权读到他人内容。
-	 *
-	 * @param array<string, mixed> $args    目标参数数组，按引用修改
-	 * @param string               $context 查询上下文，admin 为管理面板查询
-	 * @return void 无返回值，状态非法抛 InvalidArgumentException
-	 */
-	private static function normalizeStatus( array &$args, string $context ): void {
-		$status = (string) ( $args['post_status'] ?? '' );
-
-		if ( $context === 'admin' && current_user_can( 'edit_posts' ) ) {
-			if ( $status === '' ) {
-				$args['post_status'] = static::ADMIN_STATUSES;
-
-				return;
-			}
-
-			if ( ! in_array( $status, static::ADMIN_STATUSES, true ) ) {
-				throw new InvalidArgumentException( 'status 不在允许的范围内' );
-			}
-
-			$args['post_status'] = $status;
-
-			return;
-		}
-
-		if ( $status === '' ) {
-			$status = 'publish';
-		}
-
-		if ( ! in_array( $status, static::allowedStatuses(), true ) ) {
-			throw new InvalidArgumentException( 'status 不在允许的范围内' );
-		}
-
-		$args['post_status'] = $status;
-	}
-
-	/**
-	 * 面板查询的作者范围：持有 manage_others 的用户可跨作者查询；
-	 * 其余登录用户强制限定为当前作者，防止 edit_posts 被放大成读取他人内容的权限。
-	 * 公开查询与匿名请求不受影响。
-	 *
-	 * @param array<string, mixed> $args    目标参数数组，按引用修改
-	 * @param string               $context 查询上下文，admin 为管理面板查询
-	 * @return void 无返回值
-	 */
-	private static function scopeAdminQuery( array &$args, string $context ): void {
-		if ( $context !== 'admin' || ! current_user_can( 'edit_posts' ) ) {
-			return;
-		}
-
-		if ( current_user_can( 'manage_others' ) ) {
-			return;
-		}
-
-		$args['author'] = get_current_user_id();
 	}
 
 	/**

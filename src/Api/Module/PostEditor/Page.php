@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Api\Module\PostEditor;
 
 use App\Api\UserModuleApi;
+use App\Schema\PostStatuses;
 use function __;
 
 /**
@@ -25,13 +26,15 @@ final class Page extends UserModuleApi {
 	#[\Override]
 	protected function build( array $params ): array {
 		$postId = isset( $params['post_id'] ) ? (int) $params['post_id'] : 0;
+		$status = PostStatuses::getEditorOptions();
 
 		return array(
-			'template' => static::renderTemplate(),
+			'template' => static::renderTemplate( array( 'status_options' => $status ) ),
 			'data'     => array(
 				'post_id'        => $postId,
 				'post_type'      => 'page',
 				'form_module'    => 'post-editor/page',
+				'status_options' => $status,
 				'confirm_delete' => __( 'Delete this post?', 'wkr' ),
 				'saved_text'     => __( 'Saved', 'wkr' ),
 			),

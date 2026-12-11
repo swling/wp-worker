@@ -74,7 +74,7 @@
 								@click="openEditor( item.ID )"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i></button>
 						</td>
 						<td>{{ item.post_type }}</td>
-						<td><span class="tag is-light">{{ item.post_status }}</span></td>
+						<td><span class="tag is-light">{{ statusText( item.post_status ) }}</span></td>
 						<td>{{ termText( item ) }}</td>
 						<td>{{ formatDate( item.post_date ) }}</td>
 					</tr>

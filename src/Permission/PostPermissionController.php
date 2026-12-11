@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Permission;
 
 use App\Http\HttpException;
+use App\Schema\PostStatuses;
 use function __;
 use function apply_filters;
 use function current_user_can;
@@ -25,9 +26,6 @@ use function is_user_logged_in;
  * 主题覆盖：定义 App\Theme\Permission\PPC_{Type} 子类，Type 为内容类型的驼峰形式。
  */
 class PostPermissionController {
-	/** 公开状态：写入需要 publish_posts。 */
-	protected const PUBLIC_STATES = array( 'publish', 'future' );
-
 	/** @var string 内容类型 */
 	protected string $postType;
 
@@ -228,14 +226,14 @@ class PostPermissionController {
 	}
 
 	/**
-	 * 公开状态守卫：publish 与 future 都必须持有 publish_posts。
+	 * 发布态守卫：publication 属性为真的状态必须持有 publish_posts。
 	 * future 由部署的定时机制到点转公开，等价于立即发布，不能作为待审内容落地。
 	 *
 	 * @param string $status 即将写入的状态
 	 * @return void 无返回值，越权抛 403
 	 */
 	public function guardPublishableStatus( string $status ): void {
-		if ( in_array( $status, static::PUBLIC_STATES, true ) && ! $this->canPublish() ) {
+		if ( in_array( $status, PostStatuses::getPublicationNames(), true ) && ! $this->canPublish() ) {
 			throw HttpException::forbidden( 'publish_denied', __( 'Publish capability required', 'wkr' ) );
 		}
 	}
@@ -255,7 +253,7 @@ class PostPermissionController {
 		if ( $this->canPublish() ) {
 			return $requested !== '' ? $requested : 'publish';
 		}
-		if ( $requested !== '' && ! in_array( $requested, static::PUBLIC_STATES, true ) ) {
+		if ( $requested !== '' && ! in_array( $requested, PostStatuses::getPublicationNames(), true ) ) {
 			return $requested;
 		}
 

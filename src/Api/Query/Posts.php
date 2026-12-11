@@ -8,6 +8,7 @@ use App\Http\HttpException;
 use App\Http\Request;
 use App\DB\Query\PostsQuery;
 use App\Api\Query\PostsQueryParamsParser;
+use App\Permission\PostQueryPermission;
 use InvalidArgumentException;
 
 /**
@@ -28,14 +29,18 @@ final class Posts extends QueryApi {
 	}
 
 	/**
-	 * 参数转换与校验由 PostsQueryParamsParser 完成，这里只把非法形态转成 400。
+	 * 参数转换由 PostsQueryParamsParser 完成，状态与作者范围由 PostQueryPermission
+	 * 收窄；非法形态统一转成 400。
 	 *
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
 	protected function validate( Request $request ): array {
 		try {
-			$args = PostsQueryParamsParser::parse( $request->query() );
+			$query   = $request->query();
+			$context = (string) ( $query['context'] ?? '' );
+			$args    = PostsQueryParamsParser::parse( $query );
+			$args    = PostQueryPermission::applyQueryScope( $args, $context );
 		} catch ( InvalidArgumentException $e ) {
 			throw HttpException::badRequest( 'invalid_query', $e->getMessage() );
 		}

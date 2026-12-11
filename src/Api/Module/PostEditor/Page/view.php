@@ -10,9 +10,9 @@
 		<div class="field">
 			<label class="label"><?= __( 'Status', 'wkr' ) ?></label>
 			<div class="select"><select v-model="form.post_status">
-				<option value="publish"><?= __( 'Published', 'wkr' ) ?></option>
-				<option value="draft"><?= __( 'Draft', 'wkr' ) ?></option>
-				<option value="pending"><?= __( 'Pending review', 'wkr' ) ?></option>
+				<?php foreach ( $view['status_options'] as $statusName => $statusLabel ) : ?>
+				<option value="<?= $statusName ?>"><?= $statusLabel ?></option>
+				<?php endforeach; ?>
 			</select></div>
 			<p class="help is-danger" v-if="fieldErrors.post_status">{{ fieldErrors.post_status }}</p>
 			<p class="help"><?= __( 'Saved as pending without publish capability', 'wkr' ) ?></p>

@@ -11,6 +11,7 @@ use App\DB\Table\PostMeta;
 use App\DB\Table\TermRelationships;
 use App\Http\Request;
 use App\Router;
+use App\Schema\PostStatuses;
 use App\Service\TermService;
 
 /**
@@ -886,4 +887,43 @@ test( '状态动作：编辑可发布他人待审内容，只改状态不动正�
 	assertSame( 'Body', $post['post_content'] );
 	assertSame( '9', ( new PostMeta() )->getValue( 102, 'views' ) );
 	assertSame( true, $post['post_modified'] !== '' );
+} );
+
+test( '状态动作：主题新增的公开状态自动进发布态，作者不能绕过审核写入', function (): void {
+	$level    = error_reporting( 0 );
+	$database = postActionFixture(
+		array( 7 => array( 'author' ), 8 => array( 'editor' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Mine', 'post_author' => 7, 'post_status' => 'pending', 'post_type' => 'post' ) )
+	);
+
+	$add = static function ( array $statuses ): array {
+		$statuses['closed'] = array(
+			'label'    => 'Closed',
+			'public'   => true,
+			'writable' => true,
+		);
+
+		return $statuses;
+	};
+	add_filter( 'wkr_post_statuses', $add );
+	PostStatuses::reset();
+
+	try {
+		assertSame( array( 'publish', 'future', 'closed' ), PostStatuses::getPublicationNames() );
+
+		$denied = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'ID' => '101', 'post_status' => 'closed' ) ) );
+		assertSame( 403, $denied['status'] );
+		assertSame( 'publish_denied', $denied['error']['code'] );
+
+		$approved = postAction( $database, '/api/action/post/status', 8, array( 'post' => array( 'ID' => '101', 'post_status' => 'closed' ) ) );
+		assertSame( 200, $approved['status'] );
+
+		$public = queryAction( $database, '/api/query/post', null, array( 'id' => '101' ) );
+		assertSame( 200, $public['status'] );
+		assertSame( 'closed', $public['data']['post_status'] );
+	} finally {
+		remove_filter( 'wkr_post_statuses', $add );
+		PostStatuses::reset();
+		error_reporting( $level );
+	}
 } );
