@@ -217,6 +217,37 @@ test( 'OptionService 通过表类完成 upsert 与删除', function (): void {
 	assertSame( null, ( new Options() )->getValue( 'site_name' ) );
 } );
 
+test( 'OptionService 显式新建与更新分别裁决重名和缺失', function (): void {
+	serviceFixture();
+	$service = new OptionService();
+
+	assertSame( 1, $service->insert( 'theme', 'Dark', 'no' ) );
+	$row = ( new Options() )->find( array( 'option_name' => 'theme' ) );
+	assertSame( 'no', $row['autoload'] );
+
+	assertThrows( InvalidArgumentException::class, fn () => $service->insert( 'theme', 'Light' ) );
+	assertSame( 1, $service->update( 'theme', array( 'mode' => 'dark' ) ) );
+	assertSame( array( 'mode' => 'dark' ), ( new Options() )->getValue( 'theme' ) );
+	assertSame( 'no', ( new Options() )->find( array( 'option_name' => 'theme' ) )['autoload'] );
+
+	assertThrows( InvalidArgumentException::class, fn () => $service->update( 'missing', 'x' ) );
+	assertSame( 1, $service->delete( 'theme' ) );
+} );
+
+test( 'OptionService 更新可改写 autoload，不传时保留原值', function (): void {
+	serviceFixture();
+	$service = new OptionService();
+	$options = new Options();
+
+	assertSame( 1, $service->insert( 'theme', 'Dark', 'no' ) );
+	assertSame( 1, $service->update( 'theme', 'Darker', 'auto-on' ) );
+	assertSame( 'auto-on', $options->find( array( 'option_name' => 'theme' ) )['autoload'] );
+
+	assertSame( 1, $service->update( 'theme', 'Light' ) );
+	assertSame( 'Light', $options->getValue( 'theme' ) );
+	assertSame( 'auto-on', $options->find( array( 'option_name' => 'theme' ) )['autoload'] );
+} );
+
 test( 'PostService 生成并唯一化 post_name', function (): void {
 	serviceFixture();
 	$service = new PostService();

@@ -41,20 +41,26 @@ final class Options extends Row {
 	}
 
 	/**
-	 * 写入站点选项：已存在则只更新值、保留原 autoload，不存在则插入，同 WP
-	 * update_option 的 upsert 语义。
+ * 写入站点选项：已存在则更新值，按需可一并改写 autoload；不存在则插入，
+ * 同 WP update_option / add_option 的语义。
 	 *
 	 * @param string $name     选项名。
 	 * @param mixed  $value    值；数组与对象自动序列化。
-	 * @param string $autoload 仅插入时生效：'yes' 随 WP 全量加载，'no' 按需读取。
+	 * @param string $autoload     插入时写入；$writeAutoload 为真时更新也写入。
+	 * @param bool   $writeAutoload 更新时是否一并改写 autoload，默认保留原值。
 	 * @return int 插入时为新行 option_id（大于 0）；更新时为受影响行数，值未变
 	 *             时为 0，不能据此判为失败。
 	 */
-	public function setValue( string $name, mixed $value, string $autoload = 'yes' ): int {
+	public function setValue( string $name, mixed $value, string $autoload = 'yes', bool $writeAutoload = false ): int {
 		$serialized = maybe_serialize( $value );
 
 		if ( $this->exists( array( 'option_name' => $name ) ) ) {
-			return $this->update( array( 'option_value' => $serialized ), array( 'option_name' => $name ) );
+			$updateData = array( 'option_value' => $serialized );
+			if ( $writeAutoload ) {
+				$updateData['autoload'] = $autoload;
+			}
+
+			return $this->update( $updateData, array( 'option_name' => $name ) );
 		}
 
 		return $this->insert(
