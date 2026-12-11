@@ -188,18 +188,20 @@ final class ContentSchema {
 	private static function builtinConfig(): array {
 		return array(
 			'taxonomies' => array(
-				'category' => array( 'label' => 'Category', 'post_types' => array( 'post' ) ),
-				'post_tag' => array( 'label' => 'Tag', 'post_types' => array( 'post' ) ),
+				'category' => array( 'label' => 'Category', 'text_domain' => 'wkr', 'post_types' => array( 'post' ) ),
+				'post_tag' => array( 'label' => 'Tag', 'text_domain' => 'wkr', 'post_types' => array( 'post' ) ),
 			),
 			'post_types' => array(
 				'post' => array(
 					'label'          => 'Post',
+					'text_domain'    => 'wkr',
 					'url_identifier' => 'id',
 					'url_prefix'     => 'post',
 					'writable'       => true,
 				),
 				'page' => array(
 					'label'          => 'Page',
+					'text_domain'    => 'wkr',
 					'url_identifier' => 'post_name',
 					'url_prefix'     => '',
 					'writable'       => true,
@@ -307,9 +309,12 @@ final class ContentSchema {
 				$label      = $type;
 			}
 
-			$definition['label']    = $label;
-			$definition['writable'] = $writable;
-			$definitions[ $type ]   = $definition;
+			$textDomain = static::normalizeTextDomain( $definition['text_domain'] ?? 'wkr', 'post_types.' . $type, $warnings );
+
+			$definition['label']       = $label;
+			$definition['text_domain'] = $textDomain;
+			$definition['writable']    = $writable;
+			$definitions[ $type ]      = $definition;
 		}
 
 		return $definitions;
@@ -371,10 +376,33 @@ final class ContentSchema {
 				$label      = $taxonomy;
 			}
 
-			$definitions[ $taxonomy ] = array( 'label' => $label );
+			$domainValue = is_array( $definition ) ? ( $definition['text_domain'] ?? 'wkr' ) : 'wkr';
+			$textDomain  = static::normalizeTextDomain( $domainValue, 'taxonomies.' . $taxonomy, $warnings );
+
+			$definitions[ $taxonomy ] = array(
+				'label'       => $label,
+				'text_domain' => $textDomain,
+			);
 		}
 
 		return $definitions;
+	}
+
+	/**
+	 * 校验标签的词表域：须为非空合法域名，非法值记警告并回落到 wkr。
+	 * @param mixed $value 主题声明的域名
+	 * @param string $owner 声明路径，用于警告文案
+	 * @param array<int, string> $warnings 解析期收集的问题描述
+	 * @return string 合法域名或 wkr
+	 */
+	private static function normalizeTextDomain( mixed $value, string $owner, array &$warnings ): string {
+		if ( is_string( $value ) && preg_match( '/^[a-zA-Z0-9_-]+$/', $value ) === 1 ) {
+			return $value;
+		}
+
+		$warnings[] = $owner . '.text_domain must be a non-empty domain name; wkr applied';
+
+		return 'wkr';
 	}
 
 	/**

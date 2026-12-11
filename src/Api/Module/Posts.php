@@ -33,12 +33,12 @@ final class Posts extends UserModuleApi {
 		$statusLabels = array();
 
 		foreach ( array_keys( PostStatuses::getAll() ) as $name ) {
-			$statusLabels[ $name ] = __( PostStatuses::getLabel( $name ), 'wkr' );
+			$statusLabels[ $name ] = __( PostStatuses::getLabel( $name ), PostStatuses::getTextDomain( $name ) );
 		}
 
 		$typeLabels = array();
 		foreach ( $types as $type ) {
-			$typeLabels[ $type ] = __( PostTypes::getLabel( $type ), 'wkr' );
+			$typeLabels[ $type ] = __( PostTypes::getLabel( $type ), PostTypes::getTextDomain( $type ) );
 		}
 
 		return array(

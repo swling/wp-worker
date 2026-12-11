@@ -51,6 +51,17 @@ final class Taxonomies {
 	}
 
 	/**
+	 * 取分类法标签的词表域；未声明返回空串。
+	 * @param string $taxonomy 分类法名
+	 * @return string 词表域
+	 */
+	public static function getTextDomain( string $taxonomy ): string {
+		$definitions = ContentSchema::getConfig()['taxonomy_definitions'];
+
+		return (string) ( $definitions[ $taxonomy ]['text_domain'] ?? '' );
+	}
+
+	/**
 	 * 判断分类法是否已声明。
 	 * @param string $taxonomy 分类法名
 	 * @return bool 已声明返回 true

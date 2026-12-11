@@ -54,6 +54,15 @@ final class PostTypes {
 	}
 
 	/**
+	 * 取内容类型的词表域，内置为 wkr，主题声明可指定自己的域名。
+	 * @param string $postType 内容类型
+	 * @return string 词表域；未声明返回空串
+	 */
+	public static function getTextDomain( string $postType ): string {
+		return (string) ( static::getDefinitions()[ $postType ]['text_domain'] ?? '' );
+	}
+
+	/**
 	 * 判断内容类型是否允许经写接口创建；未声明或显式关闭时返回 false。
 	 * @param string $postType 内容类型
 	 * @return bool 允许写入返回 true

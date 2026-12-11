@@ -53,9 +53,10 @@ test( 'wkr_post_statuses 可覆盖内置属性、新增状态与删除状态', s
 	$override = static function ( array $statuses ): array {
 		$statuses['publish']['public'] = false;
 		$statuses['closed'] = array(
-			'label'    => 'Closed',
-			'public'   => true,
-			'writable' => true,
+			'label'       => 'Closed',
+			'text_domain' => 'catalog',
+			'public'      => true,
+			'writable'    => true,
 		);
 		unset( $statuses['trash'] );
 
@@ -67,6 +68,9 @@ test( 'wkr_post_statuses 可覆盖内置属性、新增状态与删除状态', s
 
 	try {
 		assertSame( 'Closed', PostStatuses::getLabel( 'closed' ) );
+		assertSame( 'catalog', PostStatuses::getTextDomain( 'closed' ), '主题新增状态带自己的词表域' );
+		assertSame( 'wkr', PostStatuses::getTextDomain( 'publish' ), '内置状态用 wkr 域' );
+		assertSame( '', PostStatuses::getTextDomain( 'bogus' ) );
 		assertFalse( PostStatuses::has( 'trash' ) );
 		assertSame( array(), PostStatuses::get( 'trash' ) );
 		assertSame( array( 'closed' ), PostStatuses::getPublicNames() );
@@ -121,6 +125,33 @@ test( 'wkr_post_statuses 新增的状态可被公开查询与编辑器消费', s
 	);
 } );
 
+test( '主题新增状态按声明的域命中主题词表译文', static function (): void {
+	$add = static function ( array $statuses ): array {
+		$statuses['archived'] = array(
+			'label'       => 'Archive',
+			'text_domain' => 'default',
+			'public'      => false,
+		);
+
+		return $statuses;
+	};
+
+	add_filter( 'wkr_post_statuses', $add );
+	PostStatuses::reset();
+
+	try {
+		assertSame( 'default', PostStatuses::getTextDomain( 'archived' ) );
+		assertSame(
+			'分类列表',
+			__( PostStatuses::getLabel( 'archived' ), PostStatuses::getTextDomain( 'archived' ) ),
+			'按声明的 default 域命中主题词表'
+		);
+	} finally {
+		remove_filter( 'wkr_post_statuses', $add );
+		PostStatuses::reset();
+	}
+} );
+
 test( '内置文章状态只存英文原文，翻译由展示层按域完成', static function (): void {
 	$originals = array(
 		'publish'    => 'Published',
@@ -135,7 +166,12 @@ test( '内置文章状态只存英文原文，翻译由展示层按域完成', s
 
 	foreach ( $originals as $name => $original ) {
 		assertSame( $original, PostStatuses::getLabel( $name ), "状态 {$name} 的标签不是英文原文" );
-		assertSame( __( $original, 'wkr' ), __( PostStatuses::getLabel( $name ), 'wkr' ), '展示层按 wkr 域翻译' );
+		assertSame( 'wkr', PostStatuses::getTextDomain( $name ) );
+		assertSame(
+			__( $original, PostStatuses::getTextDomain( $name ) ),
+			__( PostStatuses::getLabel( $name ), PostStatuses::getTextDomain( $name ) ),
+			'展示层按声明的域翻译'
+		);
 	}
 } );
 

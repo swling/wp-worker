@@ -29,7 +29,7 @@ final class Page extends UserModuleApi {
 		$status = array();
 
 		foreach ( PostStatuses::getEditorOptions() as $name => $original ) {
-			$status[ $name ] = __( $original, 'wkr' );
+			$status[ $name ] = __( $original, PostStatuses::getTextDomain( $name ) );
 		}
 
 		return array(

@@ -10,9 +10,11 @@ use function apply_filters;
  *
  * 对齐 WordPress 的 register_post_status：每个状态带可见性与展示属性，主题可在
  * 启动期用 wkr_post_statuses 钩子覆盖内置定义或新增状态，不必改 src/ 下的代码。
- * 本类只声明与读取，不查数据库、不做权限裁决；label 存英文原文，展示层按所在域
- * 调 __() 翻译。声明不含译文，因此状态表按主题构建一次即可，进程级复用。
+ * 本类只声明与读取，不查数据库、不做权限裁决；label 存英文原文、text_domain
+ * 存词表域，展示层按两者调 __() 翻译。声明不含译文，因此状态表按主题构建一次即可，
+ * 进程级复用。内置状态用 wkr 域，主题新增状态可指定自己的主题名作域。
  * 属性含义如下：
+ * - label / text_domain：标签英文原文与翻译所用的词表域；
  * - public：前台可见，公开查询据此放行；
  * - private / protected / internal：私有、受保护、系统内部态，供消费者判断边界；
  * - show_in_admin_all_list：面板缺省查全部时纳入；
@@ -190,12 +192,21 @@ final class PostStatuses {
 	}
 
 	/**
-	 * 取状态标签原文，展示方按所在域调 __() 翻译。
+	 * 取状态标签原文，展示方按 text_domain 调 __() 翻译。
 	 * @param string $name 状态名
 	 * @return string 英文原文；未声明返回空串
 	 */
 	public static function getLabel( string $name ): string {
 		return (string) ( static::get( $name )['label'] ?? '' );
+	}
+
+	/**
+	 * 取状态标签的词表域，内置为 wkr，主题新增可指定自己的域名。
+	 * @param string $name 状态名
+	 * @return string 词表域；未声明返回空串
+	 */
+	public static function getTextDomain( string $name ): string {
+		return (string) ( static::get( $name )['text_domain'] ?? '' );
 	}
 
 	/**
@@ -267,6 +278,7 @@ final class PostStatuses {
 	private static function normalize( array $attributes ): array {
 		$defaults = array(
 			'label'                     => '',
+			'text_domain'               => 'wkr',
 			'public'                    => false,
 			'private'                   => false,
 			'protected'                 => false,
@@ -278,12 +290,17 @@ final class PostStatuses {
 			'publication'               => false,
 		);
 
-		$result = array();
+		$result     = array();
+		$stringKeys = array( 'label', 'text_domain' );
 
 		foreach ( $defaults as $key => $default ) {
-			$result[ $key ] = $key === 'label'
-				? (string) ( $attributes[ $key ] ?? $default )
-				: (bool) ( $attributes[ $key ] ?? $default );
+			if ( in_array( $key, $stringKeys, true ) ) {
+				$value          = (string) ( $attributes[ $key ] ?? $default );
+				$result[ $key ] = $value === '' ? $default : $value;
+				continue;
+			}
+
+			$result[ $key ] = (bool) ( $attributes[ $key ] ?? $default );
 		}
 
 		// 公开状态必须是发布态，否则无 publish_posts 的用户可写入公开内容绕过审核。
