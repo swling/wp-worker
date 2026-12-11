@@ -1,6 +1,7 @@
 <?php
 declare( strict_types=1 );
 
+use App\DB\RequestRowCache;
 use App\Http\Request;
 use App\Router;
 
@@ -226,6 +227,43 @@ test( 'page 类型表单模块按自身路径命中', function (): void {
 	assertTrue( str_contains( $body, '"post_type":"page"' ) );
 	assertTrue( str_contains( $body, '/src/Api/Module/PostEditor/Page/script.js' ) );
 	assertTrue( str_contains( $body, '/assets/post-editor.js' ) );
+} );
+
+test( '编辑器编辑 revision 时按原文类型分发表单', function (): void {
+	RequestRowCache::reset();
+	$fixture  = permissionFunctionFixture( array( 'author' ) );
+	$database = $fixture[1];
+	$database->connection()->exec( 'CREATE TABLE wp_posts (
+		ID INTEGER PRIMARY KEY,
+		post_author INTEGER DEFAULT 0,
+		post_date TEXT DEFAULT "",
+		post_title TEXT DEFAULT "",
+		post_status TEXT DEFAULT "publish",
+		post_parent INTEGER DEFAULT 0,
+		post_type TEXT DEFAULT "post"
+	)' );
+	$database->connection()->insert( 'posts', array( 'ID' => 201, 'post_title' => 'A Page', 'post_author' => 7, 'post_type' => 'page' ) );
+	$database->connection()->insert( 'posts', array( 'ID' => 202, 'post_title' => 'A Page Draft', 'post_author' => 7, 'post_parent' => 201, 'post_type' => 'revision' ) );
+	$GLOBALS['wpdb'] = $database->wpdb();
+	resolvePermissionIdentity( $database );
+
+	$_SERVER['REQUEST_URI']    = '/api/module/post-editor?post_id=202';
+	$_SERVER['REQUEST_METHOD'] = 'GET';
+	$_GET                      = array( 'post_id' => '202' );
+
+	$request  = Request::fromGlobals();
+	$response = ( new Router( $database ) )->dispatch( $request );
+
+	$level = error_reporting( 0 );
+	ob_start();
+	$response->send();
+	$body = (string) ob_get_clean();
+	error_reporting( $level );
+
+	assertTrue( str_contains( $body, '"status":200' ) );
+	$jsonBody = str_replace( '\/', '/', $body );
+	assertTrue( str_contains( $jsonBody, '"form_module":"post-editor/page"' ) );
+	assertTrue( str_contains( $jsonBody, '"post_type":"page"' ) );
 } );
 
 test( '文章编辑器模块：编辑他人文章返回 403', function (): void {

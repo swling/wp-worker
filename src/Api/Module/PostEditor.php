@@ -61,8 +61,8 @@ final class PostEditor extends UserModuleApi {
 
 	/**
 	 * 解析类型并返回表单模块路径：编辑态从文章行归位 post_type（同 wnd 的
-	 * get_file_path），新建态取参数、缺省 post。查找顺序：主题类 → 核心类；
-	 * 类型无表单实现抛 404，不静默回落。
+	 * get_file_path），revision 按 post_parent 取原文类型，新建态取参数、缺省 post。
+	 * 查找顺序：主题类 → 核心类；类型无表单实现抛 404，不静默回落。
 	 * @param array<string, mixed> $params 模块参数
 	 * @return array{template: string, data: array<string, mixed>}
 	 */
@@ -75,7 +75,7 @@ final class PostEditor extends UserModuleApi {
 			$post = ( new Posts() )->get( $postId );
 
 			if ( $post !== null ) {
-				$type = (string) $post['post_type'];
+				$type = $this->contentTypeOf( $post );
 			}
 		}
 
@@ -91,6 +91,24 @@ final class PostEditor extends UserModuleApi {
 				'saved_text'     => __( 'Saved', 'wkr' ),
 			),
 		);
+	}
+
+	/**
+	 * 取文章的内容类型：revision 沿用原文的 post_type，待审副本不单独落表单。
+	 * 与 Query\Post\Edit 的归位一致，原文缺失时保留 revision 由分发阶段报无表单。
+	 * @param array<string, mixed> $post 文章行
+	 * @return string 内容类型
+	 */
+	private function contentTypeOf( array $post ): string {
+		$type = (string) $post['post_type'];
+
+		if ( $type !== 'revision' ) {
+			return $type;
+		}
+
+		$source = ( new Posts() )->get( (int) $post['post_parent'] );
+
+		return $source === null ? $type : (string) $source['post_type'];
 	}
 
 	/**
