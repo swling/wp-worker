@@ -17,7 +17,7 @@ test( '类型声明类读取全部声明与双向关联', function (): void {
 	try {
 		tempTheme(
 			$theme,
-			"<?php\nreturn [ 'taxonomies' => [ 'category' => [ 'post_types' => [ 'post', 'radio' ] ], 'genre' => [ 'post_types' => [ 'radio' ] ] ], 'post_types' => [ 'page' => [ 'url_identifier' => 'post_name', 'url_prefix' => '' ], 'post' => [ 'url_identifier' => 'id', 'url_prefix' => 'archives' ], 'radio' => [ 'url_identifier' => 'id', 'url_prefix' => 'radio' ] ], 'home_post_types' => [ 'radio' ], 'per_page' => [ 'home' => 7, 'archive' => 9 ] ];\n"
+			"<?php\nreturn [ 'taxonomies' => [ 'category' => [ 'post_types' => [ 'post', 'radio' ] ], 'genre' => [ 'post_types' => [ 'radio' ] ] ], 'post_types' => [ 'page' => [ 'url_identifier' => 'post_name', 'url_prefix' => '' ], 'post' => [ 'url_identifier' => 'id', 'url_prefix' => 'archives' ], 'radio' => [ 'url_identifier' => 'id', 'url_prefix' => 'radio', 'writable' => false ] ], 'home_post_types' => [ 'radio' ], 'per_page' => [ 'home' => 7, 'archive' => 9 ] ];\n"
 		);
 		$_SERVER['WKR_THEME'] = $theme;
 
@@ -27,6 +27,19 @@ test( '类型声明类读取全部声明与双向关联', function (): void {
 		assertFalse( PostTypes::has( 'missing' ) );
 		assertSame( 'post_name', PostTypes::getUrlIdentifier( 'page' ) );
 		assertSame( '', PostTypes::getUrlIdentifier( 'missing' ) );
+
+		assertSame(
+			array(
+				'page'  => array( 'url_identifier' => 'post_name', 'url_prefix' => '', 'writable' => true ),
+				'post'  => array( 'url_identifier' => 'id', 'url_prefix' => 'archives', 'writable' => true ),
+				'radio' => array( 'url_identifier' => 'id', 'url_prefix' => 'radio', 'writable' => false ),
+			),
+			PostTypes::getDefinitions()
+		);
+		assertSame( array( 'page', 'post' ), PostTypes::getWritableNames() );
+		assertTrue( PostTypes::isWritable( 'post' ) );
+		assertFalse( PostTypes::isWritable( 'radio' ) );
+		assertFalse( PostTypes::isWritable( 'missing' ) );
 
 		assertSame( array( 'category' => array( 'post', 'radio' ), 'genre' => array( 'radio' ), 'post_tag' => array( 'post' ) ), Taxonomies::getAll() );
 		assertSame( array( 'category', 'genre', 'post_tag' ), Taxonomies::getNames() );
@@ -60,6 +73,9 @@ test( '主题无有效配置时使用内置 post/page/category/post_tag', functi
 
 		assertSame( array( 'post' => 'id', 'page' => 'post_name' ), PostTypes::getAll() );
 		assertSame( array( 'post', 'page' ), PostTypes::getNames() );
+		assertSame( array( 'post', 'page' ), PostTypes::getWritableNames() );
+		assertTrue( PostTypes::isWritable( 'post' ) );
+		assertTrue( PostTypes::isWritable( 'page' ) );
 		assertSame( array( 'category' => array( 'post' ), 'post_tag' => array( 'post' ) ), Taxonomies::getAll() );
 		assertSame( array( 'category', 'post_tag' ), Taxonomies::getNames() );
 		assertSame( array( 'category', 'post_tag' ), PostTypes::getTaxonomiesFor( 'post' ) );

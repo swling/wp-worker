@@ -4,7 +4,7 @@ declare( strict_types=1 );
 namespace App\Schema;
 
 /**
- * 项目的内容类型声明：全部 post_type 及其详情标识形态。
+ * 项目的内容类型声明：全部 post_type、详情标识形态与写入开关。
  *
  * 声明由 ContentSchema 合并内置基础与主题 config.php 后提供；本类只提供读取，
  * 并负责反查内容类型注册在哪些 taxonomy 上。不处理 URL、不查数据库。
@@ -28,12 +28,47 @@ final class PostTypes {
 	}
 
 	/**
+	 * 取全部内容类型的完整定义。
+	 * @return array<string, array<string, mixed>> post_type 到声明属性
+	 */
+	public static function getDefinitions(): array {
+		return ContentSchema::getConfig()['post_type_definitions'];
+	}
+
+	/**
 	 * 判断内容类型是否已声明。
 	 * @param string $postType 内容类型
 	 * @return bool 已声明返回 true
 	 */
 	public static function has( string $postType ): bool {
 		return isset( static::getAll()[ $postType ] );
+	}
+
+	/**
+	 * 判断内容类型是否允许经写接口创建；未声明或显式关闭时返回 false。
+	 * @param string $postType 内容类型
+	 * @return bool 允许写入返回 true
+	 */
+	public static function isWritable( string $postType ): bool {
+		$definition = static::getDefinitions()[ $postType ] ?? array();
+
+		return (bool) ( $definition['writable'] ?? false );
+	}
+
+	/**
+	 * 取允许写入的内容类型名，保持声明顺序。
+	 * @return array<int, string> 可写类型列表
+	 */
+	public static function getWritableNames(): array {
+		$names = array();
+
+		foreach ( static::getDefinitions() as $postType => $definition ) {
+			if ( ! empty( $definition['writable'] ) ) {
+				$names[] = $postType;
+			}
+		}
+
+		return $names;
 	}
 
 	/**

@@ -8,6 +8,7 @@ declare( strict_types=1 );
  * post_types.<name>.url_identifier：详情 URL 的唯一标识字段，id 或 post_name。
  * post_types.<name>.url_prefix：详情 URL 的第一段；空串表示根目录单段页面 /{post_name}，
  * 此时 url_identifier 必须是 post_name。
+ * post_types.<name>.writable：是否允许经写接口创建，缺省为 true。
  * URL 第一段与 taxonomy 同名时 taxonomy 优先，该类型详情页不可达，命名时避免重名。
  */
 return [

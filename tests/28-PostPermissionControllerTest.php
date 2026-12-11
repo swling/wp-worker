@@ -19,6 +19,7 @@ namespace App\Theme\Permission {
 namespace {
 	use App\Http\HttpException;
 	use App\Permission\PostPermissionController;
+	use App\Schema\PostTypes;
 
 	test( '默认 PPC 实例按内容类型解析主题子类', function (): void {
 		$blocked = PostPermissionController::getInstance( 'blocked' );
@@ -90,21 +91,67 @@ namespace {
 		}
 	} );
 
-	test( '主题 PPC 的拒绝在 post/insert 端到端生效', function (): void {
-		$database   = postActionFixture( array( 7 => array( 'author' ) ) );
-		$allowTypes = static fn ( array $types ): array => array( 'post', 'page', 'blocked' );
-		add_filter( 'wkr_allowed_post_types', $allowTypes );
+	test( '写动作类型白名单以声明为准，过滤器只能收窄', function (): void {
+		$theme    = 'ppc_whitelist_test';
+		$previous = $_SERVER['WKR_THEME'] ?? null;
 
 		try {
-			$body = postAction(
-				$database,
-				'/api/action/post/insert',
-				7,
-				array( 'post' => array( 'post_title' => 'Blocked', 'post_type' => 'blocked' ) )
-			);
+			tempTheme( $theme, "<?php\nreturn [ 'post_types' => [ 'claim' => [ 'url_identifier' => 'id', 'url_prefix' => 'claim' ] ] ];\n" );
+			$_SERVER['WKR_THEME'] = $theme;
+
+			$ppc = PostPermissionController::getInstance( 'post' );
+			assertTrue( PostTypes::isWritable( 'claim' ) );
+			assertTrue( in_array( 'claim', PostTypes::getWritableNames(), true ) );
+			$ppc->guardTypeAllowed( 'claim' );
+
+			$widening = static fn ( array $types ): array => array( 'post', 'page', 'missing' );
+			add_filter( 'wkr_allowed_post_types', $widening );
+			try {
+				$caught = null;
+				try {
+					$ppc->guardTypeAllowed( 'missing' );
+				} catch ( HttpException $e ) {
+					$caught = $e;
+				}
+				assertTrue( $caught instanceof HttpException );
+				assertSame( 400, $caught->status );
+				assertSame( 'invalid_post_type', $caught->errorCode );
+			} finally {
+				remove_filter( 'wkr_allowed_post_types', $widening );
+			}
+
+			$narrowing = static fn ( array $types ): array => array( 'post' );
+			add_filter( 'wkr_allowed_post_types', $narrowing );
+			try {
+				$caught = null;
+				try {
+					$ppc->guardTypeAllowed( 'claim' );
+				} catch ( HttpException $e ) {
+					$caught = $e;
+				}
+				assertTrue( $caught instanceof HttpException );
+				assertSame( 400, $caught->status );
+				assertSame( 'invalid_post_type', $caught->errorCode );
+			} finally {
+				remove_filter( 'wkr_allowed_post_types', $narrowing );
+			}
 		} finally {
-			remove_filter( 'wkr_allowed_post_types', $allowTypes );
+			if ( $previous === null ) {
+				unset( $_SERVER['WKR_THEME'] );
+			} else {
+				$_SERVER['WKR_THEME'] = $previous;
+			}
 		}
+	} );
+
+	test( '主题 PPC 的拒绝在 post/insert 端到端生效', function (): void {
+		$database = postActionFixture( array( 7 => array( 'author' ) ) );
+		$body     = postAction(
+			$database,
+			'/api/action/post/insert',
+			7,
+			array( 'post' => array( 'post_title' => 'Blocked', 'post_type' => 'blocked' ) )
+		);
 
 		assertSame( 403, $body['status'] );
 		assertSame( 'blocked_by_theme', $body['error']['code'] );

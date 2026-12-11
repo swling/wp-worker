@@ -61,7 +61,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 
 文章发布、编辑、状态与删除的权限集中在 `src/Permission/PostPermissionController.php`（PPC），写动作与编辑装载只调用它，不再各自判断。PPC 挂三个既有 filter，规则由部署裁决，核心不写死：
 
-- `wkr_allowed_post_types`（filter）：`checkCreate()` / `guardTypeAllowed()` 调用，值为 `array( 'post', 'page' )`。回调返回允许经接口写入的内容类型数组；不在白名单内的类型按 400 拒绝。
+- `wkr_allowed_post_types`（filter）：`checkCreate()` / `guardTypeAllowed()` 调用，值为 `PostTypes::getWritableNames()`，即主题声明中 `writable` 为 true 的类型。回调只能从该列表里收窄；未声明、`writable=false` 或被回调移除的类型按 400 拒绝。
 - `wkr_insert_post_status`（filter）：`resolveStatus()` 调用，第一参数为 PPC 按常规发布模型算出的默认 `post_status`（匿名 pending；持有 `publish_posts` 的用户按请求状态、未指定则 publish；普通用户公开发布态 publish / future 降级 pending，private 与草稿等非公开状态尊重请求），`acceptedArgs=3` 再收 post 分区 `$postFields` 与文章 ID `$postId`（新建为 0）。回调返回最终写库的 `post_status`；这是常规情况之外的部署定制点，不挂回调即用默认策略。终态仍要过 PPC 的发布能力守卫：无 `publish_posts` 时写 `publish` 或 `future` 一律 403，过滤器不能用来放行定时发布（`future` 到点自动公开，等价于立即发布）。
 - `wkr_can_insert_post`（filter）：`guardCanInsert()` 调用，值为 `array( 'status' => 1, 'msg' => '' )`，`acceptedArgs=3` 再收 post 分区与文章 ID。回调返回 `status=0` 拒绝写入（403），`msg` 为拒绝原因（调用方原文，需自带多语言）；非 0 放行。
 - `wkr_ppc_instance`（filter）：`PostPermissionController::getInstance()` 调用，值为按内容类型解析出的 PPC 实例，`acceptedArgs=2` 再收内容类型。回调可替换实例，但必须仍是 `App\Permission\PostPermissionController` 子类，否则按 400 拒绝。主题也可直接定义 `App\Theme\Permission\PPC_{Type}` 子类覆盖该类型的权限，无需挂 filter。写动作在请求内按内容类型缓存实例，同类型只解析一次；匿名门禁走静态入口，不触发本 filter。

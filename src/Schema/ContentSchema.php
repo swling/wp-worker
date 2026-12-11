@@ -25,7 +25,7 @@ final class ContentSchema {
 
 	/**
 	 * 取解析后的内容模型配置。
-	 * @return array{taxonomy_post_types: array<string, array<int, string>>, post_type_url_identifier: array<string, string>, post_type_url_prefix: array<string, string>, home_post_types: array<int, string>, home_per_page: int, archive_per_page: int} 配置
+	 * @return array{taxonomy_post_types: array<string, array<int, string>>, post_type_url_identifier: array<string, string>, post_type_url_prefix: array<string, string>, post_type_definitions: array<string, array<string, mixed>>, home_post_types: array<int, string>, home_per_page: int, archive_per_page: int} 配置
 	 */
 	public static function getConfig(): array {
 		$theme = Theme::getName();
@@ -50,6 +50,7 @@ final class ContentSchema {
 		$identifiers = static::parseUrlIdentifiers( $merged['post_types'], $warnings );
 		$taxonomies  = static::parseTaxonomyPostTypes( $merged['taxonomies'], $identifiers, $warnings );
 		$prefixes    = static::parseUrlPrefixes( $merged['post_types'], $identifiers, $warnings );
+		$definitions = static::parsePostTypeDefinitions( $merged['post_types'], $identifiers, $warnings );
 		$perPage     = static::parsePerPage( $merged['per_page'], $warnings );
 
 		// URL 第一段同名时 taxonomy 优先：移除该类型的前缀映射，既不可路由也不生成链接。
@@ -69,6 +70,7 @@ final class ContentSchema {
 			'taxonomy_post_types'      => $taxonomies,
 			'post_type_url_identifier' => $identifiers,
 			'post_type_url_prefix'     => $prefixes,
+			'post_type_definitions'    => $definitions,
 			'home_post_types'          => static::parseHomePostTypes( $merged['home_post_types'], $identifiers, $warnings ),
 			'home_per_page'            => $perPage['home'],
 			'archive_per_page'         => $perPage['archive'],
@@ -191,10 +193,12 @@ final class ContentSchema {
 				'post' => array(
 					'url_identifier' => 'id',
 					'url_prefix'     => 'post',
+					'writable'       => true,
 				),
 				'page' => array(
 					'url_identifier' => 'post_name',
 					'url_prefix'     => '',
+					'writable'       => true,
 				),
 			),
 			'home_post_types' => array( static::DEFAULT_HOME_POST_TYPE ),
@@ -263,6 +267,41 @@ final class ContentSchema {
 		}
 
 		return $identifiers;
+	}
+
+	/**
+	 * 解析 post_types.<name>.writable，未声明时允许写入，非法值回落到允许。
+	 * 定义保留主题原始字段，只补齐 writable，其他属性仍由专用解析器消费。
+	 *
+	 * @param mixed $values 主题声明的原始 post_type 定义
+	 * @param array<string, string> $allowedTypes 合法的 post_type 到标识字段映射
+	 * @param array<int, string> $warnings 解析期收集的问题描述
+	 * @return array<string, array<string, mixed>> 归一化后的 post_type 定义
+	 */
+	private static function parsePostTypeDefinitions( mixed $values, array $allowedTypes, array &$warnings ): array {
+		if ( ! is_array( $values ) ) {
+			$warnings[] = 'post_types is not an array';
+
+			return array();
+		}
+
+		$definitions = array();
+		foreach ( $values as $type => $definition ) {
+			if ( ! isset( $allowedTypes[ $type ] ) || ! is_array( $definition ) ) {
+				continue;
+			}
+
+			$writable = $definition['writable'] ?? true;
+			if ( ! is_bool( $writable ) ) {
+				$warnings[] = 'post_types.' . $type . '.writable must be a boolean; default applied';
+				$writable   = true;
+			}
+
+			$definition['writable'] = $writable;
+			$definitions[ $type ]   = $definition;
+		}
+
+		return $definitions;
 	}
 
 	/**

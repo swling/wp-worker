@@ -5,6 +5,7 @@ namespace App\Permission;
 
 use App\Http\HttpException;
 use App\Schema\PostStatuses;
+use App\Schema\PostTypes;
 use function __;
 use function apply_filters;
 use function current_user_can;
@@ -20,8 +21,9 @@ use function is_user_logged_in;
  * 默认权限（保持阶段 2 的既有行为）：
  * - 新建：登录用户可投稿，匿名投稿按现有门禁放行并落待审；
  * - 编辑 / 更新 / 状态 / 删除：按对象作者归属用 edit_post / delete_post 判断；
- * - 公开状态（publish / future）需要 publish_posts；
- * - 部署定制继续走 wkr_allowed_post_types / wkr_can_insert_post / wkr_insert_post_status。
+ * - 发布态（publication）需要 publish_posts；
+ * - 可写类型由内容类型声明的 writable 决定，wkr_allowed_post_types 只用于收窄；
+ * - 其它部署定制继续走 wkr_can_insert_post / wkr_insert_post_status。
  *
  * 主题覆盖：定义 App\Theme\Permission\PPC_{Type} 子类，Type 为内容类型的驼峰形式。
  */
@@ -185,15 +187,15 @@ class PostPermissionController {
 	}
 
 	/**
-	 * 类型白名单：允许写入的类型由部署过滤器扩展。
+	 * 类型白名单：以内容类型声明的 writable 为准，部署过滤器只能收窄。
 	 *
 	 * @param string $postType 内容类型
 	 * @return void 无返回值，非法类型抛 400
 	 */
 	public function guardTypeAllowed( string $postType ): void {
-		$types = (array) apply_filters( 'wkr_allowed_post_types', array( 'post', 'page' ) );
+		$types = (array) apply_filters( 'wkr_allowed_post_types', PostTypes::getWritableNames() );
 
-		if ( ! in_array( $postType, $types, true ) ) {
+		if ( ! PostTypes::isWritable( $postType ) || ! in_array( $postType, $types, true ) ) {
 			throw HttpException::badRequest( 'invalid_post_type', sprintf( __( 'Invalid post type: %s', 'wkr' ), $postType ) );
 		}
 	}
