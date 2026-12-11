@@ -7,6 +7,12 @@ require __DIR__ . '/bootstrap.php';
 // FPM / CLI 下不存在。必须在读取任何请求级 superglobal 之前判断。
 $isWorker = ( $_SERVER['FRANKENPHP_WORKER'] ?? '' ) === '1';
 
+// 站点未安装（缺少 config.php）：把本次请求交给安装脚本，不在此装配应用、也不进入 worker 循环。
+if ( ! is_file( __DIR__ . '/config.php' ) ) {
+	require __DIR__ . '/install.php';
+	return;
+}
+
 // 应用只装配一次：worker 模式下由所有请求共享，启动失败时直接终止，不进入请求循环。
 try {
 	$app = \App\Application::create();

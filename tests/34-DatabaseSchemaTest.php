@@ -97,13 +97,17 @@ test( '已存在检测比对完整表名且保持声明顺序', static function 
 	assertSame( array(), DatabaseSchema::findExisting( $wpdb, array( 'posts', 'options', 'unrelated' ) ) );
 } );
 
-test( '安装入口走浏览器，表已存在返回 409 且逐条建表', static function (): void {
+test( '安装入口走浏览器：有数据中断、只建缺失表', static function (): void {
 	$source = (string) file_get_contents( dirname( __DIR__ ) . '/install.php' );
 
 	assertFalse( str_contains( $source, 'PHP_SAPI' ), '安装不应限制 CLI' );
-	assertTrue( str_contains( $source, 'Content-Type: text/plain' ), '浏览器入口应声明响应类型' );
+	assertTrue( str_contains( $source, 'Content-Type: text/html' ), '浏览器入口应声明响应类型' );
 	assertTrue( str_contains( $source, 'SHOW TABLES' ), '应先检查已存在的表' );
-	assertTrue( str_contains( $source, 'http_response_code( 409 )' ), '表已存在应返回 409' );
+	// 判据是「前缀表是否有行数据」，有数据即中止，而非「表是否存在」。
+	assertTrue( str_contains( $source, 'Installer::tablesHaveData' ), '有数据应中断' );
+	assertFalse( str_contains( $source, 'Installer::configExists' ), '不应再用 config.php 拦截安装' );
 	assertTrue( str_contains( $source, '$wpdb->query( $sql )' ), '应经 $wpdb 逐条建表' );
+	// 只建缺失表：已存在的表跳过（不 DROP/改写）。
+	assertTrue( str_contains( $source, 'in_array( $property, $existing' ), '应跳过已存在表、只建缺失' );
 	assertTrue( str_contains( $source, 'DatabaseSchema::statements' ), '应使用统一声明' );
 } );
