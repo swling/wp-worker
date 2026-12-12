@@ -46,11 +46,12 @@ abstract class Row {
 	protected bool $autoIncrement = true;
 
 	/**
-	 * 表内唯一的键（对齐 wnd WPDB_Row 的 object_cache_fields，需由子类声明）：
-	 * 字符串为单字段唯一（如 'user_login'），字符串数组为联合唯一元组（如
-	 * ['object_id', 'user_id', 'type', 'status']，全部字段等值才构成唯一身份）。
-	 * 声明后这些键的等值读升级为行级精确缓存：结果只随携带该键值的那一行变化，
-	 * 写库时按写入值反查清理，无需整表失效。仅在键确实唯一时声明，否则会读到脏数据。
+	 * 请求内行级缓存的身份字段（对齐 wnd WPDB_Row 的 object_cache_fields，
+	 * 需由子类声明）。字符串为单字段身份，字符串数组为联合身份元组；
+	 * 元组内全部字段等值才构成身份。声明后该等值读升级为行级精确缓存：
+	 * 结果只随携带该身份值的那一行变化，写库时按主键或写入值清理。
+	 * 只有字段组合能稳定定位一行、且写入后能正确清除对应缓存时才声明；
+	 * 普通索引或可对应多行的字段不能声明，否则会读到脏数据。
 	 * @var array<int, string|array<int, string>>
 	 */
 	protected array $uniqueKeys = array();
@@ -122,7 +123,7 @@ abstract class Row {
 		$rowData = $this->db->get( $this->table, $columns ?? '*', $where );
 		$rowData = is_array( $rowData ) && $rowData !== array() ? $rowData : null;
 
-		// 行级定位：主键等值读记 ids；声明在 $uniqueKeys 里的唯一字段等值读记 uniq
+		// 行级定位：主键等值读记 ids；声明在 $uniqueKeys 里的身份字段等值读记 uniq
 		// （命中时连同结果主键记 ids，空结果只记 uniq，由同值的后续 insert 清掉）。
 		// 其余条件读全表敏感，两者置 null。
 		$identity = RequestRowCache::readIdentity( $where, $rowData, $this->primaryKey, $this->uniqueKeys );

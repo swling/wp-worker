@@ -269,6 +269,21 @@ test( '行读请求内缓存：get / getBy / select 相同读不查库，写库�
 	assertSame( 'fresh', $posts2->get( $id2 )['post_title'] );
 } );
 
+test( '请求内缓存键忽略 where 顶层字段排列顺序', function (): void {
+	$forward = \App\DB\RequestRowCache::key(
+		'row',
+		array( 'post_type' => 'post', 'post_status' => 'publish' ),
+		null
+	);
+	$reverse = \App\DB\RequestRowCache::key(
+		'row',
+		array( 'post_status' => 'publish', 'post_type' => 'post' ),
+		null
+	);
+
+	assertSame( $forward, $reverse );
+} );
+
 test( '写库成功后清空请求内对象缓存，避免 loader runtime 留旧值', function (): void {
 	useConfig( cacheFixture( 'db_a' ) );
 	invalDb();

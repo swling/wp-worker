@@ -8,7 +8,8 @@ use App\DB\Row;
 /**
  * WordPress users 表。
  *
- * 只声明表配置与按用户标识查询的便捷方法；通用增删改查走 Row 基类。
+ * user_login 与 user_email 业务唯一，getByLogin / getByEmail 按单字段查，
+ * 两者都纳入请求内行级缓存的唯一键声明；通用增删改查走 Row 基类。
  */
 final class Users extends Row {
 	protected string $table      = 'users';
@@ -16,7 +17,7 @@ final class Users extends Row {
 	protected string $primaryKey = 'ID';
 
 	/** @var array<int, string|array<int, string>> */
-	protected array $uniqueKeys = array( 'user_login' );
+	protected array $uniqueKeys = array( 'user_login', 'user_email' );
 
 	/** @var array<int, string> */
 	protected array $required = array( 'user_login' );
