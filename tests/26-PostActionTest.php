@@ -9,6 +9,7 @@ use App\DB\RequestRowCache;
 use App\DB\Table\Posts;
 use App\DB\Table\PostMeta;
 use App\DB\Table\TermRelationships;
+use App\DB\Table\TermTaxonomy;
 use App\Http\Request;
 use App\Router;
 use App\Schema\PostStatuses;
@@ -926,4 +927,131 @@ test( '状态动作：主题新增的公开状态自动进发布态，作者不�
 		PostStatuses::reset();
 		error_reporting( $level );
 	}
+} );
+
+test( '提交空 term 分区清空全部分类并回写计数', function (): void {
+	$database   = postActionFixture( array( 7 => array( 'editor' ) ) );
+	$categoryId = (int) ( new TermService() )->create( array( 'taxonomy' => 'category', 'name' => 'News' ) );
+
+	$created = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post' => array( 'post_title' => 'With Term' ),
+			'term' => array( 'category' => array( $categoryId ) ),
+		)
+	);
+	assertSame( 200, $created['status'] );
+	$postId = (int) $created['data']['ID'];
+	assertSame( 1, count( ( new TermRelationships() )->select( array( 'object_id' => $postId ) ) ) );
+	assertSame( 1, (int) ( new TermTaxonomy() )->get( $categoryId )['count'] );
+
+	// 前端取消全部分类后提交 term: {}，空分区须透传到 Service 才会清空关联。
+	$cleared = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post' => array( 'ID' => $postId, 'post_title' => 'No Term' ),
+			'term' => array(),
+		)
+	);
+	assertSame( 200, $cleared['status'] );
+	assertSame( array(), ( new TermRelationships() )->select( array( 'object_id' => $postId ) ) );
+	assertSame( 0, (int) ( new TermTaxonomy() )->get( $categoryId )['count'] );
+} );
+
+test( '只提交 post 分区时保留已有分类', function (): void {
+	$database   = postActionFixture( array( 7 => array( 'editor' ) ) );
+	$categoryId = (int) ( new TermService() )->create( array( 'taxonomy' => 'category', 'name' => 'News' ) );
+
+	$created = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post' => array( 'post_title' => 'With Term' ),
+			'term' => array( 'category' => array( $categoryId ) ),
+		)
+	);
+	$postId = (int) $created['data']['ID'];
+
+	// 未提交 term 分区表示不动分类，不能因缺字段误清空。
+	$updated = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array( 'post' => array( 'ID' => $postId, 'post_title' => 'Title Only' ) )
+	);
+	assertSame( 200, $updated['status'] );
+	assertSame( 1, count( ( new TermRelationships() )->select( array( 'object_id' => $postId ) ) ) );
+	assertSame( 1, (int) ( new TermTaxonomy() )->get( $categoryId )['count'] );
+} );
+
+test( '提交空 meta 分区不误删既有 meta', function (): void {
+	$database = postActionFixture( array( 7 => array( 'editor' ) ) );
+
+	$created = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post' => array( 'post_title' => 'With Meta' ),
+			'meta' => array( 'views' => 5 ),
+		)
+	);
+	$postId = (int) $created['data']['ID'];
+	assertSame( '5', ( new PostMeta() )->getValue( $postId, 'views' ) );
+
+	// meta 为增量写入：空分区透传后不覆盖任何键，既有 meta 保留。
+	$updated = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post' => array( 'ID' => $postId, 'post_title' => 'Still Meta' ),
+			'meta' => array(),
+		)
+	);
+	assertSame( 200, $updated['status'] );
+	assertSame( '5', ( new PostMeta() )->getValue( $postId, 'views' ) );
+} );
+
+test( '待审副本提交空分类，审核通过后原文分类被清空', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ), 8 => array( 'editor' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Published', 'post_content' => 'Body', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
+	);
+	$categoryId = (int) ( new TermService() )->create( array( 'taxonomy' => 'category', 'name' => 'News' ) );
+	$database->connection()->insert( 'term_relationships', array( 'object_id' => 101, 'term_taxonomy_id' => $categoryId ) );
+	( new TermTaxonomy() )->update( array( 'count' => 1 ), array( 'term_taxonomy_id' => $categoryId ) );
+
+	$sourceId = 101;
+	assertSame( 1, count( ( new TermRelationships() )->select( array( 'object_id' => $sourceId ) ) ) );
+
+	// 作者改已发布内容落 pending 副本，空 term 分区须随副本透传（不提交 status 以避开发布门禁）。
+	$pending = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post' => array( 'ID' => $sourceId, 'post_title' => 'Edited' ),
+			'term' => array(),
+		)
+	);
+	assertSame( 200, $pending['status'], '作者编辑已发布内容落副本' );
+	$revisionId = (int) $pending['data']['ID'];
+	assertSame( 'revision', ( new Posts() )->get( $revisionId )['post_type'] );
+	assertSame( array(), ( new TermRelationships() )->select( array( 'object_id' => $revisionId ) ) );
+
+	$approved = postAction(
+		$database,
+		'/api/action/post/status',
+		8,
+		array( 'post' => array( 'ID' => $revisionId, 'post_status' => 'publish' ) )
+	);
+	assertSame( 200, $approved['status'], 'editor 审核通过副本' );
+	assertSame( array(), ( new TermRelationships() )->select( array( 'object_id' => $sourceId ) ) );
+	assertSame( 0, (int) ( new TermTaxonomy() )->get( $categoryId )['count'] );
 } );

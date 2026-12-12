@@ -169,10 +169,11 @@ final class Insert extends PostActionApi {
 	private function toServiceInput( array $input ): array {
 		$data = (array) $input['post'];
 
-		if ( is_array( $input['meta'] ) && $input['meta'] !== array() ) {
+		// 分区为 null 表示请求未提交、保持不动；空数组表示显式清空，需透传给 Service。
+		if ( is_array( $input['meta'] ) ) {
 			$data['meta'] = $input['meta'];
 		}
-		if ( is_array( $input['term'] ) && $input['term'] !== array() ) {
+		if ( is_array( $input['term'] ) ) {
 			$data['terms'] = $input['term'];
 		}
 
