@@ -4,7 +4,7 @@
 
 FrankenPHP worker 常驻模式
 
-- 入口：`worker.php`（内部 `require index.php`）。
+- 入口：`index.php`（文件末尾按 worker 身份进入循环）。
 - 生命周期：进程只启动一次，循环处理多个请求。
 - 进程内状态：跨请求保留，必须主动清理请求级状态。
 
@@ -109,12 +109,6 @@ FPM 下每个请求结束时 PHP 会销毁所有变量、释放内存、断开�
 ## 3. 关键实现说明
 
 ### 3.1 入口与请求循环
-
-`worker.php` 只做一件事：
-
-```php
-require __DIR__ . '/index.php';
-```
 
 两种模式共用 `index.php`，差异只在文件末尾的分支：
 
@@ -325,18 +319,18 @@ Redis 连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 
 
 ## 6. Worker 启动配置
 
-worker 入口是 `worker.php`，内容只有 `require __DIR__ . '/index.php';`。
+worker 入口就是 `index.php`，不需要单独的 worker 文件。
 
 独立二进制：
 
 ```bash
-frankenphp php-server --worker /path/to/worker.php --watch="/path/to/app/**/*.php"
+frankenphp php-server --worker /path/to/index.php --watch="/path/to/app/**/*.php"
 ```
 
 Docker：
 
 ```bash
-docker run -e FRANKENPHP_CONFIG="worker /app/worker.php" ...
+docker run -e FRANKENPHP_CONFIG="worker /app/index.php" ...
 ```
 
 请求上限通过 Caddyfile 的 `env` 传入（环境变量默认暴露到 `$_SERVER`）：
@@ -345,7 +339,7 @@ docker run -e FRANKENPHP_CONFIG="worker /app/worker.php" ...
 {
 	frankenphp {
 		worker {
-			file /app/worker.php
+			file /app/index.php
 			num 4
 			env MAX_REQUESTS 500
 		}

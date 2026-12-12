@@ -55,8 +55,8 @@ WordPress 官方把钩子的区别概括为：
 - 要让不同主题跑不同的 worker，在 FrankenPHP 按站点配置独立 worker 池并各自注入 `WKR_THEME`，
   见 `docs/15-多域名绑定配置.md`。
 
-`themes/default/` 与 `themes/classic/` 是两个演示主题，对 `wkr_posts_request`
-分别追加 `/* theme:default */` 与 `/* theme:classic */`，便于在日志里确认当前加载的主题。
+`themes/default/` 是内置主题，对 `wkr_posts_request` 追加 `/* theme:default */`，
+便于在日志里确认当前加载的主题；其他主题在自己的 `themes/{主题}/hooks.php` 里写各自的钩子。
 
 ## 4. 函数签名
 
