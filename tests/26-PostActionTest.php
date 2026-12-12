@@ -722,7 +722,7 @@ test( '编辑 revision 自身直接更新，不派生新副本', function (): vo
 	assertSame( 'Edited', ( new Posts() )->get( $revisionId )['post_title'] );
 } );
 
-test( 'editor 通过 revision 后正文/meta/分类恢复到原文，副本删除且 views 不回灌', function (): void {
+test( 'editor 通过 revision 后正文/meta/分类恢复到原文，副本删除', function (): void {
 	$database = postActionFixture(
 		array( 7 => array( 'author' ), 8 => array( 'editor' ) ),
 		array( array( 'ID' => 101, 'post_title' => 'Live', 'post_content' => 'Body', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
@@ -754,7 +754,7 @@ test( 'editor 通过 revision 后正文/meta/分类恢复到原文，副本删�
 	assertSame( 'publish', $source['post_status'] );
 	assertSame( null, ( new Posts() )->get( $revisionId ) );
 	assertSame( 'v', ( new PostMeta() )->getValue( 101, 'extra' ) );
-	assertSame( null, ( new PostMeta() )->getValue( 101, 'views' ) );
+	assertSame( '99', ( new PostMeta() )->getValue( 101, 'views' ) );
 	assertSame( 1, count( ( new TermRelationships() )->select( array( 'object_id' => 101 ) ) ) );
 } );
 

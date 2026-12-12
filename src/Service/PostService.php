@@ -262,7 +262,7 @@ final class PostService extends AbstractService {
 	/**
 	 * 审核通过：把 revision 的正文、meta、分类恢复到原文，再删除 revision。
 	 *
-	 * 对齐 wnd 的 Wnd_Post::restore_post_revision：views 是统计字段，不随副本回灌；
+	 * 对齐 wnd 的 Wnd_Post::restore_post_revision：正文、meta 与分类一并恢复；
 	 * 分类按 term_taxonomy_id 整组替换，删除副本时一并由 PostService::delete 清理关联。
 	 *
 	 * @param int    $revisionId revision ID
@@ -315,7 +315,7 @@ final class PostService extends AbstractService {
 	}
 
 	/**
-	 * 读取 revision 全部 meta，跳过 views 统计字段。
+	 * 读取 revision 全部 meta。
 	 * @param int $revisionId revision ID
 	 * @return array<string, mixed> meta 键到值的映射
 	 */
@@ -325,9 +325,6 @@ final class PostService extends AbstractService {
 		$meta = array();
 		foreach ( $rows as $row ) {
 			$key = (string) $row['meta_key'];
-			if ( $key === 'views' ) {
-				continue;
-			}
 			$meta[ $key ] = maybe_unserialize( $row['meta_value'] );
 		}
 
