@@ -6,7 +6,7 @@ declare( strict_types=1 );
  *
  * 调用形式与 WP 一致：__( 原文, 域 ) / _e() / esc_html__() / esc_html_e() / _n()。
  * 代码里的原文统一用英文，译文在 PHP 渲染阶段写入 HTML，浏览器端不做翻译。
- * 词表按目标语言命名：后台域 wkr 放 languages/wkr/{locale}.php，前台主题用自己的
+ * 词表按目标语言命名：后台核心域放 languages/{locale}.php，前台主题用自己的
  * 主题名作域放 themes/{主题}/languages/{locale}.php，返回「英文原文 => 该语言译文」映射。
  * 英文是原文语言，不需要 en_US 词表；中文译文在 zh_CN 词表，未收录的原文原样返回。
  * 语言来源依次为 GET lang、cookie wkr_lang、Accept-Language 首选、默认 zh_CN；
@@ -177,7 +177,7 @@ function wkr_read_strings( string $file ): array {
 }
 
 /**
- * @param string $domain 词表域，对应 languages/{domain} 目录
+ * @param string $domain 词表域，wkr 为核心域读 languages/{locale}.php，其余为主题域
  * @return array<string, string> 当前语言的原文到译文映射
  */
 function wkr_strings( string $domain = 'default' ): array {
@@ -195,7 +195,7 @@ function wkr_strings( string $domain = 'default' ): array {
 
 	$root  = dirname( __DIR__, 2 );
 	$file  = $domain === 'wkr'
-		? $root . '/languages/wkr/' . $locale . '.php'
+		? $root . '/languages/' . $locale . '.php'
 		: $root . '/themes/' . $domain . '/languages/' . $locale . '.php';
 	$cache[ $key ] = wkr_read_strings( $file );
 
