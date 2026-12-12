@@ -12,10 +12,12 @@
  *     route: array{path: string, type: string, params: array<string, mixed>}
  * } $view
  */
-$debug    = \App\Config::fromFile()->debug;
-$duration = round( ( microtime( true ) - ( $_SERVER['REQUEST_TIME_FLOAT'] ?? microtime( true ) ) ) * 1000, 3 );
-$queries  = $debug && isset( $GLOBALS['wpdb'] ) ? $GLOBALS['wpdb']->medoo()->loggedQueries() : array();
-$format   = static function ( mixed $value ): string {
+$debug        = \App\Config::fromFile()->debug;
+$duration     = round( ( microtime( true ) - ( $_SERVER['REQUEST_TIME_FLOAT'] ?? microtime( true ) ) ) * 1000, 3 );
+$memoryMb     = round( memory_get_usage() / 1048576, 2 );
+$phpFileCount = count( get_included_files() );
+$queries      = $debug && isset( $GLOBALS['wpdb'] ) ? $GLOBALS['wpdb']->medoo()->loggedQueries() : array();
+$format       = static function ( mixed $value ): string {
 	if ( $value === null ) {
 		return 'null';
 	}
@@ -33,6 +35,7 @@ $format   = static function ( mixed $value ): string {
 <footer>
 <p><?= htmlspecialchars( $view['theme'], ENT_QUOTES, 'UTF-8' ) ?> · <?= __( 'Common footer', 'default' ) ?></p>
 <p><?= __( 'Time: ', 'default' ) ?><?= sprintf( '%.3f', $duration ) ?> ms</p>
+<p><?= __( 'Memory: ', 'default' ) ?><?= sprintf( '%.2f', $memoryMb ) ?> M · <?= __( 'PHP files: ', 'default' ) ?><?= $phpFileCount ?></p>
 <?php if ( $debug ) : ?>
 <style>
 .wkr-sql { width: 100%; border-collapse: collapse; table-layout: fixed; }
