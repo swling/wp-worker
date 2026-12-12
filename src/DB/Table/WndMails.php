@@ -13,7 +13,7 @@ use App\DB\Row;
  * 主题、正文与发送时间，发件人由调用上下文填充，status 与 read_at 带默认值，
  * 均不要求调用方提供。
  */
-final class Mails extends Row {
+final class WndMails extends Row {
 	protected string $table      = 'wnd_mails';
 	protected string $object     = 'mail';
 	protected string $primaryKey = 'ID';

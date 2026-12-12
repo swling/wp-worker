@@ -12,7 +12,7 @@ use App\DB\Row;
  * required 对齐插件的 required_columns：post_id 与起始日期 last_viewed_date，
  * 其余统计列带默认值，不要求调用方提供。
  */
-final class Analyses extends Row {
+final class WndAnalyses extends Row {
 	protected string $table      = 'wnd_analyses';
 	protected string $object     = 'analysis';
 	protected string $primaryKey = 'ID';

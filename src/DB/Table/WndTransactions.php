@@ -12,7 +12,7 @@ use App\DB\Row;
  * uniqueKeys 只声明真正能定位单行的 slug；object_uts 是普通复合索引，
  * 可对应多条交易，不作为单行缓存身份。
  */
-final class Transactions extends Row {
+final class WndTransactions extends Row {
 	protected string $table      = 'wnd_transactions';
 	protected string $object     = 'transaction';
 	protected string $primaryKey = 'ID';

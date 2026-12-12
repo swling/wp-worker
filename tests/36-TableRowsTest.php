@@ -2,13 +2,13 @@
 declare( strict_types=1 );
 
 use App\DB\Row;
-use App\DB\Table\Analyses;
-use App\DB\Table\Attachments;
-use App\DB\Table\Auths;
+use App\DB\Table\WndAnalyses;
+use App\DB\Table\WndAttachments;
+use App\DB\Table\WndAuths;
 use App\DB\Table\CommentMeta;
 use App\DB\Table\Comments;
 use App\DB\Table\Links;
-use App\DB\Table\Mails;
+use App\DB\Table\WndMails;
 use App\DB\Table\Options;
 use App\DB\Table\PostMeta;
 use App\DB\Table\Posts;
@@ -16,7 +16,7 @@ use App\DB\Table\TermMeta;
 use App\DB\Table\TermRelationships;
 use App\DB\Table\TermTaxonomy;
 use App\DB\Table\Terms;
-use App\DB\Table\Transactions;
+use App\DB\Table\WndTransactions;
 use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
 use App\DB\Table\WndTerms;
@@ -44,13 +44,13 @@ function tableRowClasses(): array {
 		'term_relationships' => TermRelationships::class,
 		'users'              => Users::class,
 		'usermeta'           => UserMeta::class,
-		'wnd_auths'          => Auths::class,
+		'wnd_auths'          => WndAuths::class,
 		'wnd_terms'          => WndTerms::class,
 		'wnd_users'          => WndUsers::class,
-		'wnd_transactions'   => Transactions::class,
-		'wnd_mails'          => Mails::class,
-		'wnd_analyses'       => Analyses::class,
-		'wnd_attachments'    => Attachments::class,
+		'wnd_transactions'   => WndTransactions::class,
+		'wnd_mails'          => WndMails::class,
+		'wnd_analyses'       => WndAnalyses::class,
+		'wnd_attachments'    => WndAttachments::class,
 	);
 }
 

@@ -11,7 +11,7 @@ use App\DB\Row;
  * 与 wnd-frontend 共用同一张表：(type, identifier) 为复合唯一索引，
  * 第三方 openID 绑定写在这里，老站点已有的绑定无需迁移即可用于本服务登录。
  */
-final class Auths extends Row {
+final class WndAuths extends Row {
 	protected string $table      = 'wnd_auths';
 	protected string $object     = 'auth';
 	protected string $primaryKey = 'ID';

@@ -3,7 +3,6 @@ declare( strict_types=1 );
 
 use App\Auth\SocialLogin;
 use App\DB\LoggedMedoo;
-use App\DB\Table\Auths;
 use App\DB\Table\Options;
 use App\DB\Table\PostMeta;
 use App\DB\Table\Posts;
@@ -12,6 +11,7 @@ use App\DB\Table\Terms;
 use App\DB\Table\TermTaxonomy;
 use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
+use App\DB\Table\WndAuths;
 use App\DB\Table\Wpdb;
 use App\Service\PostService;
 use App\Service\OptionService;
@@ -505,7 +505,7 @@ test( 'SocialLogin 经 UserService 建用户并写齐角色与头像', function 
 	assertSame( array( 'author' => true ), $meta->getValue( $userId, 'wp_capabilities' ) );
 	assertSame( '0', $meta->getValue( $userId, 'wp_user_level' ) );
 	assertSame( 'https://example.com/a.png', $meta->getWndMeta( $userId, 'avatar_url' ) );
-	assertSame( $userId, (int) ( new Auths() )->find( array( 'type' => 'google', 'identifier' => 'g-123' ) )['user_id'] );
+	assertSame( $userId, (int) ( new WndAuths() )->find( array( 'type' => 'google', 'identifier' => 'g-123' ) )['user_id'] );
 
 	assertSame( $userId, SocialLogin::login( 'google', array( 'open_id' => 'g-123' ) ) );
 	assertSame( 1, ( new Users() )->count() );
@@ -526,7 +526,7 @@ test( 'SocialLogin 邮箱被占用时拒绝创建新用户与绑定', function (
 		)
 	);
 	assertSame( 1, ( new Users() )->count() );
-	assertSame( null, ( new Auths() )->find( array( 'type' => 'google', 'identifier' => 'g-99' ) ) );
+	assertSame( null, ( new WndAuths() )->find( array( 'type' => 'google', 'identifier' => 'g-99' ) ) );
 } );
 
 test( 'SocialLogin 邮箱格式非法时拒绝创建新用户', function (): void {

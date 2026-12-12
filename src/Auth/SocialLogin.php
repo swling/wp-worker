@@ -3,9 +3,9 @@ declare( strict_types=1 );
 
 namespace App\Auth;
 
-use App\DB\Table\Auths;
 use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
+use App\DB\Table\WndAuths;
 use App\Service\UserService;
 use PDOException;
 use Exception;
@@ -47,7 +47,7 @@ final class SocialLogin {
 			throw new Exception( 'invalid_social_identity' );
 		}
 
-		$auths  = new Auths();
+		$auths  = new WndAuths();
 		$record = $auths->find(
 			array(
 				'type'       => $type,
@@ -91,7 +91,7 @@ final class SocialLogin {
 					(string) ( $options['email'] ?? '' )
 				);
 
-				$bound = ( new Auths() )->insert(
+				$bound = ( new WndAuths() )->insert(
 					array(
 						'user_id'    => $userId,
 						'identifier' => $openId,
@@ -107,7 +107,7 @@ final class SocialLogin {
 			} );
 		} catch ( PDOException $e ) {
 			// 唯一键冲突说明另一个请求已建好绑定，回查复用该用户。
-			$record = ( new Auths() )->find(
+			$record = ( new WndAuths() )->find(
 				array(
 					'type'       => $type,
 					'identifier' => $openId,

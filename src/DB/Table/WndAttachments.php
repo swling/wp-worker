@@ -12,7 +12,7 @@ use App\DB\Row;
  * attachment_id 均为普通索引，无唯一键。required 对齐插件的 required_columns：
  * 只要求文件路径与 MIME 类型，关联 ID 与时间由写入方按需补充。
  */
-final class Attachments extends Row {
+final class WndAttachments extends Row {
 	protected string $table      = 'wnd_attachments';
 	protected string $object     = 'attachment';
 	protected string $primaryKey = 'ID';
