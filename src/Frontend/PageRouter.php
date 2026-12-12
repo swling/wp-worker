@@ -20,6 +20,9 @@ final class PageRouter {
 	/** 管理面板路径：URL 前缀与站点根目录下的模板目录名共用这一处定义。 */
 	public const ADMIN_PATH = '/dashboard';
 
+	/** 系统设置路径：独立于管理面板，仅管理员可访问。 */
+	public const SETTINGS_PATH = '/settings';
+
 	private readonly ContentResolver $resolver;
 
 	/**
@@ -39,6 +42,10 @@ final class PageRouter {
 
 		if ( static::isAdminPath( $path ) ) {
 			return $this->renderAdmin( $request );
+		}
+
+		if ( static::isSettingsPath( $path ) ) {
+			return $this->renderSettings( $request );
 		}
 
 		$segments = static::split( $path );
@@ -224,6 +231,28 @@ final class PageRouter {
 	}
 
 	/**
+	 * 系统设置页：独立外壳，只给管理员；配置组由 GET group 选择，模板加载对应表单。
+	 *
+	 * @param Request $request 当前请求
+	 * @return Response 设置页 HTML 响应，非管理员 403
+	 */
+	private function renderSettings( Request $request ): Response {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return Response::raw( '<h1>403</h1>', 'text/html; charset=utf-8', 403 );
+		}
+
+		$vars = static::makeVars(
+			$request,
+			'settings',
+			array( 'group' => $request->queryString( 'group', '' ) ?? '' ),
+			false
+		);
+		$vars['settingsPath'] = static::SETTINGS_PATH;
+
+		return PageRenderer::render( dirname( __DIR__, 2 ) . static::SETTINGS_PATH . '/index.php', $vars );
+	}
+
+	/**
 	 * 404：使用主题自己的 pages/404.php，缺失时由渲染器给简易正文。
 	 * @param Request $request 当前请求
 	 * @return Response 404 HTML 响应
@@ -295,6 +324,15 @@ final class PageRouter {
 	 */
 	public static function isAdminPath( string $path ): bool {
 		return $path === static::ADMIN_PATH || str_starts_with( $path, static::ADMIN_PATH . '/' );
+	}
+
+	/**
+	 * 系统设置路径识别；Application 的入口分流也用这一处规则。
+	 * @param string $path 请求路径
+	 * @return bool 是否系统设置路径
+	 */
+	public static function isSettingsPath( string $path ): bool {
+		return $path === static::SETTINGS_PATH || str_starts_with( $path, static::SETTINGS_PATH . '/' );
 	}
 
 	/**

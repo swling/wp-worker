@@ -142,7 +142,7 @@ final class Application {
 	 * @return bool true 走 API 路由，false 走前端路由
 	 */
 	public static function isApiPath( string $path, bool $apiOnly ): bool {
-		if ( PageRouter::isAdminPath( $path ) ) {
+		if ( PageRouter::isAdminPath( $path ) || PageRouter::isSettingsPath( $path ) ) {
 			return false;
 		}
 

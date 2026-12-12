@@ -158,7 +158,7 @@ function frontendResponse( string $uri, string $theme = 'default', array $option
 		}
 	}
 
-	if ( PageRouter::isAdminPath( $uri ) ) {
+	if ( PageRouter::isAdminPath( $uri ) || PageRouter::isSettingsPath( $uri ) ) {
 		dashboardAdminIdentity();
 	}
 
@@ -415,6 +415,53 @@ test( '管理面板外壳引入 Bulma 与前端架构资源', function (): void 
 	assertFalse( str_contains( $body, 'wkrAdminE' ) );
 } );
 
+test( '系统设置页独立渲染，GET group 切换对应表单', function (): void {
+	$general = frontendBody( PageRouter::SETTINGS_PATH );
+	$email   = frontendBody( PageRouter::SETTINGS_PATH, 'default', true, array( 'group' => 'email' ) );
+
+	assertTrue( str_contains( $general, '<title>系统设置</title>' ) );
+	assertTrue( str_contains( $general, 'href="/settings?group=general"' ) );
+	assertTrue( str_contains( $general, 'href="/settings?group=accesskey"' ) );
+	assertTrue( str_contains( $general, 'href="/settings?group=sms"' ) );
+	assertTrue( str_contains( $general, 'href="/settings?group=oss"' ) );
+	assertTrue( str_contains( $general, 'href="/settings?group=optimize"' ) );
+	assertTrue( str_contains( $general, 'v-model.trim="form.front_page"' ) );
+	assertFalse( str_contains( $general, 'v-model.trim="form.aliyun_dm_account"' ) );
+	assertTrue( str_contains( $email, 'v-model.trim="form.aliyun_dm_account"' ) );
+	assertFalse( str_contains( $email, 'v-model.trim="form.front_page"' ) );
+	assertTrue( str_contains( $email, '"group":"email","optionName":"wnd","savedText":"已保存","locale":"zh_CN"' ) );
+	assertTrue( str_contains( $email, 'id="settings-locale"' ) );
+	assertTrue( str_contains( $email, 'id="settings-logout"' ) );
+	assertTrue( str_contains( $email, 'fa-right-from-bracket' ) );
+	assertTrue( str_contains( $email, 'aria-label="退出"' ) );
+	assertTrue( str_contains( $email, 'vue.global.prod.js' ) );
+	assertTrue( str_contains( $email, '/assets/wkr.js' ) );
+	assertTrue( str_contains( $email, PageRouter::SETTINGS_PATH . '/app.js' ) );
+	assertFalse( str_contains( $email, '/forms/email/script.js' ) );
+	assertFalse( str_contains( $email, '/forms/email/view.php' ) );
+} );
+
+test( '系统设置未知分组回落首个表单，页面不经主题外壳', function (): void {
+	$body = frontendBody( PageRouter::SETTINGS_PATH, 'default', true, array( 'group' => 'unknown' ) );
+
+	assertTrue( str_contains( $body, 'v-model.trim="form.front_page"' ) );
+	assertFalse( str_contains( $body, 'default · 公共页脚' ) );
+} );
+
+test( '系统设置仅管理员可访问', function (): void {
+	$values                = fixtureConfig();
+	$values['db']['type']  = 'sqlite';
+	$values['db']['database'] = ':memory:';
+	$config                = Config::fromArray( $values );
+
+	Token::configure( $config );
+	Auth::configure( $config );
+
+	$response = ( new PageRouter() )->dispatch( frontendRequest( PageRouter::SETTINGS_PATH, 'default' ) );
+
+	assertSame( 403, $response->status() );
+} );
+
 test( '列表每页条数默认 20，可用 filter 定制且至少为 1', function (): void {
 	assertTrue( str_contains( frontendBody( PageRouter::ADMIN_PATH ), 'window.WKR_ADMIN_PER_PAGE = 20;' ) );
 
@@ -532,6 +579,8 @@ test( '管理面板语言由 filter 切换并进入词条与页面语言', funct
 test( '入口分流：admin 恒定走前端，api_only 其余路径走 API', function (): void {
 	assertFalse( Application::isApiPath( PageRouter::ADMIN_PATH, false ) );
 	assertFalse( Application::isApiPath( PageRouter::ADMIN_PATH . '/settings', true ) );
+	assertFalse( Application::isApiPath( PageRouter::SETTINGS_PATH, true ) );
+	assertFalse( Application::isApiPath( PageRouter::SETTINGS_PATH . '/forms/general.php', true ) );
 	assertFalse( Application::isApiPath( '/', false ) );
 	assertFalse( Application::isApiPath( '/category/news', false ) );
 	assertTrue( Application::isApiPath( '/api/query/posts', false ) );

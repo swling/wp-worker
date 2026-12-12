@@ -149,6 +149,9 @@ foreach ( wkr_locales() as $locale ) {
 				<option v-for="item in locales" :key="item.value" :value="item.value">{{ item.label }}</option>
 			</select>
 		</span>
+		<?php if ( has_role_or_higher( 'admin' ) ) : ?>
+		<a class="button is-ghost" href="<?= htmlspecialchars( \App\Frontend\PageRouter::SETTINGS_PATH, ENT_QUOTES, 'UTF-8' ) ?>"><?= esc_html__( 'System settings', 'wkr' ) ?></a>
+		<?php endif; ?>
 		<button v-if="loggedIn" class="button is-ghost" type="button" aria-label="<?= esc_attr__( 'Log out', 'wkr' ) ?>" title="<?= esc_attr__( 'Log out', 'wkr' ) ?>" @click="logout">
 			<i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
 		</button>
