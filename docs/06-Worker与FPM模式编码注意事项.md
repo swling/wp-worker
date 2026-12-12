@@ -245,8 +245,8 @@ public function handle(): void {
 
 **全局静态状态清单**（详见 `RequestState` 类注释）：
 
-- 请求级，集中清理：语言解析结果、查询命中统计、运行时对象缓存、请求行缓存，由 `RequestState::reset()` 在每请求开头统一清。
-- 请求级，就地清理：当前用户与令牌标记由 `Auth::configure()` / `Token::configure()` 注入配置时重置，日志上下文由 `Logger::setRequest()` 覆盖，SQL 日志由 `Database::resetLog()` 清。
+- 请求级，集中清理：语言解析结果、查询命中统计、运行时对象缓存、请求行缓存、日志上下文（`Logger::$context`），由 `RequestState::reset()` 在每请求开头统一清。
+- 请求级，就地清理：当前用户与令牌标记由 `Auth::configure()` / `Token::configure()` 注入配置时重置，SQL 日志由 `Database::resetLog()` 清。
 - 进程级，不按请求清：内容模型配置按主题名缓存、文章状态表与内容类型/分类法声明只存英文原文，词表按语言与域缓存，Redis 与数据库连接按配置复用，钩子表启动期锁定，worker 请求计数按进程累计。这些由启动期注册或 `configure()` 注入，清掉会破坏复用；译文只在展示层按需生成，不进入声明缓存。
 
 ### 3.5 数据库连接的复用与重置

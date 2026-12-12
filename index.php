@@ -20,7 +20,7 @@ try {
 	// 启动期错误（如缺少 config.php）：输出纯文本提示，避免泄露堆栈或进入 worker 循环。
 	http_response_code( 500 );
 	header( 'Content-Type: text/plain; charset=utf-8' );
-	echo '应用启动失败：' . $e->getMessage() . PHP_EOL;
+	echo 'Application failed to start:' . $e->getMessage() . PHP_EOL;
 	error_log( (string) $e );
 
 	// worker 以非零码退出，让 FrankenPHP 按指数退避重启；避免退出码 0 触发的快速重启风暴。
@@ -36,7 +36,8 @@ $handler = static function () use ( $app ): void {
 	try {
 		$app->handle();
 	} catch ( \Throwable $e ) {
-		error_log( (string) $e );
+		// worker 模式下 set_exception_handler 只在脚本结束时触发，漏网异常在此显式交给 Logger 落盘。
+		\App\Logging\Logger::exception( $e );
 
 		http_response_code( 500 );
 		echo 'Internal Server Error';

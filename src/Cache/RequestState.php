@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Cache;
 
 use App\DB\RequestRowCache;
+use App\Logging\Logger;
 use function wkr_locale_reset;
 
 /**
@@ -17,12 +18,12 @@ use function wkr_locale_reset;
  * - 语言解析结果（wkr_locale_cache），由 wkr_locale_reset() 清；
  * - 查询统计（QueryCache::$meta），由 resetStats() 清；
  * - 运行时对象缓存（ObjectCache::$runtime），由 resetRuntime() 清；
- * - 请求行缓存（RequestRowCache::$entries），由 reset() 清。
+ * - 请求行缓存（RequestRowCache::$entries），由 reset() 清；
+ * - 日志上下文（Logger::$context），由 resetContext() 清，避免 setRequest() 之前触发错误时带上上一请求的客户端信息。
  *
  * 不收在此处的请求级状态（清理依赖请求上下文，留在各自装配步骤）：
  * - 当前用户（Auth::$current）与令牌标记（Token 的续签、签发、cookie 状态），
  *   由 Auth::configure() / Token::configure() 在注入配置时一并重置；
- * - 日志上下文（Logger::$context）由 setRequest() 覆盖；
  * - SQL 日志由 Database::resetLog() 在取得连接后清。
  *
  * 进程级状态不按请求清，由 configure() 注入或启动期锁定：
@@ -41,5 +42,6 @@ final class RequestState {
 		QueryCache::resetStats();
 		ObjectCache::resetRuntime();
 		RequestRowCache::reset();
+		Logger::resetContext();
 	}
 }

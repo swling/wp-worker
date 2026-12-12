@@ -5,6 +5,7 @@ use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
 use App\Cache\RequestState;
 use App\DB\RequestRowCache;
+use App\Logging\Logger;
 
 /**
  * 请求级缓存集中清理：RequestState::reset() 一处收拢 locale、查询统计、
@@ -56,4 +57,15 @@ test( 'RequestState::reset() 重置查询统计到初始值', static function ()
 	RequestState::reset();
 
 	assertSame( array( 'cache' => 'none' ), QueryCache::meta(), '统计被集中清理重置' );
+} );
+
+test( 'RequestState::reset() 清空跨请求的日志上下文', static function (): void {
+	// Logger::$context 是跨请求常驻的私有静态态，setRequest() 之前触发错误会带上上一请求的客户端信息，
+	// 故纳入集中清理。用反射读写，避免依赖真实 Request 与落盘。
+	$context = ( new ReflectionClass( Logger::class ) )->getProperty( 'context' );
+	$context->setValue( null, 'Request from 203.0.113.9. @old' );
+
+	RequestState::reset();
+
+	assertSame( '', $context->getValue(), '日志上下文被集中清理重置' );
 } );

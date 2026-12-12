@@ -40,6 +40,15 @@ final class Logger {
 	}
 
 	/**
+	 * worker 常驻模式下清空日志上下文：$context 是跨请求的静态态，
+	 * 在每请求 setRequest() 之前若触发错误，会带上上一请求的客户端信息，故由 RequestState 每请求开头清。
+	 * @return void 无返回值
+	 */
+	public static function resetContext(): void {
+		static::$context = '';
+	}
+
+	/**
 	 * @param string $message 错误描述
 	 * @return void 无返回值
 	 */

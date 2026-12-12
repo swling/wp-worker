@@ -236,9 +236,9 @@ test( '主入口保持原结构，仅在装配前增加未安装转交', static 
 	$source = (string) file_get_contents( dirname( __DIR__ ) . '/index.php' );
 
 	assertTrue( str_contains( $source, "require __DIR__ . '/bootstrap.php'" ) );
-	// 保留原作者的变量名与文案：处理器仍叫 $handler，启动失败仍是中文提示。
+	// 保留原作者的变量名：处理器仍叫 $handler；启动失败提示按约定用英文。
 	assertTrue( str_contains( $source, '$handler = static function' ), '不应重命名处理器变量' );
-	assertTrue( str_contains( $source, '应用启动失败：' ), '应保留原中文启动失败文案' );
+	assertTrue( str_contains( $source, 'Application failed to start:' ), '启动失败提示应为英文' );
 	// 唯一新增：未安装时本次请求转交 install.php（它自判入口 / 已装 / 提交）。
 	assertTrue( str_contains( $source, "require __DIR__ . '/install.php'" ) );
 	// 转交发生在装配之前，且应用装配仍只有一处。
