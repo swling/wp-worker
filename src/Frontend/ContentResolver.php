@@ -24,13 +24,6 @@ use App\Permission\PostQueryPermission;
  * 一次主键读取比两次 Redis 往返更快，沿用原有路径，不进缓存。
  */
 final class ContentResolver {
-	/**
-	 * 列表查询依赖的表，与公开列表接口共用代际。
-	 *
-	 * @var array<int, string>
-	 */
-	private const CACHE_TABLES = array( 'posts', 'postmeta', 'term_relationships', 'term_taxonomy', 'terms' );
-
 	private readonly Posts $posts;
 
 	private readonly Terms $terms;
@@ -171,7 +164,7 @@ final class ContentResolver {
 		);
 
 		$entry = $this->queryCache()->getOrLoad(
-			static::CACHE_TABLES,
+			$this->cacheTables( $resolved ),
 			static::class,
 			$cacheArgs,
 			null,
@@ -179,6 +172,31 @@ final class ContentResolver {
 		);
 
 		return $entry;
+	}
+
+	/**
+	 * 按最终查询参数收窄列表缓存依赖的表：主表恒依赖，筛选涉及的表才加入。
+	 *
+	 * 缓存条目只有 posts 行（列表页不 attach meta / term，预热数据只写请求内 runtime、
+	 * 不进缓存），所以依赖表只由"哪些表影响结果行集合"决定，与预热开关无关：
+	 * meta_query 走 postmeta，tax_query 走 term 三表。默认首页无筛选时只依赖 posts，
+	 * 少一次无关表写入造成的误失效。
+	 *
+	 * @param array<string, mixed> $resolved resolveArgs() 返回的最终参数
+	 * @return array<int, string> 依赖表名，不带 wp_ 前缀
+	 */
+	private function cacheTables( array $resolved ): array {
+		$tables = array( 'posts' );
+
+		if ( ! empty( $resolved['meta_query'] ) ) {
+			$tables[] = 'postmeta';
+		}
+
+		if ( ! empty( $resolved['tax_query'] ) ) {
+			array_push( $tables, 'term_relationships', 'term_taxonomy', 'terms' );
+		}
+
+		return $tables;
 	}
 
 	/**

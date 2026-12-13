@@ -19,7 +19,11 @@ use InvalidArgumentException;
  */
 final class Posts extends QueryApi {
 	/**
-	 * 列表查询依赖 posts 及筛选条件涉及的表，任一表代际变化即失效缓存。
+	 * 列表查询依赖的全部表，任一表代际变化即失效缓存。
+	 *
+	 * 与前端列表不同：本接口的 query() 会 attach meta / term 进结果行，缓存条目含
+	 * 这些快照，所以即便本次没用 meta_query / tax_query、关了预热，postmeta 与 term
+	 * 三表写入也会让缓存里的快照过期。因此不能按本次参数收窄，必须恒声明五张表。
 	 *
 	 * @return array<int, string>
 	 */

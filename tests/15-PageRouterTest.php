@@ -934,3 +934,77 @@ test( 'pre_query 按 GET type 的改写进缓存键：不同 type 分键，相�
 		CacheBackendFactory::setBackend( null );
 	}
 } );
+
+test( '列表缓存按筛选收窄依赖表：首页不依赖 term 表，归档依赖 term 表', function (): void {
+	postsQueryFixture();
+	resetCacheState();
+	useConfig( cacheFixture() );
+	CacheBackendFactory::setBackend( new RecordingCacheBackend() );
+
+	try {
+		$resolver  = new ContentResolver();
+		$postTypes = array( 'post' );
+		$term      = array( 'taxonomy' => 'category', 'term_id' => 10 );
+
+		// 首页无 tax_query：只依赖 posts。term 表写入不应误失效，posts 写入才失效。
+		QueryCache::resetStats();
+		$resolver->postsForHome( $postTypes, 10, 1 );
+		assertSame( 'miss', QueryCache::meta()['cache'] );
+
+		Invalidator::invalidate( 'term_relationships' );
+		Invalidator::invalidate( 'terms' );
+		QueryCache::resetStats();
+		$resolver->postsForHome( $postTypes, 10, 1 );
+		assertSame( 'hit', QueryCache::meta()['cache'], '首页无 term 筛选，term 表写入不应误失效' );
+
+		Invalidator::invalidate( 'posts' );
+		QueryCache::resetStats();
+		$resolver->postsForHome( $postTypes, 10, 1 );
+		assertSame( 'miss', QueryCache::meta()['cache'], '主表 posts 写入应失效' );
+
+		// 归档带 tax_query：依赖 term 三表，term 写入应失效。
+		QueryCache::resetStats();
+		$resolver->postsForTerm( $term, $postTypes, 10, 1 );
+		assertSame( 'miss', QueryCache::meta()['cache'] );
+
+		Invalidator::invalidate( 'terms' );
+		QueryCache::resetStats();
+		$resolver->postsForTerm( $term, $postTypes, 10, 1 );
+		assertSame( 'miss', QueryCache::meta()['cache'], '归档有 tax_query，term 表写入应失效' );
+	} finally {
+		CacheBackendFactory::setBackend( null );
+	}
+} );
+
+test( '列表缓存按 meta_query 收窄：postmeta 写入使带 meta 筛选的缓存失效', function (): void {
+	postsQueryFixture();
+	resetCacheState();
+	useConfig( cacheFixture() );
+	CacheBackendFactory::setBackend( new RecordingCacheBackend() );
+
+	$inject = static function ( array $args ): array {
+		$args['meta_query'] = array(
+			array( 'key' => 'color', 'value' => 'blue' ),
+		);
+
+		return $args;
+	};
+	add_filter( 'wkr_posts_pre_query', $inject );
+
+	try {
+		$resolver = new ContentResolver();
+
+		QueryCache::resetStats();
+		$resolver->postsForHome( array( 'post' ), 10, 1 );
+		assertSame( 'miss', QueryCache::meta()['cache'] );
+
+		// 首页带 meta_query：依赖 postmeta，其写入应失效。
+		Invalidator::invalidate( 'postmeta' );
+		QueryCache::resetStats();
+		$resolver->postsForHome( array( 'post' ), 10, 1 );
+		assertSame( 'miss', QueryCache::meta()['cache'], '带 meta_query 时 postmeta 写入应失效' );
+	} finally {
+		remove_filter( 'wkr_posts_pre_query', $inject );
+		CacheBackendFactory::setBackend( null );
+	}
+} );

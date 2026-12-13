@@ -19,7 +19,11 @@ use InvalidArgumentException;
  */
 final class Users extends QueryApi {
 	/**
-	 * 列表查询依赖 users 与筛选条件涉及的 usermeta 表，任一表代际变化即失效缓存。
+	 * 列表查询依赖 users 与 usermeta 表，任一表代际变化即失效缓存。
+	 *
+	 * 本接口的 query() 会 attach usermeta 进结果行，缓存条目含 meta 快照，所以即便
+	 * 本次没用 meta_query、关了预热，usermeta 写入也会让缓存快照过期。因此不能按
+	 * 本次参数收窄，必须恒声明两张表。
 	 *
 	 * @return array<int, string>
 	 */
