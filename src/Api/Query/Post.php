@@ -52,13 +52,13 @@ final class Post extends QueryApi {
 	}
 
 	/**
-	 * @param array<string, mixed> $input
+	 * @param array<string, mixed> $queryArgs
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
-	protected function query( array $input ): array {
+	protected function query( array $queryArgs ): array {
 		$posts = new Posts();
-		$post  = $posts->find( array( 'ID' => (int) $input['id'] ), static::COLUMNS );
+		$post  = $posts->find( array( 'ID' => (int) $queryArgs['id'] ), static::COLUMNS );
 
 		if ( ! is_array( $post ) || $post === array() ) {
 			throw HttpException::notFound( 'post_not_found', 'Post not found' );

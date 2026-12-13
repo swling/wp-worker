@@ -69,15 +69,15 @@ final class Edit extends QueryApi {
 
 	/**
 	 * 装载入口：带 id 走对象级可编辑校验；不带 id 经门禁发放当前用户的 auto-draft。
-	 * @param array<string, mixed> $input
+	 * @param array<string, mixed> $queryArgs
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
-	protected function query( array $input ): array {
-		$id = (int) $input['id'];
+	protected function query( array $queryArgs ): array {
+		$id = (int) $queryArgs['id'];
 
 		if ( $id <= 0 ) {
-			$id = $this->loadDraft( (string) $input['post_type'] );
+			$id = $this->loadDraft( (string) $queryArgs['post_type'] );
 		} else {
 			$this->guardEditable( $id );
 		}

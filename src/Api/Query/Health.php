@@ -30,17 +30,17 @@ final class Health extends QueryApi {
 	}
 
 	/**
-	 * @param array<string, mixed> $input
+	 * @param array<string, mixed> $queryArgs
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
-	protected function query( array $input ): array {
+	protected function query( array $queryArgs ): array {
 		$db    = $this->probeDatabase();
 		$redis = $this->probeCache();
 
 		return array(
 			'pong'     => true,
-			'name'     => (string) $input['name'],
+			'name'     => (string) $queryArgs['name'],
 			'status'   => $db === 'ok' && $redis !== 'error' ? 'ok' : 'degraded',
 			'requests' => Application::requestCount(),
 			'checks'   => array(

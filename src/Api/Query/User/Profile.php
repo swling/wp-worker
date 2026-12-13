@@ -41,13 +41,13 @@ final class Profile extends QueryApi {
 	}
 
 	/**
-	 * @param array<string, mixed> $input
+	 * @param array<string, mixed> $queryArgs
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
-	protected function query( array $input ): array {
+	protected function query( array $queryArgs ): array {
 		$users = new Users();
-		$user  = $users->find( array( 'ID' => (int) $input['id'] ), static::COLUMNS );
+		$user  = $users->find( array( 'ID' => (int) $queryArgs['id'] ), static::COLUMNS );
 
 		if ( ! is_array( $user ) || $user === array() ) {
 			throw HttpException::notFound( 'user_not_found', '指定的用户不存在' );

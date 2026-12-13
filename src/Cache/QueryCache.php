@@ -62,7 +62,7 @@ final class QueryCache {
 	 * 读取缓存；未命中或不可用时执行 $loader 查库，成功结果回填。
 	 *
 	 * 被 QueryApi::execute() 调用：$tables 来自 cacheTables()，$class 是当前接口类，
-	 * 两者连同 $input 共同决定缓存键，避免不同接口或参数串键。
+	 * 两者连同 $queryArgs 共同决定缓存键，避免不同接口或参数串键。
 	 * $tables 为空（单条查询默认如此）时不走缓存，直接执行 $loader。
 	 * $ttl 来自接口的 cacheTtl()，null 时用全局配置；非正数时不读不写，完全绕过缓存。
 	 * 正值不参与缓存键，只影响写入时长。
@@ -71,12 +71,12 @@ final class QueryCache {
 	 *
 	 * @param array<int, string>              $tables 依赖的表名（不含 wp_）；空数组表示不缓存，直接查库。
 	 * @param string                          $class  接口类名，参与缓存键计算。
-	 * @param array<string, mixed>            $input  规范化后的查询参数，参与缓存键计算。
+	 * @param array<string, mixed>            $queryArgs  规范化后的查询参数，参与缓存键计算。
 	 * @param ?int                            $ttl    本接口的缓存秒数；null 表示使用全局配置，非正数表示关闭。
 	 * @param callable(): array<string, mixed> $loader 未命中时执行的查询回调，即子类的 query()。
 	 * @return array<string, mixed> 查询结果；本次状态写入 meta（hit / miss / skipped / off / unavailable）。
 	 */
-	public function getOrLoad( array $tables, string $class, array $input, ?int $ttl, callable $loader ): array {
+	public function getOrLoad( array $tables, string $class, array $queryArgs, ?int $ttl, callable $loader ): array {
 		if ( $tables === array() ) {
 			static::$meta = array( 'cache' => 'skipped' );
 			return $loader();
@@ -99,7 +99,7 @@ final class QueryCache {
 
 		try {
 			$generations = $this->generationValues( $backend, $tables );
-			$key         = GenerationKeys::cache( CacheBackendFactory::prefix(), $class, $input, $generations );
+			$key         = GenerationKeys::cache( CacheBackendFactory::prefix(), $class, $queryArgs, $generations );
 			$cached      = $backend->get( $key );
 
 			if ( is_string( $cached ) ) {

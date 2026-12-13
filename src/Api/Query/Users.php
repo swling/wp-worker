@@ -51,16 +51,16 @@ final class Users extends QueryApi {
 	/**
 	 * 执行一次 UsersQuery；查询参数错误由查询类抛出后转成 400。
 	 *
-	 * @param array<string, mixed> $input
+	 * @param array<string, mixed> $queryArgs
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
-	protected function query( array $input ): array {
-		$args = $input['args'];
+	protected function query( array $queryArgs ): array {
+		$args = $queryArgs['args'];
 
 		// 显式给 offset，避免多取一条后 UsersQuery 按放大过的 per_page 计算翻页偏移。
-		$args['posts_per_page'] = $input['per_page'] + 1;
-		$args['offset']         = ( $input['page'] - 1 ) * $input['per_page'];
+		$args['posts_per_page'] = $queryArgs['per_page'] + 1;
+		$args['offset']         = ( $queryArgs['page'] - 1 ) * $queryArgs['per_page'];
 
 		try {
 			$query = new UsersQuery();
@@ -69,7 +69,7 @@ final class Users extends QueryApi {
 			throw HttpException::badRequest( 'invalid_query', $e->getMessage() );
 		}
 
-		$hasMore = count( $rows ) > $input['per_page'];
+		$hasMore = count( $rows ) > $queryArgs['per_page'];
 
 		if ( $hasMore ) {
 			array_pop( $rows );
@@ -80,8 +80,8 @@ final class Users extends QueryApi {
 		return array(
 			'items'    => $rows,
 			'has_more' => $hasMore,
-			'page'     => $input['page'],
-			'per_page' => $input['per_page'],
+			'page'     => $queryArgs['page'],
+			'per_page' => $queryArgs['per_page'],
 		);
 	}
 }

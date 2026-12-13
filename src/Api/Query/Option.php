@@ -46,13 +46,13 @@ final class Option extends QueryApi {
 	}
 
 	/**
-	 * @param array<string, mixed> $input
+	 * @param array<string, mixed> $queryArgs
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
-	protected function query( array $input ): array {
+	protected function query( array $queryArgs ): array {
 		$row = ( new Options() )->find(
-			array( 'option_name' => $input['name'] ),
+			array( 'option_name' => $queryArgs['name'] ),
 			array( 'option_name', 'option_value', 'autoload' )
 		);
 		if ( $row === null ) {

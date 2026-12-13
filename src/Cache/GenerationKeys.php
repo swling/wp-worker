@@ -26,23 +26,23 @@ final class GenerationKeys {
 	/**
 	 * 查询正文键：类名、规范化参数与代际值一起哈希。
 	 *
-	 * $input 与 $generations 都先 ksort，保证查询串顺序、表遍历顺序不影响键；
+	 * $queryArgs 与 $generations 都先 ksort，保证查询串顺序、表遍历顺序不影响键；
 	 * 代际值变化后键随之变化，等价于该查询被失效。
 	 *
 	 * @param string               $prefix      缓存键前缀。
 	 * @param string               $class       接口类名，隔离不同接口的缓存。
-	 * @param array<string, mixed> $input       规范化后的查询参数。
+	 * @param array<string, mixed> $queryArgs   规范化后的查询参数。
 	 * @param array<string, int>   $generations 代际键名 => 当前值。
 	 * @return string 前缀 + q: + sha256(...)。
 	 */
-	public static function cache( string $prefix, string $class, array $input, array $generations ): string {
-		ksort( $input );
+	public static function cache( string $prefix, string $class, array $queryArgs, array $generations ): string {
+		ksort( $queryArgs );
 		ksort( $generations );
 
 		$payload = json_encode(
 			array(
 				'class' => $class,
-				'input' => $input,
+				'args'  => $queryArgs,
 				'gen'   => $generations,
 			),
 			JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR

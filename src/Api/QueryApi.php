@@ -24,21 +24,21 @@ abstract class QueryApi extends BaseApi {
 	/**
 	 * 查询类只做读取，execute() 在缓存层包装后转交 query()。
 	 *
-	 * @param array<string, mixed> $input
+	 * @param array<string, mixed> $queryArgs
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
-	final protected function execute( array $input ): array {
+	final protected function execute( array $queryArgs ): array {
 		if ( ! $this->cacheEnabled ) {
-			return $this->query( $input );
+			return $this->query( $queryArgs );
 		}
 
 		return $this->queryCache()->getOrLoad(
 			$this->cacheTables(),
 			static::class,
-			$input,
+			$queryArgs,
 			$this->cacheTtl(),
-			fn (): array => $this->query( $input )
+			fn (): array => $this->query( $queryArgs )
 		);
 	}
 
@@ -77,8 +77,8 @@ abstract class QueryApi extends BaseApi {
 	/**
 	 * 子类实现具体查询；查不到资源时抛 HttpException。
 	 *
-	 * @param array<string, mixed> $input
+	 * @param array<string, mixed> $queryArgs
 	 * @return array<string, mixed>
 	 */
-	abstract protected function query( array $input ): array;
+	abstract protected function query( array $queryArgs ): array;
 }

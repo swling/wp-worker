@@ -113,7 +113,7 @@ final class ContentResolver {
 	 * @return array{items: array<int, array<string, mixed>>, has_more: bool} 文章行与是否有下一页
 	 */
 	public function postsForTerm( array $term, array $postTypes, int $perPage, int $paged = 1 ): array {
-		$input = array(
+		$queryArgs = array(
 			'method'     => 'postsForTerm',
 			'term_id'    => (int) $term['term_id'],
 			'taxonomy'   => (string) $term['taxonomy'],
@@ -125,7 +125,7 @@ final class ContentResolver {
 		return $this->queryCache()->getOrLoad(
 			static::CACHE_TABLES,
 			static::class,
-			$input,
+			$queryArgs,
 			null,
 			fn (): array => $this->loadPostsForTerm( $term, $postTypes, $perPage, $paged )
 		);
@@ -171,7 +171,7 @@ final class ContentResolver {
 	 * @return array{items: array<int, array<string, mixed>>, has_more: bool} 文章行与是否有下一页
 	 */
 	public function postsForHome( array $postTypes, int $perPage, int $paged = 1 ): array {
-		$input = array(
+		$queryArgs = array(
 			'method'     => 'postsForHome',
 			'post_types' => $postTypes,
 			'per_page'   => $perPage,
@@ -181,7 +181,7 @@ final class ContentResolver {
 		return $this->queryCache()->getOrLoad(
 			static::CACHE_TABLES,
 			static::class,
-			$input,
+			$queryArgs,
 			null,
 			fn (): array => $this->loadPostsForHome( $postTypes, $perPage, $paged )
 		);

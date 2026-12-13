@@ -33,11 +33,11 @@ final class Session extends QueryApi {
 	}
 
 	/**
-	 * @param array<string, mixed> $input 未使用
+	 * @param array<string, mixed> $queryArgs 未使用
 	 * @return array<string, mixed> logged_in / user / capabilities
 	 */
 	#[\Override]
-	protected function query( array $input ): array {
+	protected function query( array $queryArgs ): array {
 		$user = Auth::resolveUser( $this->request, $this->database );
 
 		if ( $user === null ) {
