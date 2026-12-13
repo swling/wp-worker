@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Frontend;
 
+use App\Cache\QueryCache;
 use App\DB\Table\Posts;
 use App\DB\Table\Terms;
 use App\DB\Query\PostDataLoader;
@@ -17,13 +18,27 @@ use App\Permission\PostQueryPermission;
  * （一次查询，不经 PostsQuery 的扩展点），列表用 PostsQuery（带钩子与 meta / term 预取）。
  * 条件由路由参数拼成白名单字段，未命中一律返回 null / 空数组，由 PageRouter 转 404。
  * 前台只认公开状态，范围与公开 API 共用 PostQueryPermission 的裁决。
+ *
+ * 列表查询与公开列表接口共用 QueryCache：首页、归档按路由参数缓存查询结果，
+ * 表写入递增的代际键与接口侧相同，不需要单独的前端失效入口。详情页单条查询
+ * 一次主键读取比两次 Redis 往返更快，沿用原有路径，不进缓存。
  */
 final class ContentResolver {
+	/**
+	 * 列表查询依赖的表，与公开列表接口共用代际。
+	 *
+	 * @var array<int, string>
+	 */
+	private const CACHE_TABLES = array( 'posts', 'postmeta', 'term_relationships', 'term_taxonomy', 'terms' );
+
 	private readonly Posts $posts;
 
 	private readonly Terms $terms;
 
 	private readonly PostDataLoader $loader;
+
+	/** 列表查询按需创建的缓存实例，单条查询不持有。 */
+	private ?QueryCache $queryCache = null;
 
 	/**
 	 * 从 $GLOBALS['wpdb'] 取当前域名的连接，与查询类保持一致。
@@ -88,6 +103,9 @@ final class ContentResolver {
 	/**
 	 * 查分类项下公开的文章列表；复用 posts 查询类的 tax_query 与分页。
 	 *
+	 * 缓存命中时直接返回结果，不再执行查询与 meta / term 预取；
+	 * 首页、归档与公开列表接口按各自的入口名与参数隔离缓存。
+	 *
 	 * @param array<string, mixed> $term term() 返回的分类项行
 	 * @param array<int, string> $postTypes 该 taxonomy 在主题中关联的文章类型
 	 * @param int $perPage 每页条数，由主题 config.php 的 per_page.archive 提供
@@ -95,6 +113,34 @@ final class ContentResolver {
 	 * @return array{items: array<int, array<string, mixed>>, has_more: bool} 文章行与是否有下一页
 	 */
 	public function postsForTerm( array $term, array $postTypes, int $perPage, int $paged = 1 ): array {
+		$input = array(
+			'method'     => 'postsForTerm',
+			'term_id'    => (int) $term['term_id'],
+			'taxonomy'   => (string) $term['taxonomy'],
+			'post_types' => $postTypes,
+			'per_page'   => $perPage,
+			'paged'      => $paged,
+		);
+
+		return $this->queryCache()->getOrLoad(
+			static::CACHE_TABLES,
+			static::class,
+			$input,
+			null,
+			fn (): array => $this->loadPostsForTerm( $term, $postTypes, $perPage, $paged )
+		);
+	}
+
+	/**
+	 * 未命中缓存时执行一次分类列表查询。
+	 *
+	 * @param array<string, mixed> $term term() 返回的分类项行
+	 * @param array<int, string> $postTypes 该 taxonomy 在主题中关联的文章类型
+	 * @param int $perPage 每页条数
+	 * @param int $paged 当前页码
+	 * @return array{items: array<int, array<string, mixed>>, has_more: bool} 文章行与是否有下一页
+	 */
+	private function loadPostsForTerm( array $term, array $postTypes, int $perPage, int $paged ): array {
 		$query = new PostsQuery();
 		$rows  = $query->query(
 			array(
@@ -117,7 +163,7 @@ final class ContentResolver {
 	}
 
 	/**
-	 * 取首页最新的公开文章；列表不取正文，但保留默认的 meta / term 预取。
+	 * 取首页最新的公开文章；列表不取正文，缓存策略与归档一致。
 	 *
 	 * @param array<int, string> $postTypes 主题配置的首页文章类型
 	 * @param int $perPage 条数，由主题 config.php 的 per_page.home 提供
@@ -125,6 +171,31 @@ final class ContentResolver {
 	 * @return array{items: array<int, array<string, mixed>>, has_more: bool} 文章行与是否有下一页
 	 */
 	public function postsForHome( array $postTypes, int $perPage, int $paged = 1 ): array {
+		$input = array(
+			'method'     => 'postsForHome',
+			'post_types' => $postTypes,
+			'per_page'   => $perPage,
+			'paged'      => $paged,
+		);
+
+		return $this->queryCache()->getOrLoad(
+			static::CACHE_TABLES,
+			static::class,
+			$input,
+			null,
+			fn (): array => $this->loadPostsForHome( $postTypes, $perPage, $paged )
+		);
+	}
+
+	/**
+	 * 未命中缓存时执行一次首页列表查询。
+	 *
+	 * @param array<int, string> $postTypes 主题配置的首页文章类型
+	 * @param int $perPage 每页条数
+	 * @param int $paged 当前页码
+	 * @return array{items: array<int, array<string, mixed>>, has_more: bool} 文章行与是否有下一页
+	 */
+	private function loadPostsForHome( array $postTypes, int $perPage, int $paged ): array {
 		$query = new PostsQuery();
 		$rows  = $query->query(
 			array(
@@ -137,6 +208,14 @@ final class ContentResolver {
 		);
 
 		return $this->page( $rows, $perPage );
+	}
+
+	/**
+	 * 按需创建查询缓存实例：只有列表查询需要，不在装配期创建。
+	 * @return QueryCache 当前实例使用的查询缓存
+	 */
+	private function queryCache(): QueryCache {
+		return $this->queryCache ??= new QueryCache();
 	}
 
 	/**

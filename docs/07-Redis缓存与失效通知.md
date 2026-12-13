@@ -1,10 +1,10 @@
 # Redis 查询缓存与失效方法
 
-本项目为查询类 API 提供可选的 Redis 缓存，并对外暴露一个本地 PHP 失效方法。
-缓存只加速声明了 `cacheTables()` 的查询类（当前只有列表接口）；单条主键查询
-直接查库更快，不走缓存。缓存什么时候失效由调用方决定，本项目不监听
-WordPress 钩子，也不提供 HTTP 通知接口。业务代码不直接访问 Redis：对象缓存、
-查询缓存、限流与健康探测统一经 `CacheBackendFactory` 取后端，默认实现为 RedisBackend。
+本项目为查询类 API 与前端归档 / 首页列表提供可选的 Redis 缓存，并对外暴露一个本地 PHP 失效方法。
+缓存只加速列表查询（公开列表接口、前台归档与首页）；单条主键查询直接查库更快，不走缓存。
+缓存什么时候失效由调用方决定，本项目不监听 WordPress 钩子，也不提供 HTTP 通知接口。
+业务代码不直接访问 Redis：对象缓存、查询缓存、限流与健康探测统一经 `CacheBackendFactory` 取后端，
+默认实现为 RedisBackend。
 
 ## 1. 启用方式
 
@@ -20,8 +20,8 @@ Redis 连接参数不在配置里：默认 `127.0.0.1:6379`、空密码、0 号�
 第二参数是当前 `Config`（`acceptedArgs=2`），返回最终参数；返回非数组时沿用默认值。
 覆盖值参与连接标识计算，因此不同参数会各持一条连接。
 
-改完配置或钩子需重启 worker 才生效。未启用或 Redis 不可用时，查询接口照常工作，
-只是不走缓存，响应的 `meta.cache` 为 `off`（未启用或扩展缺失）或 `unavailable`（连接失败）。
+改完配置或钩子需重启 worker 才生效。未启用或 Redis 不可用时，查询接口与前台页面照常查库，
+只是不走缓存；接口的 `meta.cache` 为 `off`（未启用或扩展缺失）或 `unavailable`（连接失败）。
 本地具体配置不写入版本库。
 
 ## 2. 缓存键规则
@@ -33,15 +33,15 @@ Redis 连接参数不在配置里：默认 `127.0.0.1:6379`、空密码、0 号�
 
 参数先做 `ksort()` 再 JSON 编码，因此查询串顺序不影响缓存键。
 需要缓存的查询类通过覆盖 `cacheTables()` 显式声明依赖的表名，表名不带 `wp_` 前缀；
-不声明则默认返回空数组，该接口不走缓存。单条查询按主键直接查库比走 Redis 更快，
-因此单条接口都不声明，只有列表等较重的查询才缓存。
+不声明则默认返回空数组，该接口不走缓存。前台归档与首页在 `ContentResolver` 中声明同一组表，
+与公开列表接口共用代际。单条查询按主键直接查库比走 Redis 更快，因此单条接口与详情页都不缓存。
 
 读取缓存时先 `MGET` 代际键，再 `GET` 缓存正文。单次查询要两次 Redis 往返，
 因此只对数据库成本明显高于这两次往返的查询启用缓存。
 
 ## 3. 读取流程
 
-缓存逻辑包在 `QueryApi::execute()` 这个 `final` 模板方法里，顺序是：
+接口的缓存逻辑包在 `QueryApi::execute()` 这个 `final` 模板方法里，顺序是：
 
 1. `checkMethod()`：HTTP 方法检测。
 2. `checkAccess()`：权限检测。
@@ -50,13 +50,17 @@ Redis 连接参数不在配置里：默认 `127.0.0.1:6379`、空密码、0 号�
    未命中则调用 `query()` 查库并回填。
 5. `respond()`：组装响应。
 
+前台归档与首页走 `ContentResolver::postsForTerm()` / `postsForHome()`：按入口名与路由参数
+拼缓存参数，交给 `QueryCache::getOrLoad()`；命中直接把结果交给模板，未命中才执行 `PostsQuery`
+并回填。详情页单条查询不走缓存。
+
 只有成功返回的数组会被缓存。查不到资源时抛出的 `HttpException` 不写入缓存，
 下次请求仍会重新查库。未声明 `cacheTables()` 的接口（单条查询）始终直接查库，
 响应的 `meta.cache` 为 `skipped`。
 
 `meta.cache` 用单个值说明本次请求的缓存情况，取值固定为六个：
 
-- `none`：本请求未走查询缓存层（Action、Endpoint、健康检查、错误响应）。
+- `none`：本请求未走查询缓存层（Action、Endpoint、健康检查、详情页、错误响应）。
 - `skipped`：走了查询接口，但接口声明不缓存（`cacheEnabled=false`、`cacheTables()` 为空或 TTL 非正数）。
 - `off`：Redis 未启用或 phpredis 扩展缺失，配置层面就不走缓存。
 - `unavailable`：Redis 已启用但连不上或读写失败，会记错误日志。
@@ -112,7 +116,7 @@ require '/path/to/wp-worker/bootstrap.php';
 ## 5. worker 模式注意
 
 - `wkr_redis_connection_params` 每请求随配置注入执行，第二参数为当前 `Config`，可按域名覆盖连接参数；参数变化会换连接。
-- `QueryCache` 由 `QueryApi` 在执行查询时懒创建，不参与 `Application` 装配；各入口经 `CacheBackendFactory::current()` 取同一后端，默认 Redis 实现共用一条连接，懒加载后不在每请求重建。
+- `QueryCache` 由 `QueryApi` 与 `ContentResolver` 在执行列表查询时按实例懒创建，不参与 `Application` 装配；各入口经 `CacheBackendFactory::current()` 取同一后端，默认 Redis 实现共用一条连接，懒加载后不在每请求重建。
 - `Application::handle()` 每请求调用静态方法 `QueryCache::resetStats()`，只重置 `meta.cache`，不重置连接；`buildMeta()` 同样通过静态方法 `QueryCache::meta()` 读取，对外契约不变。
 - Redis 连接与读取超时均为 0.2 秒。异常时本次请求绕过缓存直查数据库，故障连接由后端实现丢弃供下次重建。
 - `Invalidator` 通过同一后端递增代际键，适合由本机其它 PHP 进程调用。
@@ -143,6 +147,7 @@ require '/path/to/wp-worker/bootstrap.php';
 ```
 
 单条接口 `/api/query/post?id=1` 始终为 `skipped`，不读写缓存。
+前台归档 `/category/news` 与首页 `/` 的列表查询复用同一套缓存与失效机制，无需单独失效。
 
 调用失效方法后再次请求列表接口：
 

@@ -4,8 +4,12 @@ declare( strict_types=1 );
 use App\Application;
 use App\Auth\Auth;
 use App\Auth\Token;
+use App\Cache\CacheBackendFactory;
+use App\Cache\Invalidator;
+use App\Cache\QueryCache;
 use App\Config;
 use App\DB\Database;
+use App\Frontend\ContentResolver;
 use App\Frontend\PageRouter;
 use App\Frontend\Permalink;
 use App\Frontend\Theme;
@@ -836,4 +840,51 @@ test( '根目录同 slug 多篇文章时按发布日期取最新一篇', functio
 
 	assertTrue( str_contains( $body, 'title: New' ) );
 	assertFalse( str_contains( $body, 'title: Old' ) );
+} );
+
+test( '前台归档与首页列表走查询缓存，写入后按代际失效', function (): void {
+	postsQueryFixture();
+	resetCacheState();
+	useConfig( cacheFixture() );
+	$backend = new RecordingCacheBackend();
+	CacheBackendFactory::setBackend( $backend );
+
+	$queries = 0;
+	$capture = static function ( array $args ) use ( &$queries ): array {
+		++$queries;
+		return $args;
+	};
+	add_filter( 'wkr_posts_pre_query', $capture );
+
+	try {
+		$resolver  = new ContentResolver();
+		$term      = array( 'taxonomy' => 'category', 'term_id' => 10 );
+		$postTypes = array( 'post' );
+
+		QueryCache::resetStats();
+		$first = $resolver->postsForTerm( $term, $postTypes, 10, 1 );
+		assertSame( 'miss', QueryCache::meta()['cache'] );
+		assertSame( array( 'getMultiple', 'get', 'set' ), $backend->calls );
+		assertSame( 1, $queries, '首次未命中应执行一次列表查询' );
+
+		QueryCache::resetStats();
+		$second = $resolver->postsForTerm( $term, $postTypes, 10, 1 );
+		assertSame( 'hit', QueryCache::meta()['cache'] );
+		assertSame( $first, $second );
+		assertSame( 1, $queries, '命中缓存不应再次查库' );
+
+		QueryCache::resetStats();
+		$resolver->postsForHome( $postTypes, 10, 1 );
+		assertSame( 'miss', QueryCache::meta()['cache'], '首页与归档按入口名隔离缓存' );
+		assertSame( 2, $queries );
+
+		Invalidator::invalidate( 'posts' );
+		QueryCache::resetStats();
+		$resolver->postsForTerm( $term, $postTypes, 10, 1 );
+		assertSame( 'miss', QueryCache::meta()['cache'], '依赖表代际变化后归档缓存失效' );
+		assertSame( 3, $queries );
+	} finally {
+		remove_filter( 'wkr_posts_pre_query', $capture );
+		CacheBackendFactory::setBackend( null );
+	}
 } );
