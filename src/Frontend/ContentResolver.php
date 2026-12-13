@@ -113,53 +113,22 @@ final class ContentResolver {
 	 * @return array{items: array<int, array<string, mixed>>, has_more: bool} 文章行与是否有下一页
 	 */
 	public function postsForTerm( array $term, array $postTypes, int $perPage, int $paged = 1 ): array {
-		$queryArgs = array(
-			'method'     => 'postsForTerm',
-			'term_id'    => (int) $term['term_id'],
-			'taxonomy'   => (string) $term['taxonomy'],
-			'post_types' => $postTypes,
-			'per_page'   => $perPage,
-			'paged'      => $paged,
-		);
-
-		return $this->queryCache()->getOrLoad(
-			static::CACHE_TABLES,
-			static::class,
-			$queryArgs,
-			null,
-			fn (): array => $this->loadPostsForTerm( $term, $postTypes, $perPage, $paged )
-		);
-	}
-
-	/**
-	 * 未命中缓存时执行一次分类列表查询。
-	 *
-	 * @param array<string, mixed> $term term() 返回的分类项行
-	 * @param array<int, string> $postTypes 该 taxonomy 在主题中关联的文章类型
-	 * @param int $perPage 每页条数
-	 * @param int $paged 当前页码
-	 * @return array{items: array<int, array<string, mixed>>, has_more: bool} 文章行与是否有下一页
-	 */
-	private function loadPostsForTerm( array $term, array $postTypes, int $perPage, int $paged ): array {
-		$query = new PostsQuery();
-		$rows  = $query->query(
-			array(
-				'post_type'      => $postTypes,
-				'post_status'    => PostQueryPermission::publicStatuses(),
-				'tax_query'      => array(
-					array(
-						'taxonomy' => (string) $term['taxonomy'],
-						'field'    => 'term_id',
-						'terms'    => array( (int) $term['term_id'] ),
-					),
+		$args = array(
+			'post_type'      => $postTypes,
+			'post_status'    => PostQueryPermission::publicStatuses(),
+			'tax_query'      => array(
+				array(
+					'taxonomy' => (string) $term['taxonomy'],
+					'field'    => 'term_id',
+					'terms'    => array( (int) $term['term_id'] ),
 				),
-				'posts_per_page' => $perPage + 1,
-				'offset'         => ( $paged - 1 ) * $perPage,
-				'omit_content'   => true,
-			)
+			),
+			'posts_per_page' => $perPage + 1,
+			'offset'         => ( $paged - 1 ) * $perPage,
+			'omit_content'   => true,
 		);
 
-		return $this->page( $rows, $perPage );
+		return $this->cachedPosts( 'postsForTerm', $args, $perPage );
 	}
 
 	/**
@@ -171,43 +140,45 @@ final class ContentResolver {
 	 * @return array{items: array<int, array<string, mixed>>, has_more: bool} 文章行与是否有下一页
 	 */
 	public function postsForHome( array $postTypes, int $perPage, int $paged = 1 ): array {
-		$queryArgs = array(
-			'method'     => 'postsForHome',
-			'post_types' => $postTypes,
-			'per_page'   => $perPage,
-			'paged'      => $paged,
+		$args = array(
+			'post_type'      => $postTypes,
+			'post_status'    => PostQueryPermission::publicStatuses(),
+			'posts_per_page' => $perPage + 1,
+			'offset'         => ( $paged - 1 ) * $perPage,
+			'omit_content'   => true,
 		);
 
-		return $this->queryCache()->getOrLoad(
-			static::CACHE_TABLES,
-			static::class,
-			$queryArgs,
-			null,
-			fn (): array => $this->loadPostsForHome( $postTypes, $perPage, $paged )
-		);
+		return $this->cachedPosts( 'postsForHome', $args, $perPage );
 	}
 
 	/**
-	 * 未命中缓存时执行一次首页列表查询。
+	 * 列表缓存的统一入口：先跑 pre_query 拿最终参数，用它算键并执行查询。
 	 *
-	 * @param array<int, string> $postTypes 主题配置的首页文章类型
-	 * @param int $perPage 每页条数
-	 * @param int $paged 当前页码
+	 * 键与查询共用 resolveArgs() 的返回值，钩子改写（含读取请求状态的改写）进键；
+	 * method 只用于隔离归档与首页入口，不参与查询。
+	 *
+	 * @param string $method 入口名，区分归档与首页
+	 * @param array<string, mixed> $args 查询参数
+	 * @param int $perPage 本页条数
 	 * @return array{items: array<int, array<string, mixed>>, has_more: bool} 文章行与是否有下一页
 	 */
-	private function loadPostsForHome( array $postTypes, int $perPage, int $paged ): array {
-		$query = new PostsQuery();
-		$rows  = $query->query(
-			array(
-				'post_type'      => $postTypes,
-				'post_status'    => PostQueryPermission::publicStatuses(),
-				'posts_per_page' => $perPage + 1,
-				'offset'         => ( $paged - 1 ) * $perPage,
-				'omit_content'   => true,
-			)
+	private function cachedPosts( string $method, array $args, int $perPage ): array {
+		$query     = new PostsQuery();
+		$resolved  = $query->resolveArgs( $args );
+		$cacheArgs = array(
+			'method' => $method,
+			'args'   => $resolved,
 		);
 
-		return $this->page( $rows, $perPage );
+		$entry = $this->queryCache()->getOrLoad(
+			static::CACHE_TABLES,
+			static::class,
+			$cacheArgs,
+			null,
+			fn (): array => $this->page( $query->queryResolved( $resolved ), $perPage )
+		);
+
+		return $entry;
 	}
 
 	/**

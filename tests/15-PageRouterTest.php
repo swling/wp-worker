@@ -843,18 +843,16 @@ test( '根目录同 slug 多篇文章时按发布日期取最新一篇', functio
 } );
 
 test( '前台归档与首页列表走查询缓存，写入后按代际失效', function (): void {
-	postsQueryFixture();
+	$wpdb = postsQueryFixture();
 	resetCacheState();
 	useConfig( cacheFixture() );
 	$backend = new RecordingCacheBackend();
 	CacheBackendFactory::setBackend( $backend );
 
-	$queries = 0;
-	$capture = static function ( array $args ) use ( &$queries ): array {
-		++$queries;
-		return $args;
+	$sqls = 0;
+	$countSql = static function () use ( $wpdb, &$sqls ): void {
+		$sqls = $wpdb->medoo()->queryCount();
 	};
-	add_filter( 'wkr_posts_pre_query', $capture );
 
 	try {
 		$resolver  = new ContentResolver();
@@ -862,29 +860,77 @@ test( '前台归档与首页列表走查询缓存，写入后按代际失效', f
 		$postTypes = array( 'post' );
 
 		QueryCache::resetStats();
+		$countSql();
 		$first = $resolver->postsForTerm( $term, $postTypes, 10, 1 );
 		assertSame( 'miss', QueryCache::meta()['cache'] );
 		assertSame( array( 'getMultiple', 'get', 'set' ), $backend->calls );
-		assertSame( 1, $queries, '首次未命中应执行一次列表查询' );
+		assertTrue( $wpdb->medoo()->queryCount() > $sqls, '首次未命中应执行列表查询' );
 
 		QueryCache::resetStats();
+		$countSql();
 		$second = $resolver->postsForTerm( $term, $postTypes, 10, 1 );
 		assertSame( 'hit', QueryCache::meta()['cache'] );
 		assertSame( $first, $second );
-		assertSame( 1, $queries, '命中缓存不应再次查库' );
+		assertSame( $sqls, $wpdb->medoo()->queryCount(), '命中缓存不应查库' );
 
 		QueryCache::resetStats();
+		$countSql();
 		$resolver->postsForHome( $postTypes, 10, 1 );
 		assertSame( 'miss', QueryCache::meta()['cache'], '首页与归档按入口名隔离缓存' );
-		assertSame( 2, $queries );
+		assertTrue( $wpdb->medoo()->queryCount() > $sqls, '首页未命中应单独查库' );
 
 		Invalidator::invalidate( 'posts' );
 		QueryCache::resetStats();
+		$countSql();
 		$resolver->postsForTerm( $term, $postTypes, 10, 1 );
 		assertSame( 'miss', QueryCache::meta()['cache'], '依赖表代际变化后归档缓存失效' );
-		assertSame( 3, $queries );
+		assertTrue( $wpdb->medoo()->queryCount() > $sqls, '失效后应重新查库' );
 	} finally {
-		remove_filter( 'wkr_posts_pre_query', $capture );
+		CacheBackendFactory::setBackend( null );
+	}
+} );
+
+test( 'pre_query 按 GET type 的改写进缓存键：不同 type 分键，相同 type 命中', function (): void {
+	postsQueryFixture();
+	resetCacheState();
+	useConfig( cacheFixture() );
+	$backend = new RecordingCacheBackend();
+	CacheBackendFactory::setBackend( $backend );
+
+	$backupGet = $_GET;
+	$scope     = static function ( array $args ): array {
+		$type = $_GET['type'] ?? '';
+		if ( in_array( $type, array( 'post', 'page' ), true ) ) {
+			$args['post_type'] = $type;
+		}
+
+		return $args;
+	};
+	add_filter( 'wkr_posts_pre_query', $scope );
+
+	try {
+		$resolver  = new ContentResolver();
+		$postTypes = array( 'post', 'page' );
+
+		$_GET = array( 'type' => 'post' );
+		QueryCache::resetStats();
+		$post = $resolver->postsForHome( $postTypes, 10, 1 );
+		assertSame( 'miss', QueryCache::meta()['cache'] );
+
+		$_GET = array( 'type' => 'page' );
+		QueryCache::resetStats();
+		$page = $resolver->postsForHome( $postTypes, 10, 1 );
+		assertSame( 'miss', QueryCache::meta()['cache'], 'type 改写进键，不同 type 不共用缓存' );
+		assertNotSame( $post, $page, '两种 type 的查询结果应不同' );
+
+		$_GET = array( 'type' => 'post' );
+		QueryCache::resetStats();
+		$postAgain = $resolver->postsForHome( $postTypes, 10, 1 );
+		assertSame( 'hit', QueryCache::meta()['cache'], '同一 type 再次请求应命中自己的缓存' );
+		assertSame( $post, $postAgain );
+	} finally {
+		$_GET = $backupGet;
+		remove_filter( 'wkr_posts_pre_query', $scope );
 		CacheBackendFactory::setBackend( null );
 	}
 } );

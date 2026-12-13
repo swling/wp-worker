@@ -49,22 +49,39 @@ final class Users extends QueryApi {
 	}
 
 	/**
-	 * 执行一次 UsersQuery；查询参数错误由查询类抛出后转成 400。
+	 * 拼出查询参数并跑完 pre_query，用最终参数作为缓存键与查询的共同输入。
+	 *
+	 * 显式给 offset，避免多取一条后按放大过的 per_page 计算翻页偏移。
+	 *
+	 * @param array<string, mixed> $queryArgs API 校验后的输入
+	 * @return array<string, mixed> UsersQuery 的最终参数
+	 */
+	#[\Override]
+	protected function resolveQueryArgs( array $queryArgs ): array {
+		$args                   = $queryArgs['args'];
+		$args['posts_per_page'] = $queryArgs['per_page'] + 1;
+		$args['offset']         = ( $queryArgs['page'] - 1 ) * $queryArgs['per_page'];
+
+		try {
+			return ( new UsersQuery() )->resolveArgs( $args );
+		} catch ( InvalidArgumentException $e ) {
+			throw HttpException::badRequest( 'invalid_query', $e->getMessage() );
+		}
+	}
+
+	/**
+	 * 用 resolveQueryArgs() 给出的最终参数执行一次 UsersQuery。
 	 *
 	 * @param array<string, mixed> $queryArgs
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
 	protected function query( array $queryArgs ): array {
-		$args = $queryArgs['args'];
-
-		// 显式给 offset，避免多取一条后 UsersQuery 按放大过的 per_page 计算翻页偏移。
-		$args['posts_per_page'] = $queryArgs['per_page'] + 1;
-		$args['offset']         = ( $queryArgs['page'] - 1 ) * $queryArgs['per_page'];
+		$resolved = $this->resolvedArgs() ?? $this->resolveQueryArgs( $queryArgs );
 
 		try {
 			$query = new UsersQuery();
-			$rows  = $query->query( $args );
+			$rows  = $query->queryResolved( $resolved );
 		} catch ( InvalidArgumentException $e ) {
 			throw HttpException::badRequest( 'invalid_query', $e->getMessage() );
 		}

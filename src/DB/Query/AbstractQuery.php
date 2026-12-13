@@ -56,7 +56,9 @@ abstract class AbstractQuery {
 	}
 
 	/**
-	 * 合并默认参数后先由 parseArgs() 原地规整，再由 pre_query 钩子改写为最终参数，然后执行查询并触发 results 钩子。
+	 * 合并默认参数、规整、跑 pre_query，再用最终参数执行查询：等于 resolveArgs()
+	 * 后紧接 queryResolved()。无缓存的直接查询用本方法；需要算键的调用方应拆开两步，
+	 * 先用 resolveArgs() 拿到最终参数算键，再用 queryResolved() 执行。
 	 *
 	 * 最终参数存于 $args，下游各环节直接读取，不再层层传递。
 	 * 子类通过 execute() 提供取行方式（含两步查询），不再自行触发结果钩子。
@@ -65,6 +67,20 @@ abstract class AbstractQuery {
 	 * @return array<int, array<string, mixed>> 查询结果；无匹配时为空数组
 	 */
 	public function query( array $args = array() ): array {
+		return $this->queryResolved( $this->resolveArgs( $args ) );
+	}
+
+	/**
+	 * 合并默认值、规整参数并跑 pre_query 钩子，得到本次查询的最终参数。
+	 *
+	 * 计算缓存键的调用方先调用本方法，再用返回的最终参数算键；loader 用同一份参数
+	 * 调 queryResolved()，钩子改写（含读取请求状态的改写）因此自动进键。
+	 * 本方法与 queryResolved() 配对，pre_query 每次查询只跑一次。
+	 *
+	 * @param array<string, mixed> $args 查询参数
+	 * @return array<string, mixed> 经规整与 pre_query 改写后的最终参数
+	 */
+	public function resolveArgs( array $args ): array {
 		$this->args = array_merge( static::DEFAULT_ARGS, $args );
 		$this->parseArgs();
 
@@ -74,7 +90,20 @@ abstract class AbstractQuery {
 			throw new InvalidArgumentException( '查询参数钩子必须返回数组' );
 		}
 
-		$this->args = $filtered;
+		return $this->args = $filtered;
+	}
+
+	/**
+	 * 用已解析的最终参数执行取行、results 钩子与关联数据预热。
+	 *
+	 * 不再跑默认值合并与 pre_query：调用方应传 resolveArgs() 的返回值，
+	 * 保证算键用的参数与真正查询用的参数完全一致。
+	 *
+	 * @param array<string, mixed> $resolvedArgs resolveArgs() 返回的最终参数
+	 * @return array<int, array<string, mixed>> 查询结果；无匹配时为空数组
+	 */
+	public function queryResolved( array $resolvedArgs ): array {
+		$this->args = $resolvedArgs;
 
 		$rows = $this->execute();
 		$rows = apply_filters( $this->hooks()['results'], $rows, $this->args );

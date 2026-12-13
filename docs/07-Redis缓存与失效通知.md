@@ -31,7 +31,11 @@ Redis 连接参数不在配置里：默认 `127.0.0.1:6379`、空密码、0 号�
 - 表级代际键：`前缀 + gen:table:表名`。
 - 查询缓存键：`前缀 + q: + sha256(类名 + 规范化参数 + 代际值)`。
 
-参数先做 `ksort()` 再 JSON 编码，因此查询串顺序不影响缓存键。
+参数先做 `ksort()` 再 JSON 编码，因此查询串顺序不影响缓存键。参与键的是查询类的**最终参数**：
+调用方先跑 `resolveArgs()`（合并默认值、规整、过 `pre_query`），再用返回的参数算键，
+loader 用同一份参数执行。因此 `pre_query` 对参数的改写——包括读取 `$_GET` 等请求状态做的收窄——
+自动进键，不同筛选不会命中同一份结果。代价是命中缓存时仍会跑一次 `pre_query` 以确定键，
+但只执行这一个钩子，不查库、不跑 `results`、不做预热。
 需要缓存的查询类通过覆盖 `cacheTables()` 显式声明依赖的表名，表名不带 `wp_` 前缀；
 不声明则默认返回空数组，该接口不走缓存。前台归档与首页在 `ContentResolver` 中声明同一组表，
 与公开列表接口共用代际。单条查询按主键直接查库比走 Redis 更快，因此单条接口与详情页都不缓存。
@@ -46,13 +50,17 @@ Redis 连接参数不在配置里：默认 `127.0.0.1:6379`、空密码、0 号�
 1. `checkMethod()`：HTTP 方法检测。
 2. `checkAccess()`：权限检测。
 3. `validate()`：参数校验，失败抛 `HttpException`。
-4. `execute()`：`cacheTables()` 为空时直接查库；否则命中缓存直接返回，
-   未命中则调用 `query()` 查库并回填。
+4. `execute()`：`cacheTables()` 为空时直接查库；否则先调 `resolveQueryArgs()` 跑完
+   `pre_query` 拿最终参数算键，命中直接返回，未命中则用这份参数查库并回填。
 5. `respond()`：组装响应。
 
-前台归档与首页走 `ContentResolver::postsForTerm()` / `postsForHome()`：按入口名与路由参数
-拼缓存参数，交给 `QueryCache::getOrLoad()`；命中直接把结果交给模板，未命中才执行 `PostsQuery`
-并回填。详情页单条查询不走缓存。
+列表接口的 `resolveQueryArgs()` 覆盖默认实现：拼出查询参数后调用查询类 `resolveArgs()`，
+`query()` 再用 `queryResolved()` 执行这份参数，保证键与查询同源。两者用实例字段传递最终参数，
+不改 `query()` 签名，主题等外部子类按单参数实现即可。
+
+前台归档与首页走 `ContentResolver::postsForTerm()` / `postsForHome()`：拼出查询参数后先
+`resolveArgs()` 拿最终参数，用它算键（`method` 仅隔离归档与首页入口），命中直接把结果交给
+模板，未命中才 `queryResolved()` 执行并回填。详情页单条查询不走缓存。
 
 只有成功返回的数组会被缓存。查不到资源时抛出的 `HttpException` 不写入缓存，
 下次请求仍会重新查库。未声明 `cacheTables()` 的接口（单条查询）始终直接查库，
