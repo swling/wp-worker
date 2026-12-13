@@ -22,7 +22,6 @@ use App\DB\Table\Wpdb;
 final class UsersQuery extends AbstractQuery {
 	/** @var array<string, mixed> */
 	protected const DEFAULT_ARGS = array(
-		'cache_results'          => true,
 		'update_user_meta_cache' => true,
 		'order'                  => 'DESC',
 		'posts_per_page'         => 10,

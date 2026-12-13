@@ -34,14 +34,14 @@ final class UserDataLoader {
 	}
 
 	/**
-	 * 按查询参数与结果行批量预取 usermeta；缓存开关关闭时跳过。
+	 * 按查询参数与结果行批量预取 usermeta；update_user_meta_cache 关闭时跳过。
 	 *
 	 * @param array<int, array<string, mixed>> $rows 结果钩子改写后的最终行。
 	 * @param array<string, mixed>             $args 已合并默认值的查询参数。
 	 * @return void 无返回值。
 	 */
 	public function prime( array $rows, array $args ): void {
-		if ( empty( $args['cache_results'] ) || empty( $args['update_user_meta_cache'] ) ) {
+		if ( empty( $args['update_user_meta_cache'] ) ) {
 			return;
 		}
 

@@ -240,7 +240,6 @@ test( 'Posts 接口：白名单决定公开哪些 meta，缓存开关不影响�
 
 		$noCache = postsApiResponse( array(
 			'post__in'               => '1',
-			'cache_results'          => 'false',
 			'update_post_meta_cache' => 'false',
 			'update_post_term_cache' => 'false',
 		) );

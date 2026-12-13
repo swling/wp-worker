@@ -63,12 +63,11 @@ final class UsersQueryParamsParser {
 		'offset',
 		'meta_query',
 		'date_query',
-		'cache_results',
 		'update_user_meta_cache',
 	);
 
 	/** @var array<int, string> */
-	private const BOOL_KEYS = array( 'cache_results', 'update_user_meta_cache' );
+	private const BOOL_KEYS = array( 'update_user_meta_cache' );
 
 	/** @var array<int, string> */
 	private const JSON_KEYS = array( 'meta_query', 'date_query' );

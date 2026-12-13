@@ -61,7 +61,7 @@ $posts = $query->query( array(
 
 后三个回调的第二个参数是最终查询参数，需要 `acceptedArgs=2`。前置钩子只触发一次，两步查询的空 ID 分支也一样。
 
-`cache_results`、`update_post_meta_cache`、`update_post_term_cache` 默认 `true`。结果钩子执行后，`PostsQuery` 按最终参数里的这三个开关对结果行批量预取 meta / term，做法见第 10 节。`cache_results=false` 只跳过预取，不会跳过结果钩子。
+`update_post_meta_cache`、`update_post_term_cache` 默认 `true`。结果钩子执行后，`PostsQuery` 按最终参数里的这两个开关对结果行批量预取 meta / term，做法见第 10 节。关闭开关只跳过预取，不会跳过结果钩子。
 
 在 `default-hooks.php` 中追加自定义过滤条件：
 
@@ -229,7 +229,7 @@ loader 对外只有两个方法：`prime()` 按开关批量预取，`attach()` �
 
 postmeta 默认一个都不对外公开。要放行某些键，在 `default-hooks.php` 注册 `wkr_posts_public_meta` filter 返回 meta_key 数组，如 `array( 'color' )`。过滤发生在 `meta()` 读取处，只影响对外输出，内部读取仍可读全部 meta；白名单为空时 `meta` 为空数组。`terms` 不属于 meta，不受这个 filter 影响，始终输出。详见 `docs/14-Hooks清单.md` 第 3 节。
 
-不读取 meta / term 的接口可把 `update_post_meta_cache` / `update_post_term_cache` 传 `false`，省掉这两条预取 SQL；`cache_results=false` 会一起关掉。关掉开关后读取端会按 post 单查回填，`meta` / `terms` 仍按上面的规则输出，只是失去批量预取的收益。
+不读取 meta / term 的接口可把 `update_post_meta_cache` / `update_post_term_cache` 传 `false`，省掉这两条预取 SQL。关掉开关后读取端会按 post 单查回填，`meta` / `terms` 仍按上面的规则输出，只是失去批量预取的收益。
 
 ## 11. 异常与日志
 

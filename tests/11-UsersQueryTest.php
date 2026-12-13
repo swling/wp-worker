@@ -208,8 +208,8 @@ test( 'UsersQuery：前置参数钩子在执行前改写参数', static function
 	$pre   = static function ( array $args ) use ( &$seen ): array {
 		$seen[] = $args;
 
-		$args['user_login']    = 'alice';
-		$args['cache_results'] = false;
+		$args['user_login']             = 'alice';
+		$args['update_user_meta_cache'] = false;
 
 		return $args;
 	};

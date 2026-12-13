@@ -45,17 +45,13 @@ final class PostDataLoader {
 	}
 
 	/**
-	 * 按查询参数与结果行批量预取 meta / term；三个开关任一关闭即跳过对应部分。
+	 * 按查询参数与结果行批量预取 meta / term；对应开关关闭即跳过该部分。
 	 *
 	 * @param array<int, array<string, mixed>> $rows 结果钩子改写后的最终行。
 	 * @param array<string, mixed>             $args 已合并默认值的查询参数。
 	 * @return void 无返回值。
 	 */
 	public function prime( array $rows, array $args ): void {
-		if ( empty( $args['cache_results'] ) ) {
-			return;
-		}
-
 		$ids = array();
 
 		foreach ( $rows as $row ) {

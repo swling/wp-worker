@@ -325,8 +325,9 @@ test( '前置参数钩子：改写参数后下游钩子与预取都收到最终�
 	$pre   = static function ( array $args ) use ( &$seen ): array {
 		$seen[] = $args;
 
-		$args['post_type']     = 'page';
-		$args['cache_results'] = false;
+		$args['post_type']              = 'page';
+		$args['update_post_meta_cache'] = false;
+		$args['update_post_term_cache'] = false;
 
 		return $args;
 	};
@@ -352,8 +353,9 @@ test( '前置参数钩子：改写参数后下游钩子与预取都收到最终�
 	assertSame( 2, count( $seen ), '前置钩子与结果钩子各触发一次' );
 	assertSame( 'post', $seen[0]['post_type'], '钩子收到的是合并默认值后的参数' );
 	assertSame( 'page', $seen[1]['post_type'] );
-	assertFalse( $seen[1]['cache_results'] );
-	assertSame( 2, $sqls, '改写后的缓存开关跳过预取，只剩取 ID 与回表两条 SQL' );
+	assertFalse( $seen[1]['update_post_meta_cache'] );
+	assertFalse( $seen[1]['update_post_term_cache'] );
+	assertSame( 2, $sqls, '改写后的开关跳过预取，只剩取 ID 与回表两条 SQL' );
 } );
 
 test( '前置参数钩子：空 ID 分支只触发一次，返回值非数组时抛参数异常', static function (): void {
@@ -493,7 +495,6 @@ test( '结果钩子：接收结果行与缓存参数并可改写返回值', stat
 	try {
 		$rows = $query->query( array( 'post_type' => 'post' ) );
 		$query->query( array(
-			'cache_results'          => false,
 			'update_post_meta_cache' => false,
 			'update_post_term_cache' => false,
 		) );
@@ -505,10 +506,8 @@ test( '结果钩子：接收结果行与缓存参数并可改写返回值', stat
 	assertSame( 5, (int) $rows[0]['ID'] );
 	assertSame( 2, count( $seen ) );
 	assertSame( array( 5, 2, 1 ), array_map( 'intval', array_column( $seen[0][0], 'ID' ) ) );
-	assertTrue( $seen[0][1]['cache_results'] );
 	assertTrue( $seen[0][1]['update_post_meta_cache'] );
 	assertTrue( $seen[0][1]['update_post_term_cache'] );
-	assertFalse( $seen[1][1]['cache_results'] );
 	assertFalse( $seen[1][1]['update_post_meta_cache'] );
 	assertFalse( $seen[1][1]['update_post_term_cache'] );
 } );
@@ -557,8 +556,8 @@ test( '预取开关：关闭后不额外查询，读取按 post 单查回填', s
 		$loader = new PostDataLoader();
 
 		$before = $wpdb->medoo()->queryCount();
-		$query->query( array( 'posts_per_page' => -1, 'order' => 'ASC', 'cache_results' => false ) );
-		assertSame( $before + 1, $wpdb->medoo()->queryCount(), 'cache_results=false 只查 posts' );
+		$query->query( array( 'posts_per_page' => -1, 'order' => 'ASC', 'update_post_meta_cache' => false, 'update_post_term_cache' => false ) );
+		assertSame( $before + 1, $wpdb->medoo()->queryCount(), '两开关关闭时只查 posts' );
 
 		$attached = $loader->attach( array( array( 'ID' => 1 ) ) );
 		assertSame( $before + 3, $wpdb->medoo()->queryCount(), 'meta、term 各单查一次' );
@@ -567,14 +566,6 @@ test( '预取开关：关闭后不额外查询，读取按 post 单查回填', s
 			array( 'term_id' => 10, 'name' => 'News', 'slug' => 'news' ),
 			array( 'term_id' => 11, 'name' => 'Featured', 'slug' => 'featured' ),
 		), $attached[0]['terms']['category'] );
-
-		$query->query( array(
-			'posts_per_page'         => -1,
-			'order'                  => 'ASC',
-			'update_post_meta_cache' => false,
-			'update_post_term_cache' => false,
-		) );
-		assertSame( $before + 4, $wpdb->medoo()->queryCount(), '两个开关关闭时只查 posts' );
 	} finally {
 		remove_filter( 'wkr_posts_public_meta', $allow );
 	}

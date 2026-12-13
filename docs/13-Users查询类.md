@@ -57,7 +57,7 @@ meta_query 走 usermeta 表，外键 `user_id`，用 EXISTS 子查询，运算�
 
 `UsersQuery` 在结果钩子返回后调用 `UserDataLoader::prime()`：一条 IN 查询取回整批 usermeta，按 user_id 分组写进 ObjectCache 的请求内 store，100 个 ID 为一块。只写 runtime，不写 Redis。
 
-`cache_results` / `update_user_meta_cache` 默认 `true`；任一关闭即跳过预取，读取端按 user 单查回填。meta 是否对外输出与预取无关，由白名单决定，见第 8 节。
+`update_user_meta_cache` 默认 `true`；关闭即跳过预取，读取端按 user 单查回填。meta 是否对外输出与预取无关，由白名单决定，见第 8 节。
 
 ## 7. GET 参数转换
 
