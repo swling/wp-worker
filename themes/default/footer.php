@@ -31,11 +31,15 @@ $format       = static function ( mixed $value ): string {
 	return print_r( $value, true );
 };
 ?>
+</div>
+</section>
 </main>
-<footer>
+<footer class="footer">
+<div class="content has-text-centered">
 <p><?= htmlspecialchars( $view['theme'], ENT_QUOTES, 'UTF-8' ) ?> · <?= __( 'Common footer', 'default' ) ?></p>
 <p><?= __( 'Time: ', 'default' ) ?><?= sprintf( '%.3f', $duration ) ?> ms</p>
 <p><?= __( 'Memory: ', 'default' ) ?><?= sprintf( '%.2f', $memoryMb ) ?> M · <?= __( 'PHP files: ', 'default' ) ?><?= $phpFileCount ?></p>
+</div>
 <?php if ( $debug ) : ?>
 <style>
 .wkr-sql { width: 100%; border-collapse: collapse; table-layout: fixed; }

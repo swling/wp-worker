@@ -332,14 +332,14 @@ test( '首页与归档列表展示每篇文章的公开 meta 与 terms', functio
 		);
 		$home = responseBody( frontendResponse( '/', 'default', array( 'rows' => $rows ) ) );
 
-		assertTrue( str_contains( $home, '<span class="term">News</span>' ) );
-		assertTrue( str_contains( $home, '<span class="meta">color=green</span>' ) );
+		assertTrue( str_contains( $home, '<a class="tag is-link is-light" href="/category/news">News</a>' ) );
+		assertTrue( str_contains( $home, '<span class="tag is-info is-light">color=green</span>' ) );
 
 		$archive = frontendBody( '/category/news' );
 
-		assertTrue( str_contains( $archive, '<span class="term">News</span>' ) );
-		assertTrue( str_contains( $archive, '<span class="term">Featured</span>' ) );
-		assertTrue( str_contains( $archive, '<span class="meta">color=blue</span>' ) );
+		assertTrue( str_contains( $archive, '<a class="tag is-link is-light" href="/category/news">News</a>' ) );
+		assertTrue( str_contains( $archive, '<a class="tag is-link is-light" href="/category/featured">Featured</a>' ) );
+		assertTrue( str_contains( $archive, '<span class="tag is-info is-light">color=blue</span>' ) );
 		assertFalse( str_contains( $archive, 'price=10' ), '白名单外的 meta 键不展示' );
 	} finally {
 		remove_filter( 'wkr_posts_public_meta', $allow );

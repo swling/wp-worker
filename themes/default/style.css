@@ -1,0 +1,37 @@
+/* default 主题基础 UI：Bulma 提供组件样式，这里只补主题专属的少量布局。 */
+
+body {
+	min-height: 100vh;
+	display: flex;
+	flex-direction: column;
+}
+
+main {
+	flex: 1;
+}
+
+.post-list {
+	display: grid;
+	gap: 1rem;
+}
+
+.post-item .title {
+	margin-bottom: 0.5rem;
+}
+
+.post-terms,
+.post-meta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.35rem;
+}
+
+.post-terms:not(:has(.tag)),
+.post-meta:not(:has(.tag)) {
+	display: none;
+}
+
+.post-meta {
+	margin-top: 0.5rem;
+	font-size: 0.85em;
+}
