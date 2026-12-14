@@ -91,6 +91,7 @@ final class UsersQueryParamsParser {
 
 	private const DEFAULT_PER_PAGE = 20;
 	private const MAX_PER_PAGE     = 100;
+	private const MAX_PAGED        = 1000;
 
 	/**
 	 * 把查询串参数转换成 UsersQuery 参数。
@@ -290,7 +291,7 @@ final class UsersQueryParamsParser {
 	}
 
 	/**
-	 * 规范化分页：空值取默认值，其余必须是正整数，per_page 不超过上限。
+	 * 规范化分页：空值取默认值，其余必须是正整数，per_page / paged 不超过上限。
 	 *
 	 * @param array<string, mixed> $args 目标参数数组，按引用修改
 	 * @return void 无返回值
@@ -298,8 +299,8 @@ final class UsersQueryParamsParser {
 	private static function normalizePagination( array &$args ): void {
 		$page = static::positiveInt( $args['paged'] ?? null, 1 );
 
-		if ( $page === null ) {
-			throw new InvalidArgumentException( 'page 必须为正整数' );
+		if ( $page === null || $page > static::MAX_PAGED ) {
+			throw new InvalidArgumentException( 'page 必须是 1 到 ' . static::MAX_PAGED . ' 之间的整数' );
 		}
 
 		$perPage = static::positiveInt( $args['posts_per_page'] ?? null, static::DEFAULT_PER_PAGE );

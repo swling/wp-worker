@@ -143,6 +143,7 @@ test( 'PostsQueryParamsParser：非法值抛异常', static function (): void {
 	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryParamsParser::parse( array( 'post__in' => '1,a' ) ) );
 	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryParamsParser::parse( array( 'date_query' => 123 ) ) );
 	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryParamsParser::parse( array( 'orderby' => 'post_title; DROP TABLE' ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => PostsQueryParamsParser::parse( array( 'paged' => '999999999999999999999' ) ) );
 } );
 
 test( 'Posts 接口：基础列表与分页 has_more', static function (): void {

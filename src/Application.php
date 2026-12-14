@@ -10,6 +10,7 @@ use App\Cache\RequestState;
 use App\DB\Database;
 use App\Frontend\PageRouter;
 use App\Http\Cors;
+use App\Http\HttpException;
 use App\Http\Request;
 use App\Http\Response;
 use App\Hook\Registry;
@@ -170,6 +171,9 @@ final class Application {
 			}
 
 			return ( new PageRouter() )->dispatch( $request );
+		} catch ( HttpException $e ) {
+			// 前端路径（如超上限页码）抛出的预期错误；API 路径的 HttpException 已由 Router 转换。
+			return $e->toResponse();
 		} catch ( Throwable $e ) {
 			// Router 已转换 HttpException；这里只兜底未预期异常，debug 模式才暴露具体消息。
 			Logger::exception( $e );

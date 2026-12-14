@@ -14,6 +14,7 @@ use App\Frontend\PageRouter;
 use App\Frontend\Permalink;
 use App\Frontend\Theme;
 use App\Http\Cookie;
+use App\Http\HttpException;
 use App\Http\Request;
 use App\Http\Response;
 use App\Schema\ContentSchema;
@@ -709,7 +710,7 @@ test( '分页页码从查询串进入查询偏移与模板变量', function (): 
 	}
 } );
 
-test( '分页链接保留原有查询参数，非法页码回落第一页', function (): void {
+test( '分页链接保留原有查询参数，非法页码回落第一页，超上限抛 400', function (): void {
 	$_SERVER['REQUEST_URI'] = '/category/news?foo=bar';
 
 	assertSame( '/category/news?foo=bar&paged=3', wkr_get_paged_url( 3 ) );
@@ -719,6 +720,15 @@ test( '分页链接保留原有查询参数，非法页码回落第一页', func
 	$body = frontendBody( '/', 'default', false, array( 'paged' => 'abc' ) );
 
 	assertFalse( str_contains( $body, 'href="/?paged=' ) );
+
+	// 超上限页码抛 HttpException，由 Application 转成 400：不进大 OFFSET 查询，也不为天文页码生成缓存键。
+	try {
+		frontendResponse( '/', 'default', array( 'query' => array( 'paged' => '999999999999999999999' ) ) );
+		fail( '超上限页码应抛出 HttpException' );
+	} catch ( HttpException $e ) {
+		assertSame( 400, $e->status );
+		assertSame( 'invalid_paged', $e->errorCode );
+	}
 } );
 
 test( 'debug 时 footer 按 SQL 表格排版打印 $view', function (): void {

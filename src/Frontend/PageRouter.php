@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Frontend;
 
+use App\Http\HttpException;
 use App\Http\Request;
 use App\Http\Response;
 use App\Schema\ContentSchema;
@@ -22,6 +23,9 @@ final class PageRouter {
 
 	/** 系统设置路径：独立于管理面板，仅管理员可访问。 */
 	public const SETTINGS_PATH = '/settings';
+
+	/** 分页页码上限：超出抛 HttpException 由 Application 转成 400。 */
+	private const MAX_PAGED = 1000;
 
 	private readonly ContentResolver $resolver;
 
@@ -286,9 +290,10 @@ final class PageRouter {
 	}
 
 	/**
-	 * 读取分页页码；查询串里的 paged 非正整数时回落到第一页。
-	 * @param Request $request 当前请求
-	 * @return int 当前页码，至少为 1
+	 * 读取分页页码；非正整数回落第一页，超出上限直接抛 400。
+	 * 上限挡住天文页码：不生成超大 OFFSET 查询，也不让这类页码进缓存键撑大键空间。
+	 *
+	 * @throws HttpException 页码超出 MAX_PAGED 上限时抛出，由 Application 转成 400。
 	 */
 	private static function paged( Request $request ): int {
 		$raw = $request->queryString( 'paged', '1' );
@@ -299,7 +304,15 @@ final class PageRouter {
 
 		$paged = (int) $raw;
 
-		return $paged > 0 ? $paged : 1;
+		if ( $paged < 1 ) {
+			return 1;
+		}
+
+		if ( $paged > static::MAX_PAGED ) {
+			throw HttpException::badRequest( 'invalid_paged', 'paged 必须是 1 到 ' . static::MAX_PAGED . ' 之间的整数' );
+		}
+
+		return $paged;
 	}
 
 	/**
