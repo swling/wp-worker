@@ -44,7 +44,7 @@ final class PostDataLoader {
 	 * @return void 无返回值。
 	 */
 	public function primeMeta( array $rows ): void {
-		$ids = $this->postIds( $rows );
+		$ids = $this->getPostIds( $rows );
 
 		if ( $ids !== array() ) {
 			$this->metaLoader->prime( $ids );
@@ -58,7 +58,7 @@ final class PostDataLoader {
 	 * @return void 无返回值。
 	 */
 	public function primeTerms( array $rows ): void {
-		$ids = $this->postIds( $rows );
+		$ids = $this->getPostIds( $rows );
 
 		if ( $ids !== array() ) {
 			$this->termLoader->prime( $ids );
@@ -73,7 +73,7 @@ final class PostDataLoader {
 	 * @param int $postId 文章 ID。
 	 * @return array<string, array<int, mixed>> 公开 meta 映射，无公开项时为空数组。
 	 */
-	public function meta( int $postId ): array {
+	public function getMeta( int $postId ): array {
 		$meta = $this->metaLoader->meta( $postId );
 
 		return is_array( $meta ) ? $meta : array();
@@ -89,8 +89,8 @@ final class PostDataLoader {
 	 * @param ?string $taxonomy 分类法名；null 表示读取全部。
 	 * @return array<int, array{term_id: int, name: string, slug: string}>|array<string, array<int, array{term_id: int, name: string, slug: string}>> term 列表或整组映射。
 	 */
-	public function terms( int $postId, ?string $taxonomy = null ): array {
-		return $this->termLoader->terms( $postId, $taxonomy );
+	public function getTerms( int $postId, ?string $taxonomy = null ): array {
+		return $this->termLoader->getTerms( $postId, $taxonomy );
 	}
 
 	/**
@@ -116,7 +116,7 @@ final class PostDataLoader {
 			}
 
 			$row['meta']  = $this->metaLoader->meta( $id );
-			$row['terms'] = $this->termLoader->terms( $id );
+			$row['terms'] = $this->termLoader->getTerms( $id );
 		}
 
 		unset( $row );
@@ -130,7 +130,7 @@ final class PostDataLoader {
 	 * @param array<int, array<string, mixed>> $rows 结果行。
 	 * @return array<int, int> 正整数文章 ID 列表。
 	 */
-	private function postIds( array $rows ): array {
+	private function getPostIds( array $rows ): array {
 		$ids = array();
 
 		foreach ( $rows as $row ) {

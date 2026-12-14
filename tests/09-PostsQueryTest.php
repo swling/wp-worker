@@ -536,10 +536,10 @@ test( '批量预取：posts + meta + term 各一条 SQL，后续逐条读取不�
 		assertSame( array( 'color' => array( 'blue' ), 'price' => array( '10' ) ), $attached[0]['meta'] );
 		assertSame( array( 'color' => array( 'red' ), 'price' => array( '20' ) ), $attached[1]['meta'] );
 		assertSame( array(), $attached[2]['meta'], 'post 5 无 meta' );
-		assertSame( array( $news, $featured ), $loader->terms( 1, 'category' ) );
-		assertSame( array( $featured ), $loader->terms( 2, 'category' ) );
-		assertSame( array(), $loader->terms( 5, 'category' ) );
-		assertSame( array( 'category' => array( $news, $featured ) ), $loader->terms( 1 ) );
+		assertSame( array( $news, $featured ), $loader->getTerms( 1, 'category' ) );
+		assertSame( array( $featured ), $loader->getTerms( 2, 'category' ) );
+		assertSame( array(), $loader->getTerms( 5, 'category' ) );
+		assertSame( array( 'category' => array( $news, $featured ) ), $loader->getTerms( 1 ) );
 		assertSame( $reads, $wpdb->medoo()->queryCount(), '预取命中后不再查库' );
 	} finally {
 		remove_filter( 'wkr_posts_public_meta', $allow );

@@ -59,7 +59,7 @@ final class ContentResolver {
 	 * @param array{param: string, field: string, value: int|string} $ident Permalink::resolve() 的结果
 	 * @return ?array<string, mixed> 命中的 post 行；未命中返回 null
 	 */
-	public function post( string $postType, array $ident ): ?array {
+	public function getPost( string $postType, array $ident ): ?array {
 		$where = array(
 			$ident['field'] => $ident['value'],
 			'post_type'     => $postType,
@@ -77,7 +77,7 @@ final class ContentResolver {
 	 * @param string $slug URL 中的 post_name
 	 * @return ?array<string, mixed> 命中的 post 行；未命中返回 null
 	 */
-	public function rootPost( array $postTypes, string $slug ): ?array {
+	public function getRootPost( array $postTypes, string $slug ): ?array {
 		if ( $postTypes === array() ) {
 			return null;
 		}
@@ -99,7 +99,7 @@ final class ContentResolver {
 	 * @param string $slug 分类项别名
 	 * @return ?array<string, mixed> 命中的 term 行；未命中返回 null
 	 */
-	public function term( string $taxonomy, string $slug ): ?array {
+	public function getTerm( string $taxonomy, string $slug ): ?array {
 		return $this->terms->getBySlug( $taxonomy, $slug );
 	}
 
@@ -109,13 +109,13 @@ final class ContentResolver {
 	 * 每行附带公开 meta 与 terms 快照，缓存命中时这些关联数据随结果一起返回，
 	 * 不再执行查询；首页、归档与公开列表接口按各自的入口名与参数隔离缓存。
 	 *
-	 * @param array<string, mixed> $term term() 返回的分类项行
+	 * @param array<string, mixed> $term getTerm() 返回的分类项行
 	 * @param array<int, string> $postTypes 该 taxonomy 在主题中关联的文章类型
 	 * @param int $perPage 每页条数，由主题 config.php 的 per_page.archive 提供
 	 * @param int $paged 当前页码，由路由从查询串解析
 	 * @return array{items: array<int, array<string, mixed>>, has_more: bool} 文章行与是否有下一页
 	 */
-	public function postsForTerm( array $term, array $postTypes, int $perPage, int $paged = 1 ): array {
+	public function getPostsForTerm( array $term, array $postTypes, int $perPage, int $paged = 1 ): array {
 		$args = array(
 			'post_type'      => $postTypes,
 			'post_status'    => PostQueryPermission::publicStatuses(),
@@ -131,7 +131,7 @@ final class ContentResolver {
 			'omit_content'   => true,
 		);
 
-		return $this->cachedPosts( 'postsForTerm', $args, $perPage );
+		return $this->getPosts( 'postsForTerm', $args, $perPage );
 	}
 
 	/**
@@ -142,7 +142,7 @@ final class ContentResolver {
 	 * @param int $paged 当前页码，由路由从查询串解析
 	 * @return array{items: array<int, array<string, mixed>>, has_more: bool} 文章行与是否有下一页
 	 */
-	public function postsForHome( array $postTypes, int $perPage, int $paged = 1 ): array {
+	public function getPostsForHome( array $postTypes, int $perPage, int $paged = 1 ): array {
 		$args = array(
 			'post_type'      => $postTypes,
 			'post_status'    => PostQueryPermission::publicStatuses(),
@@ -151,7 +151,7 @@ final class ContentResolver {
 			'omit_content'   => true,
 		);
 
-		return $this->cachedPosts( 'postsForHome', $args, $perPage );
+		return $this->getPosts( 'postsForHome', $args, $perPage );
 	}
 
 	/**
@@ -166,7 +166,7 @@ final class ContentResolver {
 	 * @param int $perPage 本页条数
 	 * @return array{items: array<int, array<string, mixed>>, has_more: bool} 文章行与是否有下一页
 	 */
-	private function cachedPosts( string $method, array $args, int $perPage ): array {
+	private function getPosts( string $method, array $args, int $perPage ): array {
 		$query     = new PostsQuery();
 		$resolved  = $query->resolveArgs( $args );
 		$cacheArgs = array(
@@ -174,7 +174,7 @@ final class ContentResolver {
 			'args'   => $resolved,
 		);
 
-		$entry = $this->queryCache()->getOrLoad(
+		$entry = $this->getQueryCache()->getOrLoad(
 			static::CACHE_TABLES,
 			static::class,
 			$cacheArgs,
@@ -207,7 +207,7 @@ final class ContentResolver {
 	 * 按需创建查询缓存实例：只有列表查询需要，不在装配期创建。
 	 * @return QueryCache 当前实例使用的查询缓存
 	 */
-	private function queryCache(): QueryCache {
+	private function getQueryCache(): QueryCache {
 		return $this->queryCache ??= new QueryCache();
 	}
 
@@ -238,8 +238,8 @@ final class ContentResolver {
 	 * @param int $postId 文章 ID
 	 * @return array<string, array<int, mixed>> meta_key => 值列表，无公开项时为空数组
 	 */
-	public function metaForPost( int $postId ): array {
-		return $this->loader->meta( $postId );
+	public function getMetaForPost( int $postId ): array {
+		return $this->loader->getMeta( $postId );
 	}
 
 	/**
@@ -249,10 +249,10 @@ final class ContentResolver {
 	 * @param array<int, string> $taxonomies 主题声明的分类法列表
 	 * @return array<int, array<string, mixed>> 每个 term 均带 taxonomy 字段，供模板生成链接
 	 */
-	public function termsForPost( int $postId, array $taxonomies ): array {
+	public function getTermsForPost( int $postId, array $taxonomies ): array {
 		$terms = array();
 
-		foreach ( $this->loader->terms( $postId ) as $taxonomy => $rows ) {
+		foreach ( $this->loader->getTerms( $postId ) as $taxonomy => $rows ) {
 			if ( ! in_array( $taxonomy, $taxonomies, true ) ) {
 				continue;
 			}

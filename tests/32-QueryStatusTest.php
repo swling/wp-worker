@@ -47,14 +47,14 @@ test( '前端页面入口按公开状态取内容，钩子新增状态同步生�
 		$resolver = new ContentResolver();
 
 		$ident = static fn ( string $slug ): array => array( 'param' => 'post_name', 'field' => 'post_name', 'value' => $slug );
-		assertSame( 1, $resolver->post( 'post', $ident( 'live' ) )['ID'] );
-		assertSame( 3, $resolver->post( 'post', $ident( 'closed' ) )['ID'] );
-		assertTrue( $resolver->post( 'post', $ident( 'draft' ) ) === null );
-		assertSame( 3, $resolver->rootPost( array( 'post' ), 'closed' )['ID'] );
+		assertSame( 1, $resolver->getPost( 'post', $ident( 'live' ) )['ID'] );
+		assertSame( 3, $resolver->getPost( 'post', $ident( 'closed' ) )['ID'] );
+		assertTrue( $resolver->getPost( 'post', $ident( 'draft' ) ) === null );
+		assertSame( 3, $resolver->getRootPost( array( 'post' ), 'closed' )['ID'] );
 
-		$homeIds = array_column( $resolver->postsForHome( array( 'post' ), 10 )['items'], 'ID' );
+		$homeIds = array_column( $resolver->getPostsForHome( array( 'post' ), 10 )['items'], 'ID' );
 		$termIds = array_column(
-			$resolver->postsForTerm( array( 'taxonomy' => 'category', 'term_id' => 10 ), array( 'post' ), 10 )['items'],
+			$resolver->getPostsForTerm( array( 'taxonomy' => 'category', 'term_id' => 10 ), array( 'post' ), 10 )['items'],
 			'ID'
 		);
 		sort( $homeIds );

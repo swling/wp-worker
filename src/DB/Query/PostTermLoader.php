@@ -59,7 +59,7 @@ final class PostTermLoader {
 	 * @param ?string $taxonomy 分类法名；null 表示读取全部。
 	 * @return array<int, array{term_id: int, name: string, slug: string}>|array<string, array<int, array{term_id: int, name: string, slug: string}>> term 列表或整组映射。
 	 */
-	public function terms( int $postId, ?string $taxonomy = null ): array {
+	public function getTerms( int $postId, ?string $taxonomy = null ): array {
 		$all = $this->loadTerms( $postId );
 
 		if ( $taxonomy === null ) {

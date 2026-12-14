@@ -81,7 +81,7 @@ final class PageRouter {
 	private function renderHome( Request $request ): Response {
 		$paged = static::paged( $request );
 		$vars = static::makeVars( $request, 'home', array( 'paged' => $paged ), false );
-		$page = $this->resolver->postsForHome( ContentSchema::getHomePostTypes(), ContentSchema::getHomePerPage(), $paged );
+		$page = $this->resolver->getPostsForHome( ContentSchema::getHomePostTypes(), ContentSchema::getHomePerPage(), $paged );
 		$vars = static::withPage( $vars, $page, $paged );
 
 		return PageRenderer::renderTheme( Theme::getRootPath() . '/pages/index.php', $vars );
@@ -100,7 +100,7 @@ final class PageRouter {
 			return null;
 		}
 
-		$post = $this->resolver->rootPost( $types, $slug );
+		$post = $this->resolver->getRootPost( $types, $slug );
 
 		if ( $post === null ) {
 			return null;
@@ -123,7 +123,7 @@ final class PageRouter {
 	private function renderArchiveOrDetail( Request $request, string $type, string $value ): ?Response {
 		// taxonomy 与 URL 段同名时 taxonomy 优先，该类型的详情页不可达。
 		if ( Taxonomies::has( $type ) ) {
-			$term = $this->resolver->term( $type, $value );
+			$term = $this->resolver->getTerm( $type, $value );
 
 			if ( $term === null ) {
 				return null;
@@ -145,7 +145,7 @@ final class PageRouter {
 			}
 
 			$vars['term'] = $term;
-			$page         = $this->resolver->postsForTerm( $term, Taxonomies::getPostTypesFor( $type ), ContentSchema::getArchivePerPage(), $paged );
+			$page         = $this->resolver->getPostsForTerm( $term, Taxonomies::getPostTypesFor( $type ), ContentSchema::getArchivePerPage(), $paged );
 			$vars         = static::withPage( $vars, $page, $paged );
 			$file         = Theme::getRootPath() . '/pages/' . $type . '.php';
 
@@ -168,7 +168,7 @@ final class PageRouter {
 			return null;
 		}
 
-		$post = $this->resolver->post( $postType, $ident );
+		$post = $this->resolver->getPost( $postType, $ident );
 
 		if ( $post === null ) {
 			return null;
@@ -199,8 +199,8 @@ final class PageRouter {
 		}
 
 		$vars['post']  = $post;
-		$vars['meta']  = $this->resolver->metaForPost( (int) $post['ID'] );
-		$vars['terms'] = $this->resolver->termsForPost( (int) $post['ID'], Taxonomies::getNames() );
+		$vars['meta']  = $this->resolver->getMetaForPost( (int) $post['ID'] );
+		$vars['terms'] = $this->resolver->getTermsForPost( (int) $post['ID'], Taxonomies::getNames() );
 		$file          = Theme::getRootPath() . '/pages/' . $postType . '.php';
 
 		if ( ! is_file( $file ) ) {
