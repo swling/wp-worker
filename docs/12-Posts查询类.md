@@ -8,7 +8,7 @@
 - `src/DB/Query/AbstractQuery.php`：编排基类，统一默认值合并、分页、SQL 拼装、钩子触发与 meta / date 条件收集。
 - `src/DB/Query/PostsQuery.php`：posts 默认参数、posts 字段条件、tax_query、绑定、钩子名与输出列白名单。
 - `src/DB/Query/PostsFieldQuery.php`：posts 表字段条件，如类型、状态、作者、父子关系、包含排除、搜索。
-- `src/DB/Query/OrderQuery.php`：orderby / order，排序字段走白名单。
+- `src/DB/Query/OrderQuery.php`：orderby / order，只校验排序方向与形态，字段合法性由请求参数层负责。
 - `src/DB/Query/TaxQuery.php`：tax_query 参数，生成分类关联条件。
 - `src/DB/Query/MetaQuery.php`：meta_query 参数，生成 meta 表关联条件。
 - `src/DB/Query/DateQuery.php`：date_query 参数，生成日期范围条件。
@@ -43,6 +43,8 @@ $posts = $query->query( array(
 `post_type`、`post_status`、`post_name`、`name` 接受字符串或字符串数组；`s` 对标题和正文做 LIKE 匹配，通配符会被转义。
 
 排序参数：`orderby` 支持 `ID`、`post_date`、`post_modified`、`post_title`、`menu_order`、`comment_count`、`post_author`、`rand`；`order` 只接受 `ASC` / `DESC`。
+
+排序字段的安全边界在请求参数层：`$_GET` 的 `orderby` 由 `PostsQueryParamsParser` 做枚举校验，非法值返回 400、不进入查询层。查询类信任内部调用方：裸字段名补本表前缀，带表名或别名限定的表达式（如 `pa.total_views`）原样拼入 ORDER BY，不再做字段白名单校验；底层只保留排序方向与非空字符串的形态校验。`default` 主题在 `pre_query` 给 radio 列表设 `pa.total_views`、`clauses` 钩子 JOIN `wnd_analyses`，实现默认按浏览量倒序，显式指定 `orderby` 时不覆盖；该排序结果不随统计表写入失效，只在列表缓存 TTL 内保持旧值。见 `themes/default/hooks.php`。
 
 分页参数：`posts_per_page` 默认 10，设为 -1 表示不限制行数；`paged` 从 1 起；传 `offset` 时忽略 `paged`。默认按 `post_date DESC` 排序。
 
@@ -187,10 +189,10 @@ $where = ( new App\DB\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
 - `meta_query` / `tax_query` / `date_query` 传 JSON 字符串，结构与第 4 / 5 / 6 节的 PHP 数组相同，字段名一致；带 `relation` 时顶层用 JSON 对象、条款放在数字键下：
   `{"relation":"AND","0":{"key":"color","value":"blue"},"1":{"key":"price","value":100,"compare":"<","type":"NUMERIC"}}`。
 - 字符串 `true` / `false` 转成布尔值；白名单之外的键忽略，避免客户端任意键进入查询层。
-- `order` 走枚举校验，`page` / `per_page` 必须为正整数且 `per_page` 不超过 100；`post_type` 不设白名单，任意类型直接透传给查询类。
+- `order` 走枚举校验，`orderby` 走 `PostsQueryParamsParser::ORDERBY` 枚举校验（不含 `rand` 这类耗时排序，带限定的表达式不接受客户端传入），`page` / `per_page` 必须为正整数且 `per_page` 不超过 100；`post_type` 不设白名单，任意类型直接透传给查询类。
 - `status` 只做别名转换，不设默认值、不判权限；状态与作者范围由 `src/Permission/PostQueryPermission.php` 在转换后裁决。
 
-形态或取值错误抛 `InvalidArgumentException`，由接口层统一转成 400（错误码 `invalid_query`）。字段值合规性（如 `orderby` 白名单）仍由查询类校验，接口层捕获同一类异常。
+形态或取值错误抛 `InvalidArgumentException`，由接口层统一转成 400（错误码 `invalid_query`）。字段值合规性（`orderby` 白名单）在本转换器完成，查询类只校验排序方向与非空字符串的形态。
 
 查询权限集中在 `PostQueryPermission`：公开查询只读公开状态（默认 `publish`，`wkr_posts_public_statuses` 可放行其他状态），不限作者；面板查询持有 `edit_posts` 时可查自己全部状态、作者限定为当前用户；持有 `manage_others` 时可查任意作者的任意状态。缺省面板状态取 `show_in_admin_all_list` 声明集合。缓存键在收窄后计算，不同权限范围不会互相命中。
 

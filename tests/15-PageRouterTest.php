@@ -139,6 +139,13 @@ function frontendResponse( string $uri, string $theme = 'default', array $option
 		)
 	);
 	$wpdb->insert(
+		'wnd_analyses',
+		array(
+			'post_id'     => 95,
+			'total_views' => 1000,
+		)
+	);
+	$wpdb->insert(
 		'term_relationships',
 		array(
 			'object_id'        => 95,
@@ -693,8 +700,9 @@ test( '分页页码从查询串进入查询偏移与模板变量', function (): 
 		$body = frontendBody( '/', 'default', false, array( 'paged' => '2' ) );
 
 		assertTrue( $seen !== array() );
-		assertSame( 10, $seen[0]['offset'] ?? null );
-		assertSame( 11, $seen[0]['posts_per_page'] ?? null );
+		$perPage = ContentSchema::getHomePerPage();
+		assertSame( $perPage, $seen[0]['offset'] ?? null );
+		assertSame( $perPage + 1, $seen[0]['posts_per_page'] ?? null );
 		assertTrue( str_contains( $body, 'href="/?paged=1"' ) );
 	} finally {
 		remove_filter( 'wkr_posts_pre_query', $capture );
@@ -754,6 +762,10 @@ test( 'URL 编码的 slug 能往返命中详情与分类', function (): void {
 		'term_relationships' => array(
 			array( 'object_id' => 97, 'term_taxonomy_id' => 103 ),
 			array( 'object_id' => 99, 'term_taxonomy_id' => 103 ),
+		),
+		'wnd_analyses' => array(
+			array( 'post_id' => 97, 'total_views' => 10 ),
+			array( 'post_id' => 99, 'total_views' => 10 ),
 		),
 	);
 	$post = array( 'post_type' => 'page', 'post_name' => 'about us' );
@@ -867,6 +879,64 @@ test( '根目录同 slug 多篇文章时按发布日期取最新一篇', functio
 
 	assertTrue( str_contains( $body, 'title: New' ) );
 	assertFalse( str_contains( $body, 'title: Old' ) );
+} );
+
+test( 'default 主题：radio 列表默认按浏览量倒序，显式排序不被覆盖', function (): void {
+	// 浏览量与 ID/日期顺序刻意相反：91 日期最早但浏览量最高。
+	$rows = array(
+		'posts' => array(
+			array( 'ID' => 90, 'post_title' => 'Radio Low', 'post_name' => 'radio-low', 'post_type' => 'radio', 'post_status' => 'publish', 'post_date' => '2026-03-01 00:00:00' ),
+			array( 'ID' => 91, 'post_title' => 'Radio High', 'post_name' => 'radio-high', 'post_type' => 'radio', 'post_status' => 'publish', 'post_date' => '2026-01-01 00:00:00' ),
+		),
+		'wnd_analyses' => array(
+			array( 'post_id' => 90, 'total_views' => 5 ),
+			array( 'post_id' => 91, 'total_views' => 5000 ),
+		),
+	);
+
+	$body = responseBody( frontendResponse( '/', 'default', array( 'rows' => $rows ) ) );
+	$high = strpos( $body, 'Radio High' );
+	$low  = strpos( $body, 'Radio Low' );
+
+	assertTrue( $high !== false && $low !== false, '两篇 radio 都应出现在首页' );
+	assertTrue( $high < $low, '浏览量高的 radio 应排在前面' );
+
+	// 显式 orderby 时主题不接管：用独立 fixture 只留两篇 radio，按 post_date 升序验证顺序未被改写。
+	$wpdb  = postsQueryFixture();
+	$wpdb->delete( 'posts', array( 'ID' => 95 ) );
+	$wpdb->insert( 'posts', $rows['posts'][0] );
+	$wpdb->insert( 'posts', $rows['posts'][1] );
+	$wpdb->insert( 'wnd_analyses', $rows['wnd_analyses'][0] );
+	$wpdb->insert( 'wnd_analyses', $rows['wnd_analyses'][1] );
+
+	$captured = array();
+	$record   = static function ( array $args ) use ( &$captured ): array {
+		$captured[] = $args;
+
+		return $args;
+	};
+	add_filter( 'wkr_posts_pre_query', $record, 5 );
+
+	try {
+		$query = new \App\DB\Query\PostsQuery();
+		$ordered = $query->query( array( 'post_type' => 'radio', 'orderby' => 'post_date', 'order' => 'ASC' ) );
+
+		assertSame( array( 91, 90 ), array_map( 'intval', array_column( $ordered, 'ID' ) ) );
+		assertSame( 'post_date', $captured[0]['orderby'] ?? null, '主题不应覆盖调用方显式指定的 orderby' );
+	} finally {
+		remove_filter( 'wkr_posts_pre_query', $record, 5 );
+	}
+} );
+
+test( 'default 主题：radio 查询按浏览量排序时 INNER JOIN 过滤无统计行的文章', function (): void {
+	$rows = array(
+		'posts' => array(
+			array( 'ID' => 92, 'post_title' => 'Radio No Stats', 'post_name' => 'radio-no-stats', 'post_type' => 'radio', 'post_status' => 'publish' ),
+		),
+	);
+
+	$body = responseBody( frontendResponse( '/', 'default', array( 'rows' => $rows ) ) );
+	assertFalse( str_contains( $body, 'Radio No Stats' ), '统计表缺行的文章应被 INNER JOIN 过滤' );
 } );
 
 test( '前台归档与首页列表走查询缓存，写入后按代际失效', function (): void {

@@ -6,7 +6,10 @@ namespace App\DB\Query;
 use InvalidArgumentException;
 
 /**
- * orderby / order 参数：排序字段走绑定提供的白名单，不接受任意表达式。
+ * orderby / order 参数：只校验排序方向与参数形态，字段合法性由调用方负责。
+ *
+ * 客户端输入的 orderby 在请求参数解析器里做枚举校验；底层信任内部调用方，
+ * 允许传带表名或别名限定的完整表达式（如 pa.total_views）。
  */
 final class OrderQuery {
 	/** @var array<int, string> */
@@ -15,7 +18,7 @@ final class OrderQuery {
 	private readonly QueryBindings $bindings;
 
 	/**
-	 * @param QueryBindings $bindings 表名与排序字段白名单绑定
+	 * @param QueryBindings $bindings 表名与默认排序字段绑定
 	 */
 	public function __construct( QueryBindings $bindings ) {
 		$this->bindings = $bindings;
@@ -25,7 +28,7 @@ final class OrderQuery {
 	 * 生成 ORDER BY 片段。
 	 *
 	 * @param array<string, mixed> $args 已合并默认值的查询参数
-	 * @return string 排序片段，如 `wp_posts.post_date DESC`
+	 * @return string 排序片段，如 `wp_posts.post_date DESC` 或 `pa.total_views DESC`
 	 */
 	public function build( array $args ): string {
 		$orderby = $args['orderby'] ?? $this->bindings->orderColumns[0];
@@ -39,14 +42,13 @@ final class OrderQuery {
 			return 'RAND()';
 		}
 
-		if ( ! is_string( $orderby ) ) {
-			throw new InvalidArgumentException( 'orderby 必须是字符串' );
+		if ( ! is_string( $orderby ) || $orderby === '' ) {
+			throw new InvalidArgumentException( 'orderby must be a non-empty string' );
 		}
 
-		if ( ! in_array( $orderby, $this->bindings->orderColumns, true ) ) {
-			throw new InvalidArgumentException( 'orderby 字段不在允许范围内' );
-		}
+		// 带表名或别名限定的表达式原样使用；裸字段名补本表前缀。
+		$column = str_contains( $orderby, '.' ) ? $orderby : $this->bindings->table . '.' . $orderby;
 
-		return $this->bindings->table . '.' . $orderby . ' ' . $order;
+		return $column . ' ' . $order;
 	}
 }

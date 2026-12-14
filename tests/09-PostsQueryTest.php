@@ -111,6 +111,21 @@ function postsQueryFixture(): Wpdb {
 		$medoo->insert( 'posts', $post );
 	}
 
+	// default 主题对含 radio 的查询按 total_views 排序，会 INNER JOIN 统计表；
+	// 模拟 wnd-frontend 为每篇文章建统计行的行为，保证文章不被 JOIN 过滤掉。
+	$medoo->exec( 'CREATE TABLE wp_wnd_analyses (
+		ID INTEGER PRIMARY KEY AUTOINCREMENT,
+		post_id INTEGER UNIQUE,
+		total_views INTEGER DEFAULT 0,
+		today_views INTEGER DEFAULT 0,
+		week_views INTEGER DEFAULT 0,
+		month_views INTEGER DEFAULT 0,
+		last_viewed_date TEXT DEFAULT "1970-01-01"
+	)' );
+	foreach ( $posts as $post ) {
+		$medoo->insert( 'wnd_analyses', array( 'post_id' => $post['ID'], 'total_views' => $post['ID'] * 10 ) );
+	}
+
 	foreach ( array( 10 => array( 'News', 'news' ), 11 => array( 'Featured', 'featured' ), 12 => array( 'PHP', 'php' ) ) as $id => $term ) {
 		$medoo->insert( 'terms', array( 'term_id' => $id, 'name' => $term[0], 'slug' => $term[1] ) );
 	}
@@ -201,16 +216,16 @@ test( '字段过滤：包含排除、空数组与搜索通配符转义', static 
 	assertSame( array( 5 ), postsQueryIds( $query->query( array( 's' => 'A_B%' ) ) ) );
 } );
 
-test( '排序与分页：orderby 白名单、paged、offset 与不限制条数', static function (): void {
+test( '排序与分页：完整表达式排序、paged、offset 与不限制条数', static function (): void {
 	postsQueryFixture();
 	$query = new PostsQuery();
 
 	assertSame( array( 5, 2, 1 ), postsQueryIds( $query->query( array( 'orderby' => 'menu_order', 'order' => 'asc' ) ) ) );
+	assertSame( array( 5, 2, 1 ), postsQueryIds( $query->query( array( 'orderby' => 'wp_posts.menu_order', 'order' => 'asc' ) ) ) );
 	assertSame( array( 1, 2, 5 ), postsQueryIds( $query->query( array( 'order' => 'ASC' ) ) ) );
 	assertSame( array( 2 ), postsQueryIds( $query->query( array( 'posts_per_page' => 1, 'paged' => 2, 'order' => 'ASC' ) ) ) );
 	assertSame( array( 1, 2 ), postsQueryIds( $query->query( array( 'posts_per_page' => 2, 'offset' => 0, 'order' => 'ASC' ) ) ) );
 	assertSame( array( 1, 2, 5 ), postsQueryIds( $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC' ) ) ) );
-	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'orderby' => 'ID; DROP TABLE wp_posts' ) ) );
 	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'order' => 'sideways' ) ) );
 	assertThrows( InvalidArgumentException::class, static fn () => $query->query( array( 'posts_per_page' => 0 ) ) );
 } );
@@ -821,9 +836,34 @@ test( '绑定传参：同一套条件类可用于 users 表', static function ()
 		. ' WHERE ' . $metaWhere . ' AND ' . $dateWhere . ' ORDER BY ' . $orderBy;
 
 	assertSame( array( 7, 8 ), array_map( 'intval', array_column( $wpdb->get_results( $sql, ARRAY_A ), 'ID' ) ) );
-	assertThrows( InvalidArgumentException::class, static fn () => $order->build( array( 'orderby' => 'post_date' ) ) );
+	assertSame( 'pa.total_views ASC', $order->build( array( 'orderby' => 'pa.total_views', 'order' => 'ASC' ) ) );
 	assertThrows( InvalidArgumentException::class, static fn () => $date->build( array( array( 'column' => 'post_date', 'year' => 2026 ) ) ) );
 	assertThrows( InvalidArgumentException::class, static fn () => new QueryBindings( array() ) );
+} );
+
+test( '底层排序信任调用方：带限定的表达式原样用，裸字段补表名前缀', static function (): void {
+	$wpdb = postsQueryFixture();
+
+	$bindings = new QueryBindings( array(
+		'table'        => $wpdb->posts,
+		'primaryKey'   => 'ID',
+		'metaTable'    => $wpdb->postmeta,
+		'foreignKey'   => 'post_id',
+		'orderColumns' => array( 'post_date', 'ID' ),
+		'dateColumns'  => array( 'post_date' ),
+	) );
+	$order = new OrderQuery( $bindings );
+
+	// 底层不校验字段是否属于本表：内部调用方传完整表达式或任意字段都拼入 ORDER BY。
+	assertSame( 'pa.total_views DESC', $order->build( array( 'orderby' => 'pa.total_views' ) ) );
+	assertSame( 'pa.total_views ASC', $order->build( array( 'orderby' => 'pa.total_views', 'order' => 'asc' ) ) );
+	assertSame( 'wp_posts.post_date DESC', $order->build( array() ) );
+	assertSame( 'wp_posts.unknown_field DESC', $order->build( array( 'orderby' => 'unknown_field' ) ) );
+
+	// 形态与方向校验仍在底层。
+	assertThrows( InvalidArgumentException::class, static fn () => $order->build( array( 'orderby' => '' ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $order->build( array( 'orderby' => 42 ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $order->build( array( 'order' => 'sideways' ) ) );
 } );
 
 test( '绑定传参：同一套条件类可用于 comments 表', static function (): void {

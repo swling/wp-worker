@@ -363,6 +363,7 @@ test( 'UsersQueryParamsParser：JSON 结构化参数与非法值', static functi
 	assertThrows( InvalidArgumentException::class, static fn () => UsersQueryParamsParser::parse( array( 'meta_query' => 'not json' ) ) );
 	assertThrows( InvalidArgumentException::class, static fn () => UsersQueryParamsParser::parse( array( 'include' => '1,a' ) ) );
 	assertThrows( InvalidArgumentException::class, static fn () => UsersQueryParamsParser::parse( array( 'order' => 'SIDEWAYS' ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => UsersQueryParamsParser::parse( array( 'orderby' => 'user_login; DROP TABLE' ) ) );
 } );
 
 test( 'Users 接口：列表分页、meta 与搜索', static function (): void {

@@ -13,12 +13,13 @@ use InvalidArgumentException;
  * - 前缀：_post_ 映射 posts 字段，_meta_ 映射等值或 EXISTS 条款，_term_ 映射分类条款；
  * - 白名单键原样透传，让 date_query 等结构化参数可由调用方直接构造；
  * - 字符串 'true' / 'false' 转成布尔值；
- * - order / 分页做枚举与正整数校验，post_type 不设白名单；状态与作者范围
+ * - order / orderby / 分页做枚举与正整数校验，post_type 不设白名单；状态与作者范围
  *   由 PostQueryPermission 在转换后按权限收窄，本类不判权限、不设默认值。
  *
  * 白名单之外的键直接忽略：$_GET 由客户端控制，不能把任意键送进查询层。
  * 复杂结构（meta_query / tax_query / date_query）支持 JSON 字符串，便于真机测试。
- * 字段值合规性（如 orderby 白名单）仍由查询类负责，转换器只保证参数形态正确。
+ * $_GET 的 orderby 必须在本类枚举内，杜绝任意字符串透传到查询层；查询类信任
+ * 内部调用方，允许经 pre_query 钩子传入带限定的完整表达式，不经本转换器。
  */
 final class PostsQueryParamsParser {
 	/** @var array<string, string> */
@@ -88,6 +89,17 @@ final class PostsQueryParamsParser {
 	/** @var array<int, string> */
 	private const ORDERS = array( 'ASC', 'DESC' );
 
+	/** @var array<int, string> $_GET 允许的排序字段，与 PostsQuery 的排序字段一致 */
+	private const ORDERBY = array(
+		'ID',
+		'post_date',
+		'post_modified',
+		'post_title',
+		'menu_order',
+		'comment_count',
+		'post_author',
+	);
+
 	private const DEFAULT_PER_PAGE = 20;
 	private const MAX_PER_PAGE     = 100;
 
@@ -131,6 +143,7 @@ final class PostsQueryParamsParser {
 		static::validateScalar( $args, 's', 'search' );
 		static::normalizePagination( $args );
 		static::normalizeOrder( $args );
+		static::normalizeOrderby( $args );
 
 		return $args;
 	}
@@ -368,5 +381,21 @@ final class PostsQueryParamsParser {
 		}
 
 		$args['order'] = $order;
+	}
+
+	/**
+	 * $_GET 的排序字段必须在枚举内；非法值直接拒绝，不透传到查询层。
+	 *
+	 * @param array<string, mixed> $args 目标参数数组，按引用修改
+	 * @return void 无返回值
+	 */
+	private static function normalizeOrderby( array &$args ): void {
+		if ( ! array_key_exists( 'orderby', $args ) ) {
+			return;
+		}
+
+		if ( ! in_array( $args['orderby'], static::ORDERBY, true ) ) {
+			throw new InvalidArgumentException( 'orderby is not allowed' );
+		}
 	}
 }

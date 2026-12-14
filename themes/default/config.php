@@ -62,7 +62,7 @@ return [
 	],
 	'home_post_types' => [ 'radio' ],
 	'per_page'        => [
-		'home'    => 10,
-		'archive' => 10,
+		'home'    => 20,
+		'archive' => 20,
 	],
 ];

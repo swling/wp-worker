@@ -26,7 +26,7 @@ $users = $query->query( array(
 
 字段参数：`p`、`include`、`exclude` 接受整数或整数数组；`user_login`、`user_nicename`、`user_email`、`display_name` 接受字符串或字符串数组；`s` 对登录名、邮箱、显示名做 LIKE 匹配，通配符会被转义。
 
-排序 `orderby` 支持 `ID`、`user_login`、`user_nicename`、`user_email`、`user_registered`、`display_name`，`order` 只接受 `ASC` / `DESC`，默认 `ID DESC`。分页参数与 posts 一致：`posts_per_page` 默认 10，-1 不限制，`paged` 从 1 起，传 `offset` 时忽略 `paged`。
+排序 `orderby` 支持 `ID`、`user_login`、`user_nicename`、`user_email`、`user_registered`、`display_name`，`order` 只接受 `ASC` / `DESC`，默认 `ID DESC`。与 posts 一致，`$_GET` 的 `orderby` 由 `UsersQueryParamsParser` 做枚举校验，查询类信任内部调用方、允许完整表达式。分页参数与 posts 一致：`posts_per_page` 默认 10，-1 不限制，`paged` 从 1 起，传 `offset` 时忽略 `paged`。
 
 ## 3. 输出列白名单
 
@@ -66,7 +66,7 @@ meta_query 走 usermeta 表，外键 `user_id`，用 EXISTS 子查询，运算�
 - 短别名：`search`→`s`、`pages` / `page`→`paged`、`number` / `per_page`→`posts_per_page`。
 - 前缀：`_user_{field}` 映射 users 字段，`_meta_{key}` 映射等值或存在性条款（值 `exists` / `not_exists` 转 `EXISTS` / `NOT EXISTS`）。
 - 白名单键透传：`p`、`include`（逗号分隔转整数数组）、`exclude`、`orderby`、`order`、`offset`，以及 `meta_query` / `date_query`（支持 JSON）。
-- `order` 走枚举校验，`page` / `per_page` 必须为正整数且 `per_page` 不超过 100；白名单之外的键忽略。
+- `order` 走枚举校验，`orderby` 走字段枚举校验（仅限上面列出的排序字段），`page` / `per_page` 必须为正整数且 `per_page` 不超过 100；白名单之外的键忽略。
 
 users 没有 post 的状态与分类概念，因此不提供 `status`、`_term_` 与 `tax_query`。
 
