@@ -105,14 +105,20 @@ final class PostsQuery extends AbstractQuery {
 	}
 
 	/**
-	 * 结果钩子之后按缓存开关预取 meta / term；参数已由基类规整。
+	 * 结果钩子之后按缓存开关分别预取 meta / term；参数已由基类规整。
 	 *
 	 * @param array<int, array<string, mixed>> $rows 经过 results 钩子的结果行
 	 * @return array<int, array<string, mixed>> 最终返回的结果行
 	 */
 	#[\Override]
 	protected function afterQuery( array $rows ): array {
-		$this->loader->prime( $rows, $this->args );
+		if ( ! empty( $this->args['update_post_meta_cache'] ) ) {
+			$this->loader->primeMeta( $rows );
+		}
+
+		if ( ! empty( $this->args['update_post_term_cache'] ) ) {
+			$this->loader->primeTerms( $rows );
+		}
 
 		return $rows;
 	}
