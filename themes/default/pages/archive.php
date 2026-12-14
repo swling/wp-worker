@@ -22,7 +22,17 @@
 <p>term: <?= htmlspecialchars( (string) $view['term']['name'], ENT_QUOTES, 'UTF-8' ) ?></p>
 <ul>
 <?php foreach ( $view['posts'] as $post ) : ?>
-	<li><a href="<?= wkr_permalink( $post ) ?>"><?= htmlspecialchars( (string) $post['post_title'], ENT_QUOTES, 'UTF-8' ) ?></a></li>
+	<li>
+		<a href="<?= wkr_permalink( $post ) ?>"><?= htmlspecialchars( (string) $post['post_title'], ENT_QUOTES, 'UTF-8' ) ?></a>
+		<?php foreach ( $post['terms'] ?? array() as $terms ) : ?>
+			<?php foreach ( $terms as $term ) : ?>
+				<span class="term"><?= htmlspecialchars( (string) $term['name'], ENT_QUOTES, 'UTF-8' ) ?></span>
+			<?php endforeach; ?>
+		<?php endforeach; ?>
+		<?php foreach ( $post['meta'] ?? array() as $key => $values ) : ?>
+			<span class="meta"><?= htmlspecialchars( $key . '=' . wkr_meta_value( $values ), ENT_QUOTES, 'UTF-8' ) ?></span>
+		<?php endforeach; ?>
+	</li>
 <?php endforeach; ?>
 </ul>
 <nav>

@@ -45,9 +45,8 @@ loader 用同一份参数执行。因此 `pre_query` 对参数的改写——包
 - **公开列表接口**（`QueryApi` 的 `Posts` / `Users`）：`query()` 会把 meta / term 预取结果
   attach 进结果行，缓存条目含这些快照，所以恒声明主表加 postmeta / term 三表（Users 为
   users + usermeta），不按本次筛选或预热开关收窄，否则快照过期会漏失效。
-- **前台首页与归档**（`ContentResolver`）：列表页不 attach，缓存条目只有 posts 行，预热数据
-  只写请求内 runtime、不进缓存。依赖表按本次最终参数收窄：posts 恒依赖，`meta_query` 非空再加
-  postmeta，`tax_query` 非空再加 term 三表。因此首页无筛选时只依赖 posts，少一次无关表写入的误失效。
+- **前台首页与归档**（`ContentResolver`）：列表行同样 attach meta / term，缓存条目含快照供模板
+  展示，因此与公开列表接口一样恒依赖 posts + postmeta + term 三表，不按本次筛选收窄。
 
 读取缓存时先 `MGET` 代际键，再 `GET` 缓存正文。单次查询要两次 Redis 往返，
 因此只对数据库成本明显高于这两次往返的查询启用缓存。
@@ -68,8 +67,9 @@ loader 用同一份参数执行。因此 `pre_query` 对参数的改写——包
 不改 `query()` 签名，主题等外部子类按单参数实现即可。
 
 前台归档与首页走 `ContentResolver::postsForTerm()` / `postsForHome()`：拼出查询参数后先
-`resolveArgs()` 拿最终参数，用它算键（`method` 仅隔离归档与首页入口），命中直接把结果交给
-模板，未命中才 `queryResolved()` 执行并回填。详情页单条查询不走缓存。
+`resolveArgs()` 拿最终参数，用它算键（`method` 仅隔离归档与首页入口），命中直接把含 meta /
+terms 快照的结果交给模板，未命中才执行 `queryResolved()`、`attachMetaAndTerms()` 并回填。
+详情页单条查询不走缓存。
 
 只有成功返回的数组会被缓存。查不到资源时抛出的 `HttpException` 不写入缓存，
 下次请求仍会重新查库。未声明 `cacheTables()` 的接口（单条查询）始终直接查库，

@@ -319,6 +319,33 @@ test( '详情页输出公开 meta，白名单外的键不展示', function (): v
 	}
 } );
 
+test( '首页与归档列表展示每篇文章的公开 meta 与 terms', function (): void {
+	$allow = static fn (): array => array( 'color' );
+	add_filter( 'wkr_posts_public_meta', $allow );
+
+	try {
+		// 首页取 radio 类型，额外给它补一条 color meta 再断言两种展示。
+		$rows = array(
+			'postmeta' => array(
+				array( 'meta_id' => 900, 'post_id' => 95, 'meta_key' => 'color', 'meta_value' => 'green' ),
+			),
+		);
+		$home = responseBody( frontendResponse( '/', 'default', array( 'rows' => $rows ) ) );
+
+		assertTrue( str_contains( $home, '<span class="term">News</span>' ) );
+		assertTrue( str_contains( $home, '<span class="meta">color=green</span>' ) );
+
+		$archive = frontendBody( '/category/news' );
+
+		assertTrue( str_contains( $archive, '<span class="term">News</span>' ) );
+		assertTrue( str_contains( $archive, '<span class="term">Featured</span>' ) );
+		assertTrue( str_contains( $archive, '<span class="meta">color=blue</span>' ) );
+		assertFalse( str_contains( $archive, 'price=10' ), '白名单外的 meta 键不展示' );
+	} finally {
+		remove_filter( 'wkr_posts_public_meta', $allow );
+	}
+} );
+
 test( '详情页形态按 post_type 声明匹配', function (): void {
 	assertTrue( str_contains( frontendBody( '/post/1' ), 'default · 内容详情' ) );
 	assertTrue( str_contains( frontendBody( '/post/alpha' ), 'default · 404' ) );
@@ -935,7 +962,7 @@ test( 'pre_query 按 GET type 的改写进缓存键：不同 type 分键，相�
 	}
 } );
 
-test( '列表缓存按筛选收窄依赖表：首页不依赖 term 表，归档依赖 term 表', function (): void {
+test( '列表缓存含 meta/terms 快照，首页与归档均恒依赖五表', function (): void {
 	postsQueryFixture();
 	resetCacheState();
 	useConfig( cacheFixture() );
@@ -945,66 +972,61 @@ test( '列表缓存按筛选收窄依赖表：首页不依赖 term 表，归档�
 		$resolver  = new ContentResolver();
 		$postTypes = array( 'post' );
 		$term      = array( 'taxonomy' => 'category', 'term_id' => 10 );
+		$tables    = array( 'posts', 'postmeta', 'term_relationships', 'term_taxonomy', 'terms' );
 
-		// 首页无 tax_query：只依赖 posts。term 表写入不应误失效，posts 写入才失效。
+		// 首页行带 meta / terms 快照，五张表任一写入都使缓存失效。
 		QueryCache::resetStats();
 		$resolver->postsForHome( $postTypes, 10, 1 );
 		assertSame( 'miss', QueryCache::meta()['cache'] );
 
-		Invalidator::invalidate( 'term_relationships' );
-		Invalidator::invalidate( 'terms' );
-		QueryCache::resetStats();
-		$resolver->postsForHome( $postTypes, 10, 1 );
-		assertSame( 'hit', QueryCache::meta()['cache'], '首页无 term 筛选，term 表写入不应误失效' );
+		foreach ( $tables as $table ) {
+			Invalidator::invalidate( $table );
+			QueryCache::resetStats();
+			$resolver->postsForHome( $postTypes, 10, 1 );
+			assertSame( 'miss', QueryCache::meta()['cache'], '首页缓存含快照，' . $table . ' 写入应失效' );
+		}
 
-		Invalidator::invalidate( 'posts' );
-		QueryCache::resetStats();
-		$resolver->postsForHome( $postTypes, 10, 1 );
-		assertSame( 'miss', QueryCache::meta()['cache'], '主表 posts 写入应失效' );
-
-		// 归档带 tax_query：依赖 term 三表，term 写入应失效。
+		// 归档同理，即便带 tax_query，依赖也不收窄到 term 三表。
 		QueryCache::resetStats();
 		$resolver->postsForTerm( $term, $postTypes, 10, 1 );
 		assertSame( 'miss', QueryCache::meta()['cache'] );
 
-		Invalidator::invalidate( 'terms' );
-		QueryCache::resetStats();
-		$resolver->postsForTerm( $term, $postTypes, 10, 1 );
-		assertSame( 'miss', QueryCache::meta()['cache'], '归档有 tax_query，term 表写入应失效' );
+		foreach ( $tables as $table ) {
+			Invalidator::invalidate( $table );
+			QueryCache::resetStats();
+			$resolver->postsForTerm( $term, $postTypes, 10, 1 );
+			assertSame( 'miss', QueryCache::meta()['cache'], '归档缓存含快照，' . $table . ' 写入应失效' );
+		}
 	} finally {
 		CacheBackendFactory::setBackend( null );
 	}
 } );
 
-test( '列表缓存按 meta_query 收窄：postmeta 写入使带 meta 筛选的缓存失效', function (): void {
+test( '列表缓存恒依赖 postmeta：无 meta_query 时写入也失效', function (): void {
 	postsQueryFixture();
 	resetCacheState();
 	useConfig( cacheFixture() );
 	CacheBackendFactory::setBackend( new RecordingCacheBackend() );
 
-	$inject = static function ( array $args ): array {
-		$args['meta_query'] = array(
-			array( 'key' => 'color', 'value' => 'blue' ),
-		);
-
-		return $args;
-	};
-	add_filter( 'wkr_posts_pre_query', $inject );
-
 	try {
 		$resolver = new ContentResolver();
 
 		QueryCache::resetStats();
-		$resolver->postsForHome( array( 'post' ), 10, 1 );
+		$first = $resolver->postsForHome( array( 'post' ), 10, 1 );
 		assertSame( 'miss', QueryCache::meta()['cache'] );
+		assertTrue( isset( $first['items'][0]['meta'] ), '列表行应附带 meta 快照' );
 
-		// 首页带 meta_query：依赖 postmeta，其写入应失效。
+		QueryCache::resetStats();
+		$hit = $resolver->postsForHome( array( 'post' ), 10, 1 );
+		assertSame( 'hit', QueryCache::meta()['cache'] );
+		assertSame( $first, $hit, '命中缓存应原样返回含快照的结果' );
+
+		// 列表行带 meta 快照，即使本次没有 meta_query，postmeta 写入也应失效。
 		Invalidator::invalidate( 'postmeta' );
 		QueryCache::resetStats();
 		$resolver->postsForHome( array( 'post' ), 10, 1 );
-		assertSame( 'miss', QueryCache::meta()['cache'], '带 meta_query 时 postmeta 写入应失效' );
+		assertSame( 'miss', QueryCache::meta()['cache'], '无 meta_query 时 postmeta 写入也应失效' );
 	} finally {
-		remove_filter( 'wkr_posts_pre_query', $inject );
 		CacheBackendFactory::setBackend( null );
 	}
 } );

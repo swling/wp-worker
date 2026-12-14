@@ -20,10 +20,20 @@ use App\Permission\PostQueryPermission;
  * 前台只认公开状态，范围与公开 API 共用 PostQueryPermission 的裁决。
  *
  * 列表查询与公开列表接口共用 QueryCache：首页、归档按路由参数缓存查询结果，
- * 表写入递增的代际键与接口侧相同，不需要单独的前端失效入口。详情页单条查询
- * 一次主键读取比两次 Redis 往返更快，沿用原有路径，不进缓存。
+ * 表写入递增的代际键与接口侧相同，不需要单独的前端失效入口。列表行附带公开
+ * meta 与 terms 快照并随缓存条目一起保存，命中零 SQL；因此依赖表恒含五张，
+ * 不按本次筛选收窄。详情页单条查询一次主键读取比两次 Redis 往返更快，沿用
+ * 原有路径，不进缓存。
  */
 final class ContentResolver {
+	/**
+	 * 列表缓存条目附带 meta / terms 快照，依赖表必须恒含 postmeta 与 term 三表：
+	 * 这些表写入后快照过期，不能按本次筛选收窄，否则展示的关联数据会过期。
+	 *
+	 * @var array<int, string>
+	 */
+	private const CACHE_TABLES = array( 'posts', 'postmeta', 'term_relationships', 'term_taxonomy', 'terms' );
+
 	private readonly Posts $posts;
 
 	private readonly Terms $terms;
@@ -96,8 +106,8 @@ final class ContentResolver {
 	/**
 	 * 查分类项下公开的文章列表；复用 posts 查询类的 tax_query 与分页。
 	 *
-	 * 缓存命中时直接返回结果，不再执行查询与 meta / term 预取；
-	 * 首页、归档与公开列表接口按各自的入口名与参数隔离缓存。
+	 * 每行附带公开 meta 与 terms 快照，缓存命中时这些关联数据随结果一起返回，
+	 * 不再执行查询；首页、归档与公开列表接口按各自的入口名与参数隔离缓存。
 	 *
 	 * @param array<string, mixed> $term term() 返回的分类项行
 	 * @param array<int, string> $postTypes 该 taxonomy 在主题中关联的文章类型
@@ -125,7 +135,7 @@ final class ContentResolver {
 	}
 
 	/**
-	 * 取首页最新的公开文章；列表不取正文，缓存策略与归档一致。
+	 * 取首页最新的公开文章；列表不取正文，附带 meta 与 terms 快照，缓存策略与归档一致。
 	 *
 	 * @param array<int, string> $postTypes 主题配置的首页文章类型
 	 * @param int $perPage 条数，由主题 config.php 的 per_page.home 提供
@@ -148,7 +158,8 @@ final class ContentResolver {
 	 * 列表缓存的统一入口：先跑 pre_query 拿最终参数，用它算键并执行查询。
 	 *
 	 * 键与查询共用 resolveArgs() 的返回值，钩子改写（含读取请求状态的改写）进键；
-	 * method 只用于隔离归档与首页入口，不参与查询。
+	 * method 只用于隔离归档与首页入口，不参与查询。缓存条目含 attach 后的 meta /
+	 * terms 快照，命中时零 SQL 直接返回，依赖表由 CACHE_TABLES 恒声明为五张。
 	 *
 	 * @param string $method 入口名，区分归档与首页
 	 * @param array<string, mixed> $args 查询参数
@@ -164,39 +175,32 @@ final class ContentResolver {
 		);
 
 		$entry = $this->queryCache()->getOrLoad(
-			$this->cacheTables( $resolved ),
+			static::CACHE_TABLES,
 			static::class,
 			$cacheArgs,
 			null,
-			fn (): array => $this->page( $query->queryResolved( $resolved ), $perPage )
+			fn (): array => $this->pageWithData( $query, $resolved, $perPage )
 		);
 
 		return $entry;
 	}
 
 	/**
-	 * 按最终查询参数收窄列表缓存依赖的表：主表恒依赖，筛选涉及的表才加入。
+	 * 跑一次查询并按本页条数裁剪，再给本页行挂上公开 meta / terms 快照。
 	 *
-	 * 缓存条目只有 posts 行（列表页不 attach meta / term，预热数据只写请求内 runtime、
-	 * 不进缓存），所以依赖表只由"哪些表影响结果行集合"决定，与预热开关无关：
-	 * meta_query 走 postmeta，tax_query 走 term 三表。默认首页无筛选时只依赖 posts，
-	 * 少一次无关表写入造成的误失效。
+	 * queryResolved() 已把结果的 meta / term 预热进 runtime，attach 只读内存、不重复
+	 * 查库；快照随缓存条目一起保存，命中时零 SQL 直接返回。
 	 *
+	 * @param PostsQuery $query 已解析参数的查询实例
 	 * @param array<string, mixed> $resolved resolveArgs() 返回的最终参数
-	 * @return array<int, string> 依赖表名，不带 wp_ 前缀
+	 * @param int $perPage 本页条数
+	 * @return array{items: array<int, array<string, mixed>>, has_more: bool} 带快照的本页结果
 	 */
-	private function cacheTables( array $resolved ): array {
-		$tables = array( 'posts' );
+	private function pageWithData( PostsQuery $query, array $resolved, int $perPage ): array {
+		$page          = $this->page( $query->queryResolved( $resolved ), $perPage );
+		$page['items'] = $query->attachMetaAndTerms( $page['items'] );
 
-		if ( ! empty( $resolved['meta_query'] ) ) {
-			$tables[] = 'postmeta';
-		}
-
-		if ( ! empty( $resolved['tax_query'] ) ) {
-			array_push( $tables, 'term_relationships', 'term_taxonomy', 'terms' );
-		}
-
-		return $tables;
+		return $page;
 	}
 
 	/**
