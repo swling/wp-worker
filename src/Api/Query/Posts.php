@@ -18,6 +18,9 @@ use InvalidArgumentException;
  * items 每行附带 meta / terms；对外仍返回 has_more / page / per_page，多取一条判断 has_more。
  */
 final class Posts extends QueryApi {
+	/** 多行列表查询，显式开启查询缓存。 */
+	protected bool $cacheEnabled = true;
+
 	/**
 	 * 列表查询依赖的全部表，任一表代际变化即失效缓存。
 	 *

@@ -15,8 +15,8 @@ abstract class QueryApi extends BaseApi {
 	/** @var array<int, string> */
 	protected array $methods = array( 'GET' );
 
-	// 不读业务表的只读探测类（如健康检查）覆盖为 false，完全绕开缓存层。
-	protected bool $cacheEnabled = true;
+	// 默认关闭：单条查询直接查库更快；多行列表接口覆盖为 true 才进缓存层。
+	protected bool $cacheEnabled = false;
 
 	/** 查询类按需创建的缓存实例，非查询接口不持有。 */
 	private ?QueryCache $queryCache = null;

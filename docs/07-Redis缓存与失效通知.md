@@ -72,13 +72,13 @@ terms 快照的结果交给模板，未命中才执行 `queryResolved()`、`atta
 详情页单条查询不走缓存。
 
 只有成功返回的数组会被缓存。查不到资源时抛出的 `HttpException` 不写入缓存，
-下次请求仍会重新查库。未声明 `cacheTables()` 的接口（单条查询）始终直接查库，
-响应的 `meta.cache` 为 `skipped`。
+下次请求仍会重新查库。默认不缓存的接口（单条查询等）始终直接查库，响应的
+`meta.cache` 为 `none`；进了缓存层但无可缓存表或 TTL 非正数时为 `skipped`。
 
 `meta.cache` 用单个值说明本次请求的缓存情况，取值固定为六个：
 
-- `none`：本请求未走查询缓存层（Action、Endpoint、健康检查、详情页、错误响应）。
-- `skipped`：走了查询接口，但接口声明不缓存（`cacheEnabled=false`、`cacheTables()` 为空或 TTL 非正数）。
+- `none`：本请求未走查询缓存层（Action、Endpoint、单条查询接口、健康检查、详情页、错误响应）。
+- `skipped`：进了缓存层但本接口不缓存（`cacheTables()` 为空或 TTL 非正数）。
 - `off`：Redis 未启用或 phpredis 扩展缺失，配置层面就不走缓存。
 - `unavailable`：Redis 已启用但连不上或读写失败，会记错误日志。
 - `hit`：命中缓存，直接返回正文。

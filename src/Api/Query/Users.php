@@ -18,6 +18,9 @@ use InvalidArgumentException;
  * 输出列在查询层收窄到白名单，不含 user_pass 等敏感字段。
  */
 final class Users extends QueryApi {
+	/** 多行列表查询，显式开启查询缓存。 */
+	protected bool $cacheEnabled = true;
+
 	/**
 	 * 列表查询依赖 users 与 usermeta 表，任一表代际变化即失效缓存。
 	 *

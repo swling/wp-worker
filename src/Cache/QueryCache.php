@@ -28,8 +28,8 @@ final class QueryCache {
 	/**
 	 * 本次请求的缓存状态，随响应 meta 输出。每个值只表达一种情形：
 	 *
-	 * none：本请求未走查询缓存层（Action / Endpoint / Health / 错误响应）；
-	 * skipped：走了查询接口，但接口声明不缓存（cacheEnabled=false、cacheTables() 为空或 TTL 非正数）；
+	 * none：本请求未走查询缓存层（Action / Endpoint / 单条查询 / Health / 错误响应）；
+	 * skipped：进了缓存层但本接口不缓存（cacheTables() 为空或 TTL 非正数）；
 	 * off：持久化后端未启用；
 	 * unavailable：后端已启用但连不上或读写失败，会记错误日志；
 	 * hit：命中缓存；miss：未命中并已回填。
