@@ -7,15 +7,18 @@ use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
 use App\DB\Table\UserMeta;
+use App\DB\Table\Users;
+use App\DB\Table\WndAuths;
 use App\Http\HttpException;
 use App\Http\Request;
 
 /**
  * 登录与 WP 用户鉴权。
  *
- * 只做与 WordPress 用户表相关的事：按用户名/邮箱查 users 校验密码、按 ID 读
- * usermeta 的 capabilities 得到角色，以及鉴权失败的 401 / 403。令牌的签发、
- * 校验与续签全部交给 Token，本类只从它拿到用户 ID。
+ * 只做与 WordPress 用户表相关的事：按用户名/邮箱/手机号查用户校验密码、按 ID 读
+ * usermeta 的 capabilities 得到角色，以及鉴权失败的 401 / 403。手机号经 wnd_auths
+ * 的 phone 绑定反查 user_id，口径与 wnd-frontend 一致；令牌的签发、校验与续签
+ * 全部交给 Token，本类只从它拿到用户 ID。
  */
 final class Auth {
 	private static string $capabilitiesKey = 'wp_capabilities';
@@ -100,23 +103,30 @@ final class Auth {
 	}
 
 	/**
-	 * 登录：按用户名或邮箱查用户，校验密码后签发令牌；失败返回 null。
-	 * @param Database $database 数据库连接
-	 * @param string $login 登录名或邮箱
+	 * 登录：按用户名、邮箱或手机号查用户，校验密码后签发令牌；失败返回 null。
+	 * 手机号走 wnd_auths 的 phone 绑定反查 user_id，口径与 wnd-frontend 一致。
+	 * 查询全部走表类：本方法在 dispatch() 内执行，全局 $wpdb 已由 Application 设好。
+	 * @param string $login 登录名、邮箱或手机号
 	 * @param string $password 明文密码
 	 * @return ?string 登录成功签发的令牌，凭据错误返回 null
 	 */
-	public static function login( Database $database, string $login, string $password ): ?string {
-		$user = $database->connection()->get(
-			'users',
-			array( 'ID', 'user_pass' ),
-			array(
-				'OR' => array(
-					'user_login' => $login,
-					'user_email' => $login,
-				),
-			)
-		);
+	public static function login( string $login, string $password ): ?string {
+		$user = ( new Users() )->getByLoginOrEmail( $login );
+
+		// 用户名/邮箱未命中且入参是手机号时，按绑定反查；绑定记录的 credential 不参与密码校验。
+		if ( ! is_array( $user ) && static::isMobile( $login ) ) {
+			$auth   = ( new WndAuths() )->find(
+				array(
+					'type'       => 'phone',
+					'identifier' => $login,
+				)
+			);
+			$userId = is_array( $auth ) ? (int) ( $auth['user_id'] ?? 0 ) : 0;
+
+			if ( $userId > 0 ) {
+				$user = ( new Users() )->get( $userId );
+			}
+		}
 
 		if ( ! is_array( $user ) ) {
 			return null;
@@ -126,6 +136,15 @@ final class Auth {
 		}
 
 		return Token::signToken( (int) $user['ID'] );
+	}
+
+	/**
+	 * 判断是否中国大陆手机号，格式与插件 wnd_is_mobile() 一致。
+	 * @param string $login 登录标识
+	 * @return bool 是否手机号格式
+	 */
+	private static function isMobile( string $login ): bool {
+		return preg_match( '/^1[3-9]\d{9}$/', $login ) === 1;
 	}
 
 	/**
@@ -183,6 +202,8 @@ final class Auth {
 
 	/**
 	 * 角色读取：wp_usermeta 中 prefix + capabilities 的序列化数组。
+	 * 直连唯一例外：resolveUser() 在 Application::dispatch() 设全局 $wpdb 之前运行，
+	 * 此时表类拿不到连接，故用传入的 $database 直连；其余查询一律走表类。
 	 * @param Database $database 数据库连接
 	 * @param int $userId 用户 ID
 	 * @return ?AuthUser 按 ID 查到的用户，不存在返回 null

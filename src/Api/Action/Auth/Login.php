@@ -12,8 +12,8 @@ use App\Http\Request;
 /**
  * POST /api/action/auth/login
  *
- * 用 WordPress 用户表中的用户名或邮箱 + 密码换取签名令牌。
- * 密码校验支持 phpass / WP 6.8+ bcrypt / 普通 bcrypt。
+ * 用 WordPress 用户表中的用户名、邮箱或手机号 + 密码换取签名令牌。
+ * 手机号按 wnd_auths 的 phone 绑定反查用户；密码校验支持 phpass / WP 6.8+ bcrypt / 普通 bcrypt。
  */
 final class Login extends ActionApi {
 	// 登录是暴力破解的主要目标，限流阈值写在接口自身，不进全局配置。
@@ -45,7 +45,6 @@ final class Login extends ActionApi {
 	#[\Override]
 	protected function execute( array $input ): array {
 		$token = Auth::login(
-			$this->database,
 			(string) $input['username'],
 			(string) $input['password']
 		);
