@@ -1,0 +1,398 @@
+/**
+ * 前端公共层：照搬插件 static/js/main.js 里「消费 module」的核心几个函数，
+ * 只做本项目 HTTP 栈的最小适配（axios → fetch，wnd_ 前缀 → wkr_ 前缀）。
+ *
+ * 对外暴露方式与插件 main.js 完全同形：这些都是顶层全局函数（function wnd_request_api
+ * 那种），靠 wkr_ 前缀做命名空间，不再额外包 IIFE、不收口到某个 window 对象。
+ * 内部件（escapeHtml、API_BASE）也一律加 wkr_ 前缀，避免裸全局名和主题/其它脚本撞名。
+ *
+ * 核心是 wkr_ajax_embed：请求 /api/{path} → 后端返回 {type, structure, request_url}
+ * → type=html 时把 structure（一段带内联 <script> 的 HTML 字符串）innerHTML 塞进容器
+ * → 再用 wkr_inner_html 里「重建 <script> 并 append 触发执行」的手法让 Vue 建实例。
+ * 模块脚本本身调用 wkr_mount_vue 收尾（创建实例 + 节点被摘除时自动 unmount），
+ * 不是裸 Vue.createApp().mount()——后者在反复切换时会泄漏旧实例。
+ * 插件的「Vue 模块」对外仍是 type=html，由后端 ModuleVueApi 把模板拼进 structure，前端无需区分。
+ *
+ * 与插件保持同名（换 wkr_ 前缀）的函数：
+ * - wkr_request_api    ← wnd_request_api（api/param/method/headers + opts{signal,timeout}；
+ *                        throw 模型：成功返回信封 data，失败抛带 status/code/errors 的错误，
+ *                        支持超时与外部取消；401 先广播 wkr:unauthorized 再抛）
+ * - wkr_query          ← wnd_query（GET，基址 wkr_query_api；路径首段 'extra/' 自动前置为 /api/extra/query）
+ * - wkr_action         ← wnd_ajax_action（POST，基址 wkr_action_api；路径首段 'extra/' 自动前置为 /api/extra/action）
+ * - wkr_inner_html     ← wnd_inner_html
+ * - wkr_mount_vue      ← wnd_mount_vue（模块挂载 + 自动卸载，防反复切换泄漏）
+ * - wkr_ajax_embed     ← wnd_ajax_embed（本项目最小版只处理 html 类型；可传 signal 供切模块取消，
+ *                        失败只清空容器并记录 wkr_embed_last_error，错误框由外壳统一渲染；
+ *                        嵌入前后经 wkr_transition_height 锁高度/过渡，消除内容替换的高度跳变）
+ * - wkr_transition_height ← funTransitionHeight（逻辑一字照搬：无时长=钉住当前高度作起点，
+ *                        带时长=过渡到新自然高度并保持钉住；模块异步长高由 .vue 的 updated()
+ *                        自行再调，与插件各模块写法相同）
+ * - wkr_get_hash_param ← wnd_get_hash_param
+ * - wkr_get_hash_params← wnd_get_hash_params（外壳 parseHash 用）
+ * - wkr_update_url_hash← wnd_update_url_hash（模块侧「改筛选→同步 URL」的写回入口）
+ * 主题（extra 段）不再单列封装：wkr_query / wkr_action 直接识别路径首段 'extra/'，
+ * 按 Router 约定把 extra 提到 type 之前（/api/extra/{type}/...），调用方只写 'extra/xxx'。
+ *
+ * 未搬的插件函数（本项目当前用不到，后续按需补）：
+ * wnd_loading / wnd_render_form / wnd_modal_button 等。
+ * 加载遮罩没有走 wnd_loading 的 JS 注入方式，而是外壳常驻标记 + CSS 类切换（见 dashboard.css）。
+ */
+
+// 请求基址：当前按同源部署，API 前缀固定相对路径 '/api'。
+// 与各 api 基址、最近一次挂载失败原因一样都是全局状态，与插件裸全局 var 同风格。
+var wkr_api_base = '/api';
+var wkr_module_api = wkr_api_base + '/module';
+var wkr_query_api  = wkr_api_base + '/query';
+var wkr_action_api = wkr_api_base + '/action';
+var wkr_embed_last_error = '';
+
+// 单请求默认超时（毫秒）：防止某个接口挂起把面板永久停在 loading。0 = 不限时。
+var wkr_request_timeout = 20000;
+
+// 高度过渡时长（毫秒），对齐插件 trs_time = 100。
+var wkr_transition_time = 100;
+
+// 会话失效的集中出口：任何请求拿到 401 都广播一次 wkr:unauthorized，
+// 宿主页面（如面板外壳）订阅后统一退回登录态，避免每个模块各自吞掉再各画各的错误。
+function wkr_broadcast_unauthorized() {
+	if ( typeof window === 'undefined' || typeof window.dispatchEvent !== 'function' ) {
+		return;
+	}
+
+	window.dispatchEvent( new CustomEvent( 'wkr:unauthorized' ) );
+}
+
+// 把一次失败响应组装成带准确信息的 Error：message 优先用后端 msg，再挂真实 HTTP 码、
+// 业务错误码 error.code，以及 422 的字段级 errors（表单据此定位到具体输入）。
+function wkr_create_api_error( response, responseBody ) {
+	const message   = responseBody && responseBody.msg ? responseBody.msg : 'Request failed (' + response.status + ')';
+	const error     = new Error( message );
+	const errorBody = responseBody && responseBody.error ? responseBody.error : {};
+
+	error.status = response.status;
+	error.code   = errorBody.code || '';
+	error.errors = {};
+
+	// 422 的字段级错误随错误对象一起抛出，表单据此定位到具体输入。
+	if ( errorBody.errors && typeof errorBody.errors === 'object' ) {
+		error.errors = errorBody.errors;
+	}
+
+	return error;
+}
+
+// 请求核心：采用「抛出异常」模型——失败一律 throw，成功只返回信封里的 data（已拆壳）。
+// 入参 (api, param, method, headers, opts)，opts = { signal, timeout }：
+//   - signal：外部取消信号（如外壳切模块时 abort 上一轮在途请求）；
+//   - timeout：超时毫秒，缺省取全局 wkr_request_timeout，0 表示不限时。
+// POST 体走 JSON（本项目 option 等写接口需嵌套体 {option:{...}}，后端 Request::parseBody 的 json 分支解码）；
+// GET 走查询串。fetch / response.json() 的异常（网络层失败、非 JSON 体）不吞，原样抛给调用方 try/catch。
+//
+// 成功/失败判据：HTTP 码与信封 status 双判（任一非 200/非 ok 即失败）；401 先广播 wkr:unauthorized 再抛，
+// 凭证失效的跳转决策留给宿主页面，公共层只负责发信号与抛错。
+async function wkr_request_api( url, params = {}, method = 'GET', headers = {}, opts = {} ) {
+	const body    = params && typeof params === 'object' ? params : {};
+	const query   = new URLSearchParams( body ).toString();
+	const fullUrl = method === 'GET' && query ? url + '?' + query : url;
+
+	// 超时与外部取消合成到同一个 AbortController：任一触发即中断本次 fetch。
+	const controller = new AbortController();
+	const timeoutMs  = opts.timeout === undefined ? wkr_request_timeout : opts.timeout;
+	const external   = opts.signal;
+	let timedOut     = false;
+	let timer        = null;
+	const relayAbort = function () {
+		controller.abort();
+	};
+
+	if ( timeoutMs > 0 ) {
+		timer = setTimeout( function () {
+			timedOut = true;
+			controller.abort();
+		}, timeoutMs );
+	}
+
+	if ( external ) {
+		if ( external.aborted ) {
+			controller.abort();
+		} else {
+			external.addEventListener( 'abort', relayAbort );
+		}
+	}
+
+	const fetchOptions = {
+		method,
+		credentials: 'same-origin',
+		headers: Object.assign( { Accept: 'application/json' }, headers ),
+		signal: controller.signal,
+	};
+
+	if ( method === 'POST' ) {
+		fetchOptions.headers['Content-Type'] = 'application/json';
+		fetchOptions.body = JSON.stringify( body );
+	}
+
+	try {
+		const response     = await fetch( fullUrl, fetchOptions );
+
+		// 凭证失效：先广播，供宿主页面统一退回登录态；随后照常抛错让本次加载结束。
+		if ( response.status === 401 ) {
+			wkr_broadcast_unauthorized();
+		}
+
+		const responseBody = await response.json();
+
+		if ( response.status === 401 ) {
+			throw wkr_create_api_error( response, responseBody );
+		}
+
+		if ( ! responseBody ) {
+			throw new Error( 'Invalid response' );
+		}
+
+		// HTTP 码与信封 status 双判：任一非 200 即失败抛错。
+		if ( ! response.ok || responseBody.status !== 200 ) {
+			throw wkr_create_api_error( response, responseBody );
+		}
+
+		return responseBody.data;
+	} catch ( error ) {
+		// 超时触发的 abort 翻译成明确错误；外部主动取消（切模块）原样抛出，交由调用方按过期丢弃。
+		if ( timedOut ) {
+			throw new Error( 'Request timed out' );
+		}
+
+		throw error;
+	} finally {
+		if ( timer ) {
+			clearTimeout( timer );
+		}
+
+		if ( external ) {
+			external.removeEventListener( 'abort', relayAbort );
+		}
+	}
+}
+
+// 资源 URL 拼装：核心走各自基址（对齐插件 wnd_query_api / wnd_action_api）；
+// 当调用方写 'extra/xxx' 表示主题资源。本项目 Router::buildClass 只把 /api 之后的
+// 第一段 extra 当作主题标记，所以主题 URL 必须是 /api/extra/{type}/xxx，而非 /api/{type}/extra/xxx。
+// 因此这里把 extra 提到 type 段之前——查询/动作各只留一套封装，不再单列 extra 基址与函数。
+function wkr_resource_url( base, type, path ) {
+	const extraPrefix = 'extra/';
+
+	if ( 0 !== path.indexOf( extraPrefix ) ) {
+		return base + '/' + path;
+	}
+
+	return wkr_api_base + '/extra/' + type + '/' + path.slice( extraPrefix.length );
+}
+
+// 查询封装：与插件 wnd_query 同形，GET。模块只写类型内相对路径（主题写 'extra/...'）。
+// 成功返回信封里的 data，失败抛错。
+async function wkr_query( query, params = {}, headers = {} ) {
+	return wkr_request_api( wkr_resource_url( wkr_query_api, 'query', query ), params, 'GET', headers );
+}
+
+// 动作封装：与插件 wnd_ajax_action 同形，POST。主题动作同样只写 'extra/...'，失败一律抛。
+async function wkr_action( action, params = {}, headers = {} ) {
+	return wkr_request_api( wkr_resource_url( wkr_action_api, 'action', action ), params, 'POST', headers );
+}
+
+// 与插件 wnd_inner_html 完全同形：innerHTML 塞入后，把节点里的 <script>
+// 抽出来重新建 <script> append 到 body，让浏览器按顺序执行。这是插件的
+// 「模块脚本随 HTML 落地、自动建 Vue 实例」的关键——本项目一字不改照搬。
+function wkr_inner_html( container, html ) {
+	const el = typeof container === 'object' ? container : document.querySelector( container );
+
+	if ( ! el ) {
+		return;
+	}
+
+	el.innerHTML = html;
+
+	el.querySelectorAll( 'script' ).forEach( function ( oldScript ) {
+		const newScript = document.createElement( 'script' );
+
+		newScript.innerHTML = oldScript.innerHTML;
+
+		const src = oldScript.getAttribute( 'src' );
+
+		if ( src ) {
+			newScript.setAttribute( 'src', src );
+		}
+
+		document.body.appendChild( newScript );
+		document.body.removeChild( newScript );
+	} );
+}
+
+// 照搬插件 funTransitionHeight（main.js:960），仅换 wkr_ 前缀、逻辑一字不动：
+// - 不传 time：把容器钉在当前渲染高度，作为内容替换前的动画起点；
+// - 传 time ：从钉住的起点平滑过渡到新内容的自然高度，结束后容器保持钉在该像素值（不解除）。
+// 这是插件的完整高度方案：内容异步长高时，由模块自己的 .vue 在 updated() 里再调一次
+// （插件 application-password/system-monitor 即如此），公共层不做跟高观察。
+function wkr_transition_height( el, time ) {
+	if ( typeof window.getComputedStyle === 'undefined' ) {
+		return;
+	}
+
+	const height = window.getComputedStyle( el ).height;
+
+	el.style.transition = 'none';
+	el.style.height     = 'auto';
+
+	const targetHeight = window.getComputedStyle( el ).height;
+
+	el.style.height = height;
+	void el.offsetWidth;
+
+	if ( time ) {
+		el.style.transition = 'height ' + time + 'ms';
+	}
+
+	el.style.height   = targetHeight;
+	el.style.overflow = 'hidden';
+}
+
+// 与插件 wnd_mount_vue 一字同形：创建并挂载 Vue 实例，并保证「节点被移出 DOM 即自动卸载」。
+// 反复切换模块时，wkr_inner_html 会用 innerHTML 覆盖容器、把上一个模块的根节点摘掉；
+// 若模块只是 Vue.createApp().mount()，旧实例及其 watchers / setInterval / Chart 不会释放。
+// 这里在挂载节点的父节点上挂 MutationObserver，节点一旦 !isConnected 就调用幂等 unmount 释放，
+// 并顺带 disconnect observer。模块 .vue 一律用 wkr_mount_vue 收尾，不要自己 createApp().mount()。
+function wkr_mount_vue( selector, options ) {
+	const el = typeof selector === 'string' ? document.querySelector( selector ) : selector;
+
+	if ( ! ( el instanceof Element ) || ! el.isConnected ) {
+		return null;
+	}
+
+	// 创建并挂载 Vue 实例。
+	const app = Vue.createApp( options );
+	app.mount( el );
+
+	// 保存原始 unmount，统一处理 Vue 与 Observer 的销毁，且幂等（可能被多次触发）。
+	const unmount = app.unmount.bind( app );
+	app.unmount = function () {
+		if ( app._wkr_unmounted ) {
+			return;
+		}
+		app._wkr_unmounted = true;
+		app._wkr_observer?.disconnect();
+		app._wkr_observer = null;
+		unmount();
+	};
+
+	// 监听挂载节点的父元素：节点被移除时自动销毁 Vue 实例。
+	const observer = new MutationObserver( function () {
+		if ( ! el.isConnected ) {
+			console.log( '自动销毁 Module app 实例 from wkr.js' );
+			app.unmount();
+		}
+	} );
+	app._wkr_observer = observer;
+	observer.observe( el.parentNode, { childList: true, subtree: true } );
+
+	return app;
+}
+
+// 与插件 wnd_ajax_embed 对齐：请求模块端点，成功就按 data.type 落地。
+// modulePath 是模块短路径：核心 overview、主题 extra/demo。URL 经 wkr_resource_url 补 module 段并把
+// extra/ 前置（核心 → /api/module/overview，主题 → /api/extra/module/demo），与插件 wnd_module_api + '/' + module 同形。
+// signal 可选：外壳切模块时传入上一轮之外的新取消信号，被 abort 的请求会抛错、由本函数按失败收尾。
+// wkr_request_api 已是 throw 模型：失败抛错、成功直接返回信封里的 data（即 {type,structure,...}）。
+// 失败时本函数只清空容器并记录原因（wkr_embed_last_error），不再往容器写错误框——错误呈现统一交给
+// 外壳的错误区，避免公共层与外壳各画一份重复错误。本项目最小版只处理 html（后端 ModuleApi::$type 默认 'html'）；
+// 若要加 form/filter 等分支，按插件同位置扩展即可。
+async function wkr_ajax_embed( container, modulePath, params = {}, signal = null ) {
+	const el    = typeof container === 'object' ? container : document.querySelector( container );
+	const query = Object.assign( {}, params );
+	const url   = wkr_resource_url( wkr_module_api, 'module', modulePath );
+
+	if ( ! el ) {
+		return false;
+	}
+
+	// 请求前锁定当前高度：旧内容保持原位（遮罩只覆盖、不撑落），替换后再向新高度平滑过渡。
+	wkr_transition_height( el );
+
+	let payload;
+
+	try {
+		payload = await wkr_request_api( url, query, 'GET', {}, { signal: signal } );
+	} catch ( error ) {
+		// 清空容器去掉旧模块内容，错误文案交外壳展示；这里不再重复渲染错误框。
+		wkr_inner_html( el, '' );
+		wkr_transition_height( el, wkr_transition_time );
+		wkr_embed_last_error = ( error && error.message ) || 'Module load failed';
+		return false;
+	}
+
+	payload = payload || {};
+
+	if ( payload.type === 'html' ) {
+		wkr_inner_html( el, payload.structure || '' );
+		wkr_transition_height( el, wkr_transition_time );
+		wkr_embed_last_error = '';
+		return true;
+	}
+
+	wkr_inner_html( el, '' );
+	wkr_transition_height( el, wkr_transition_time );
+	wkr_embed_last_error = 'Unsupported module type: ' + String( payload.type );
+	return false;
+}
+
+// 读 hash 单个参数；模块侧按需用（对齐插件 wnd_get_hash_param）。
+function wkr_get_hash_param( key ) {
+	const hash = window.location.hash.slice( 1 );
+	return new URLSearchParams( hash ).get( key );
+}
+
+// 读当前 hash 的全部参数为普通对象；外壳 parseHash 用它，对齐插件 load_module_from_hash。
+function wkr_get_hash_params() {
+	const hash = window.location.hash.slice( 1 );
+	const out  = {};
+	new URLSearchParams( hash ).forEach( function ( value, key ) {
+		out[ key ] = value;
+	} );
+	return out;
+}
+
+// 写回 hash：先删 ignore 键、再合并 obj（null/undefined 视为删除），最后写回 location.hash。
+// 与插件 wnd_update_url_hash 同形——这是模块侧「改筛选→同步 URL」的既定写入口，非冗余。
+function wkr_update_url_hash( obj = {}, ignore = [] ) {
+	const current = new URLSearchParams( location.hash.slice( 1 ) );
+
+	if ( Array.isArray( ignore ) && ignore.length ) {
+		ignore.forEach( function ( key ) {
+			current.delete( key );
+		} );
+	}
+
+	for ( const key in obj ) {
+		if ( ignore.includes( key ) ) {
+			continue;
+		}
+		const value = obj[ key ];
+		if ( value === null || value === undefined ) {
+			current.delete( key );
+		} else {
+			current.set( key, value );
+		}
+	}
+
+	const next = current.toString();
+	window.location.hash = next ? decodeURIComponent( next ) : '';
+}
+
+// 面板登录入口：走动作封装，端点固定 action/auth/logout。
+async function wkr_logout() {
+	return wkr_action( 'auth/logout' );
+}
+
+function wkr_escape_html( value ) {
+	return String( value ).replace( /[&<>"']/g, function ( c ) {
+		return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ c ];
+	} );
+}

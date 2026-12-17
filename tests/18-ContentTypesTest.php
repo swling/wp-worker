@@ -185,7 +185,6 @@ test( '业务代码只经类型声明类读取 post_types 与 taxonomies', funct
 		'src/Frontend/Permalink.php',
 		'src/Frontend/PageRouter.php',
 		'src/Function/frontend.php',
-		'src/Api/Module/Posts.php',
 		'dashboard/index.php',
 	);
 

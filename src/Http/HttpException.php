@@ -115,6 +115,16 @@ final class HttpException extends Exception {
 	}
 
 	/**
+	 * 服务器内部错误：500。模块模板缺失、类名非法等后端配置问题使用。
+	 * @param string $errorCode 对外错误码
+	 * @param string $message 错误描述
+	 * @return static 500 异常实例
+	 */
+	public static function internal( string $errorCode, string $message ): static {
+		return new static( 500, $errorCode, $message );
+	}
+
+	/**
 	 * 转成统一错误响应：状态码、错误码与消息，按需附加字段级错误与响应头。
 	 * @return Response 由本异常构造的错误响应
 	 */

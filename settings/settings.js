@@ -5,9 +5,14 @@
 ( function () {
 	'use strict';
 
-	const config = window.WKR_SETTINGS || {};
+	const config = typeof settings_data !== 'undefined' ? settings_data : {};
 	const optionName = String( config.optionName || 'wnd' );
 	const group = String( config.group || 'general' );
+
+	// 会话在设置页过期时（公共层 401 广播）跳回面板登录，而非让用户困在报错的表单页。
+	window.addEventListener( 'wkr:unauthorized', function () {
+		window.location.assign( String( config.dashboardPath || '/dashboard' ) );
+	} );
 
 	// 每组的键就是写入 option 的字段，值与表单控件一一对应。
 	const formDefaults = {
@@ -109,9 +114,11 @@
 		},
 	};
 
+	// 公共层封装 wkr_query / wkr_action 是 throw 模型：成功返回 data、失败抛出带 status/code 的错误。
+	// 所以 option_not_found 直接在 catch 里判 error.code，无需额外解包层。
 	async function loadOption() {
 		try {
-			const data = await window.WKR_API.request( 'query/option', { name: optionName } );
+			const data = await wkr_query( 'option', { name: optionName } );
 
 			return { value: data && typeof data.value === 'object' && data.value !== null ? data.value : {}, exists: true };
 		} catch ( error ) {
@@ -163,15 +170,16 @@
 					try {
 						const option = await loadOption();
 						const value  = Object.assign( {}, option.value );
-						const endpoint = option.exists ? 'action/option/update' : 'action/option/insert';
+						const action = option.exists ? 'option/update' : 'option/insert';
 
 						fieldNames.forEach( ( fieldName ) => {
 							value[ fieldName ] = this.form[ fieldName ];
 						} );
 
-						await window.WKR_API.request( endpoint, {}, {
-							method: 'POST',
-							body: { option: { name: optionName, value: value, autoload: 'yes' } },
+						// 经 wkr_action 封装（自动拼 /api/action 基址、JSON 体承载嵌套 option 分区）；
+						// throw 模型：失败抛出带 status/code 的错误，由下面 catch 取 error.message 显示。
+						await wkr_action( action, {
+							option: { name: optionName, value: value, autoload: 'yes' },
 						} );
 
 						this.optionExists = true;
@@ -208,7 +216,7 @@
 		} );
 
 		logoutButton.addEventListener( 'click', async function () {
-			await window.WKR_API.logout();
+			await wkr_logout();
 			window.location.reload();
 		} );
 	}

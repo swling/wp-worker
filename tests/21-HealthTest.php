@@ -118,11 +118,11 @@ test( '健康检查内联：缓存 ping 成功时 redis ok，HTTP 200', function
 	}
 } );
 
-test( '健康检查内联：缓存 ping 返回 false 时降级，HTTP 503', function (): void {
+test( '健康检查内联：缓存 ping 返回 false 时降级，HTTP 恒 200、body 标 degraded', function (): void {
 	try {
 		$result = healthResponse( new HealthProbeBackend( false ) );
 
-		assertSame( 503, $result['status'] );
+		assertSame( 200, $result['status'] );
 		assertSame( 'degraded', $result['data']['status'] ?? null );
 		assertSame( 'error', $result['data']['checks']['redis'] ?? null );
 	} finally {
@@ -130,11 +130,11 @@ test( '健康检查内联：缓存 ping 返回 false 时降级，HTTP 503', func
 	}
 } );
 
-test( '健康检查内联：缓存探测抛异常时记为 error 不外抛，HTTP 503', function (): void {
+test( '健康检查内联：缓存探测抛异常时记为 error 不外抛，HTTP 恒 200、body 标 degraded', function (): void {
 	try {
 		$result = healthResponse( new HealthProbeBackend( null ) );
 
-		assertSame( 503, $result['status'] );
+		assertSame( 200, $result['status'] );
 		assertSame( 'degraded', $result['data']['status'] ?? null );
 		assertSame( 'error', $result['data']['checks']['redis'] ?? null );
 	} finally {

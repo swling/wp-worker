@@ -41,16 +41,13 @@ add_filter( 'wkr_posts_clauses', static function ( array $clauses, array $args )
 	return $clauses;
 }, 10, 2 );
 
-// 主题通过 wkr_admin_menu 把自己的模块入口加进面板菜单，id 对应主题模块类。
+// 主题把自己的模块加进面板菜单：走既有的 wkr_admin_menu 钩子，只追加 $模块::menuItem()——
+// id/label/group/icon 全部来自模块 menuConfig()（Demo::menuConfig()），主题类名带 App\Theme 前缀，
+// menuItem 会自动加 extra/ 前缀（Demo → extra/demo → /api/extra/module/demo），无需在此手抄字段。
 add_filter(
 	'wkr_admin_menu',
 	static function ( array $menu ): array {
-		$menu[] = array(
-			'id'    => 'extra/demo',
-			'label' => __( 'Theme demo', 'wkr' ),
-			'group' => __( 'Manage', 'wkr' ),
-			'icon'  => 'puzzle-piece',
-		);
+		$menu[] = \App\Theme\Api\Module\Demo::menuItem();
 
 		return $menu;
 	}

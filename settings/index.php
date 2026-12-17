@@ -12,7 +12,7 @@ if ( ! isset( $view ) ) {
 
 /**
  * 独立系统设置入口：左侧菜单由 GET group 切换，右侧加载对应 Vue 表单。
- * 菜单写在本文件的 $groups 里，字段默认值在 app.js，表单模板在 forms/{group}.php。
+ * 菜单写在本文件的 $groups 里，字段默认值在 settings.js，表单模板在 forms/{group}.php。
  *
  * @var array{
  *     request: App\Http\Request,
@@ -91,7 +91,7 @@ $jsonEncode = static function ( mixed $value ): string {
 <title><?= esc_html__( 'System settings', 'wkr' ) ?></title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bulma@1.0.2/css/bulma.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.7.2/css/all.min.css">
-<link rel="stylesheet" href="<?= htmlspecialchars( $settingsPath, ENT_QUOTES, 'UTF-8' ) ?>/app.css">
+<link rel="stylesheet" href="<?= htmlspecialchars( $settingsPath, ENT_QUOTES, 'UTF-8' ) ?>/settings.css">
 </head>
 <body>
 <div id="settings-app">
@@ -128,9 +128,12 @@ $jsonEncode = static function ( mixed $value ): string {
 		</main>
 	</div>
 </div>
-<script>window.WKR_SETTINGS = <?= $jsonEncode( array( 'group' => $group, 'optionName' => 'wnd', 'savedText' => __( 'Saved', 'wkr' ), 'locale' => wkr_locale() ) ) ?>;</script>
+<script>
+// 单一设置数据对象，风格与面板 dashboard_data 统一（const xxx_data 全局，不挂 window）。
+const settings_data = <?= $jsonEncode( array( 'group' => $group, 'optionName' => 'wnd', 'savedText' => __( 'Saved', 'wkr' ), 'locale' => wkr_locale(), 'dashboardPath' => \App\Frontend\PageRouter::ADMIN_PATH ) ) ?>;
+</script>
 <script src="https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="/assets/wkr.js?v=<?= (string) filemtime( dirname( __DIR__ ) . '/assets/wkr.js' ) ?>"></script>
-<script src="<?= htmlspecialchars( $settingsPath, ENT_QUOTES, 'UTF-8' ) ?>/app.js"></script>
+<script src="<?= htmlspecialchars( $settingsPath, ENT_QUOTES, 'UTF-8' ) ?>/settings.js"></script>
 </body>
 </html>

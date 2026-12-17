@@ -8,14 +8,13 @@ use App\Application;
 use App\Cache\CacheBackendException;
 use App\Cache\CacheBackendFactory;
 use App\Http\Request;
-use App\Http\Response;
 use Throwable;
 
 /**
  * GET /api/query/health
  *
  * 健康检查：探测数据库与 Redis 状态，不读业务数据，也不走查询缓存。
- * 健康时 200，任一项故障返回 503，探测结果在 data 中。
+ * 始终返回 200；健康结论在 data.status（ok / degraded），监控方解析响应体判断，不依赖 HTTP 码。
  */
 final class Health extends QueryApi {
 	// 不读业务表，绕开查询缓存层：不创建 QueryCache 实例，meta.cache 保持 none。
@@ -79,15 +78,5 @@ final class Health extends QueryApi {
 		} catch ( CacheBackendException ) {
 			return 'error';
 		}
-	}
-
-	/**
-	 * 健康状态用 HTTP 状态码表达，便于监控系统直接判断；响应体仍是统一信封。
-	 */
-	#[\Override]
-	protected function respond( mixed $data ): Response {
-		$status = is_array( $data ) && ( $data['status'] ?? '' ) === 'ok' ? 200 : 503;
-
-		return Response::json( $data, $status );
 	}
 }

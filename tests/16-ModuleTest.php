@@ -1,12 +1,15 @@
 <?php
 declare( strict_types=1 );
 
-use App\DB\RequestRowCache;
 use App\Http\Request;
 use App\Router;
 
 /**
- * 模块系统：类即接口，Router 按路径直接命中，核心与主题模块按命名空间各读模板。
+ * 模块系统：类即接口，Router 按路径命中，后端返插件同形 {type,structure,request_url} 三元组。
+ *
+ * structure 是一段带内联 <script>var module_data=...</script> 的 HTML 字符串，
+ * 前端 wkr.js 用 wkr_inner_html 塞进容器并重执行内联 <script> 建 Vue 实例——
+ * 与插件 Wnd_Module / wnd_ajax_embed / wnd_inner_html 的机制一致。
  */
 
 function moduleDispatch( string $path, bool $loggedIn = true ): string {
@@ -31,101 +34,46 @@ function moduleDispatch( string $path, bool $loggedIn = true ): string {
 	return $body;
 }
 
-test( '模块类由 Router 按路径命中，返回结构、资源与初始化数据', function (): void {
+test( '模块类由 Router 按路径命中，返回 {type,structure,request_url} 三元组（插件同形）', function (): void {
 	$body = moduleDispatch( '/api/module/overview' );
 
 	assertTrue( str_contains( $body, '"status":200' ) );
 	assertTrue( str_contains( $body, '"type":"html"' ) );
-	assertTrue( str_contains( $body, '"template":"' ) );
-	assertTrue( str_contains( $body, '"theme":"default"' ) );
-	assertTrue( str_contains( $body, '/src/Api/Module/Overview/script.js' ) );
-	assertTrue( str_contains( $body, '站点' ) );
+	assertTrue( str_contains( $body, '"structure":"<' ) );
+	assertTrue( str_contains( $body, '"request_url":"/api/module/overview"' ) );
+	// Vue 模块：build 前置 module_data 内联脚本，再拼平行目录里的 overview.vue（自挂载）。
+	assertTrue( str_contains( $body, 'var module_data = ' ) );
+	assertTrue( str_contains( $body, 'overview-app' ) );
+	// 模块收尾走 wkr_mount_vue（自动卸载防泄漏），而非裸 Vue.createApp().mount()。
+	assertTrue( str_contains( $body, 'wkr_mount_vue' ) );
 } );
 
-test( '匿名访问面板模块返回 401', function (): void {
+test( '匿名访问面板模块返回 401（Overview::checkAccess 抛 unauthorized）', function (): void {
 	$body = moduleDispatch( '/api/module/overview', false );
 
 	assertTrue( str_contains( $body, '"status":401' ) );
 	assertTrue( str_contains( $body, 'unauthorized' ) );
 } );
 
-test( '权限查看模块按路径命中并返回模板与脚本', function (): void {
+test( 'Permissions 也是 Vue 模块：命中路径后返回自挂载模板（读 session 接口）', function (): void {
 	$body = moduleDispatch( '/api/module/permissions' );
 
 	assertTrue( str_contains( $body, '"status":200' ) );
-	assertTrue( str_contains( $body, '/src/Api/Module/Permissions/script.js' ) );
-	assertTrue( str_contains( $body, '当前用户' ) );
-	assertTrue( str_contains( $body, '能力' ) );
+	assertTrue( str_contains( $body, '"type":"html"' ) );
+	// 同 overview 机制：module_data 内联脚本 + 平行目录 permissions.vue + wkr_mount_vue 收尾。
+	assertTrue( str_contains( $body, 'var module_data = ' ) );
+	assertTrue( str_contains( $body, 'permissions-app' ) );
+	assertTrue( str_contains( $body, 'wkr_mount_vue' ) );
+	// 业务数据不在后端塞，模板经封装函数 wkr_query 调 auth/session（基址在公共层拼）。
+	assertTrue( str_contains( $body, 'wkr_query' ) );
+	assertTrue( str_contains( $body, 'auth/session' ) );
 } );
 
-test( '文章列表模块按路径命中并声明依赖脚本', function (): void {
-	$body = moduleDispatch( '/api/module/posts' );
+test( '匿名访问 Permissions 同样返回 401', function (): void {
+	$body = moduleDispatch( '/api/module/permissions', false );
 
-	assertTrue( str_contains( $body, '"status":200' ) );
-	assertTrue( str_contains( $body, '/src/Api/Module/Posts/script.js' ) );
-	assertTrue( str_contains( $body, '/assets/list.js' ) );
-	assertTrue( str_contains( $body, '"post_type"' ) === false );
-
-	$structure = json_decode( $body, true );
-	assertSame(
-		array( 'publish', 'future', 'private', 'pending', 'draft', 'auto-draft', 'trash', 'inherit' ),
-		$structure['data']['structure']['data']['statuses']
-	);
-	assertSame( '已发布', $structure['data']['structure']['data']['status_labels']['publish'] );
-	assertSame( '文章', $structure['data']['structure']['data']['type_labels']['post'] );
-} );
-
-test( '面板对未知模块不回退到菜单首项，交由接口报错', function (): void {
-	$app = (string) file_get_contents( dirname( __DIR__ ) . '/dashboard/app.js' );
-
-	assertTrue( str_contains( $app, 'indexOf( parsed.module ) >= 0' ) === false );
-	assertTrue( str_contains( $app, "parsedHash.module === '' ? ( menuModulePaths[ 0 ] || '' ) : parsedHash.module" ) );
-} );
-
-test( '列表筛选变化经公共层回写参数，普通页面仍可本地重查', function (): void {
-	$listScript = (string) file_get_contents( dirname( __DIR__ ) . '/assets/list.js' );
-	$common     = (string) file_get_contents( dirname( __DIR__ ) . '/assets/wkr.js' );
-	$shell      = (string) file_get_contents( dirname( __DIR__ ) . '/dashboard/app.js' );
-
-	assertTrue( str_contains( $listScript, 'onParamsChange: {' ) );
-	assertTrue( str_contains( $listScript, 'this.onParamsChange( Object.assign( {}, this.filters ) )' ) );
-	assertTrue( str_contains( $listScript, 'Number( this.filters.page ) + 1' ) );
-	assertTrue( str_contains( $listScript, 'Number( this.filters.page ) || 1' ) );
-	assertTrue( str_contains( $common, 'setParamsChangeHandler: setParamsChangeHandler' ) );
-	assertTrue( str_contains( $shell, 'setParamsChangeHandler( function ( modulePath, moduleParams )' ) );
-} );
-
-test( 'Posts 搜索仅在回车时提交且 URL 参数移除后同步清空', function (): void {
-	$root     = dirname( __DIR__ );
-	$template = (string) file_get_contents( $root . '/src/Api/Module/Posts/view.php' );
-	$script   = (string) file_get_contents( $root . '/src/Api/Module/Posts/script.js' );
-	$common   = (string) file_get_contents( $root . '/assets/wkr.js' );
-
-	assertTrue( str_contains( $template, 'v-model="searchDraft"' ) );
-	assertTrue( str_contains( $template, '@keydown.enter.prevent="update( { search: searchDraft } )"' ) );
-	assertFalse( str_contains( $template, '@keyup=' ) );
-	assertTrue( str_contains( $template, 'v-if="filters.search"' ) );
-	assertTrue( str_contains( $template, 'class="tag is-info is-light"' ) );
-	assertTrue( str_contains( $template, 'aria-label="' ) );
-	assertTrue( str_contains( $template, '@click="clearSearch"' ) );
-	assertTrue( str_contains( $script, "'filters.search'( value )" ) );
-	assertTrue( str_contains( $script, "this.searchDraft = '';" ) );
-	assertTrue( str_contains( $script, "this.update( { search: '' } );" ) );
-	assertTrue( str_contains( $common, 'moduleState.params = Object.assign( {}, params || {} );' ) );
-} );
-
-test( '模块重复注册保留首次实现并告警', function (): void {
-	$common = (string) file_get_contents( dirname( __DIR__ ) . '/assets/wkr.js' );
-
-	$guardAt   = strpos( $common, 'Object.prototype.hasOwnProperty.call( components, modulePath )' );
-	$warningAt = strpos( $common, "console.warn( 'Module already registered: ' + modulePath );" );
-	$assignAt  = strpos( $common, 'components[ modulePath ] = componentOptions;' );
-
-	assertTrue( $guardAt !== false );
-	assertTrue( $warningAt !== false );
-	assertTrue( $assignAt !== false );
-	assertTrue( $guardAt < $warningAt );
-	assertTrue( $warningAt < $assignAt );
+	assertTrue( str_contains( $body, '"status":401' ) );
+	assertTrue( str_contains( $body, 'unauthorized' ) );
 } );
 
 test( '未定义的模块类返回 404，非法类名返回 404', function (): void {
@@ -139,169 +87,56 @@ test( '未定义的模块类返回 404，非法类名返回 404', function (): v
 	assertTrue( str_contains( $invalid, '"status":404' ) );
 } );
 
-test( '文章编辑器模块按路径命中，交付模板、脚本与初始参数', function (): void {
-	$body = moduleDispatch( '/api/module/post-editor' );
+test( 'Login 是游客可访问的独立模块：/api/module/login 返回自挂载登录框（不进菜单）', function (): void {
+	// 以游客身份访问，验证登录模块不需要鉴权即可取到——它是登录入口的必要例外。
+	$body = moduleDispatch( '/api/module/login', false );
 
 	assertTrue( str_contains( $body, '"status":200' ) );
-	assertTrue( str_contains( $body, '/src/Api/Module/PostEditor/script.js' ) );
-	assertTrue( str_contains( $body, '"post_id":0' ) );
-	assertTrue( str_contains( $body, '/assets/post-editor.js' ) );
-
-	// 编辑逻辑已收敛到公共构建器，入口脚本只保留类型分发的换挂逻辑。
-	$entry  = (string) file_get_contents( dirname( __DIR__ ) . '/src/Api/Module/PostEditor/script.js' );
-	$shared = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-editor.js' );
-
-	assertTrue( str_contains( $entry, 'modules.postEditorModule(' ) );
-	assertTrue( str_contains( $entry, 'form_module' ) );
-	assertTrue( str_contains( $shared, 'Number( this.moduleData.post_id ) || 0' ) );
+	assertTrue( str_contains( $body, '"type":"html"' ) );
+	// 与其他 Vue 模块同机制：module_data 内联脚本 + 平行目录 login.vue + wkr_mount_vue 收尾。
+	assertTrue( str_contains( $body, 'var module_data = ' ) );
+	assertTrue( str_contains( $body, 'login-app' ) );
+	assertTrue( str_contains( $body, 'wkr_mount_vue' ) );
+	// 提交走动作封装 auth/login，模块自足，弹窗内同样能独立提交，不依赖外壳的 submitLogin。
+	assertTrue( str_contains( $body, 'wkr_action' ) );
+	assertTrue( str_contains( $body, 'auth/login' ) );
 } );
 
-test( '文章编辑器模块：匿名返回 401，非法类型返回 400', function (): void {
-	$guest = moduleDispatch( '/api/module/post-editor', false );
-	assertTrue( str_contains( $guest, '"status":401' ) );
+/**
+ * Vue 模块模板缺失分支：覆盖 HttpException::internal。
+ * 动态造一个「有模块类、无对应 .vue 模板」的临时主题模块，走 Router 拿结构化 500。
+ * 守护点：若哪天把 internal() 工厂删了，templateFile() 会抛 Call to undefined method 的 \Error
+ * （非 HttpException，Router 不接），本用例即 FAIL——正是这条潜伏分支不该裸奔的理由。
+ */
+test( 'Vue 模块模板缺失：Router 返回结构化 500（覆盖 HttpException::internal）', function (): void {
+	$theme    = 'module-missing-tpl-test';
+	$root     = dirname( __DIR__ ) . '/themes/' . $theme;
+	$classDir = $root . '/Api/Module';
 
-	$fixture = permissionFunctionFixture( array( 'author' ) );
-	resolvePermissionIdentity( $fixture[1] );
+	mkdir( $classDir, 0777, true );
+	file_put_contents(
+		$classDir . '/NoTpl.php',
+		"<?php\nnamespace App\\Theme\\Api\\Module;\n\nuse App\\Api\\ModuleVueApi;\n\nfinal class NoTpl extends ModuleVueApi {}\n"
+	);
 
-	$_SERVER['REQUEST_URI']    = '/api/module/post-editor?post_type=product';
-	$_SERVER['REQUEST_METHOD'] = 'GET';
-	$_GET                      = array( 'post_type' => 'product' );
+	$previous             = $_SERVER['WKR_THEME'] ?? null;
+	$_SERVER['WKR_THEME'] = $theme;
 
-	$request  = Request::fromGlobals();
-	$response = ( new Router( $fixture[1] ) )->dispatch( $request );
+	try {
+		$body = moduleDispatch( '/api/extra/module/no-tpl' );
 
-	$level = error_reporting( 0 );
-	ob_start();
-	$response->send();
-	$body = (string) ob_get_clean();
-	error_reporting( $level );
+		assertTrue( str_contains( $body, '"status":500' ) );
+		assertTrue( str_contains( $body, 'module_template_missing' ) );
+	} finally {
+		if ( $previous === null ) {
+			unset( $_SERVER['WKR_THEME'] );
+		} else {
+			$_SERVER['WKR_THEME'] = $previous;
+		}
 
-	assertTrue( str_contains( $body, '"status":400' ) );
-	assertTrue( str_contains( $body, 'invalid_post_type' ) );
-} );
-
-test( '编辑器按类型分发：存在类型专属表单类时返回 form_module', function (): void {
-	$fixture = permissionFunctionFixture( array( 'author' ) );
-	resolvePermissionIdentity( $fixture[1] );
-
-	// page 类型已按约定落了专属表单类，返回其模块路径。
-	$_SERVER['REQUEST_URI']    = '/api/module/post-editor?post_type=page';
-	$_SERVER['REQUEST_METHOD'] = 'GET';
-	$_GET                      = array( 'post_type' => 'page' );
-
-	$request  = Request::fromGlobals();
-	$response = ( new Router( $fixture[1] ) )->dispatch( $request );
-
-	$level = error_reporting( 0 );
-	ob_start();
-	$response->send();
-	$body = (string) ob_get_clean();
-	error_reporting( $level );
-
-	assertTrue( str_contains( $body, '"status":200' ) );
-	$jsonBody = str_replace( '\/', '/', $body );
-	assertTrue( str_contains( $jsonBody, 'post-editor/page' ) );
-
-	// post 类型有专属表单类。
-	$_SERVER['REQUEST_URI'] = '/api/module/post-editor';
-	$_GET                   = array();
-
-	$response = ( new Router( $fixture[1] ) )->dispatch( Request::fromGlobals() );
-
-	ob_start();
-	$response->send();
-	$body = (string) ob_get_clean();
-
-	assertTrue( str_contains( str_replace( '\/', '/', $body ), '"form_module":"post-editor/post"' ) );
-
-	// 已声明但无表单实现的类型（主题声明的 radio）显式 404，不静默回落。
-	$_SERVER['REQUEST_URI'] = '/api/module/post-editor?post_type=radio';
-	$_GET                   = array( 'post_type' => 'radio' );
-
-	$response = ( new Router( $fixture[1] ) )->dispatch( Request::fromGlobals() );
-
-	ob_start();
-	$response->send();
-	$body = (string) ob_get_clean();
-
-	assertTrue( str_contains( $body, '"status":404' ) );
-	assertTrue( str_contains( $body, 'form_not_found' ) );
-} );
-
-test( 'page 类型表单模块按自身路径命中', function (): void {
-	$body = moduleDispatch( '/api/module/post-editor/page' );
-
-	assertTrue( str_contains( $body, '"status":200' ) );
-	assertTrue( str_contains( $body, '"post_type":"page"' ) );
-	assertTrue( str_contains( $body, '/src/Api/Module/PostEditor/Page/script.js' ) );
-	assertTrue( str_contains( $body, '/assets/post-editor.js' ) );
-} );
-
-test( '编辑器编辑 revision 时按原文类型分发表单', function (): void {
-	RequestRowCache::reset();
-	$fixture  = permissionFunctionFixture( array( 'author' ) );
-	$database = $fixture[1];
-	$database->connection()->exec( 'CREATE TABLE wp_posts (
-		ID INTEGER PRIMARY KEY,
-		post_author INTEGER DEFAULT 0,
-		post_date TEXT DEFAULT "",
-		post_title TEXT DEFAULT "",
-		post_status TEXT DEFAULT "publish",
-		post_parent INTEGER DEFAULT 0,
-		post_type TEXT DEFAULT "post"
-	)' );
-	$database->connection()->insert( 'posts', array( 'ID' => 201, 'post_title' => 'A Page', 'post_author' => 7, 'post_type' => 'page' ) );
-	$database->connection()->insert( 'posts', array( 'ID' => 202, 'post_title' => 'A Page Draft', 'post_author' => 7, 'post_parent' => 201, 'post_type' => 'revision' ) );
-	$GLOBALS['wpdb'] = $database->wpdb();
-	resolvePermissionIdentity( $database );
-
-	$_SERVER['REQUEST_URI']    = '/api/module/post-editor?post_id=202';
-	$_SERVER['REQUEST_METHOD'] = 'GET';
-	$_GET                      = array( 'post_id' => '202' );
-
-	$request  = Request::fromGlobals();
-	$response = ( new Router( $database ) )->dispatch( $request );
-
-	$level = error_reporting( 0 );
-	ob_start();
-	$response->send();
-	$body = (string) ob_get_clean();
-	error_reporting( $level );
-
-	assertTrue( str_contains( $body, '"status":200' ) );
-	$jsonBody = str_replace( '\/', '/', $body );
-	assertTrue( str_contains( $jsonBody, '"form_module":"post-editor/page"' ) );
-	assertTrue( str_contains( $jsonBody, '"post_type":"page"' ) );
-} );
-
-test( '文章编辑器模块：编辑他人文章返回 403', function (): void {
-	$fixture  = permissionFunctionFixture( array( 'author' ) );
-	$database = $fixture[1];
-	$database->connection()->exec( 'CREATE TABLE wp_posts (
-		ID INTEGER PRIMARY KEY,
-		post_author INTEGER DEFAULT 0,
-		post_date TEXT DEFAULT "",
-		post_title TEXT DEFAULT "",
-		post_status TEXT DEFAULT "publish",
-		post_type TEXT DEFAULT "post"
-	)' );
-	$database->connection()->insert( 'posts', array( 'ID' => 102, 'post_title' => 'Theirs', 'post_author' => 8 ) );
-	$GLOBALS['wpdb'] = $database->wpdb();
-	resolvePermissionIdentity( $database );
-
-	$_SERVER['REQUEST_URI']    = '/api/module/post-editor?post_id=102';
-	$_SERVER['REQUEST_METHOD'] = 'GET';
-	$_GET                      = array( 'post_id' => '102' );
-
-	$request  = Request::fromGlobals();
-	$response = ( new Router( $database ) )->dispatch( $request );
-
-	$level = error_reporting( 0 );
-	ob_start();
-	$response->send();
-	$body = (string) ob_get_clean();
-	error_reporting( $level );
-
-	assertTrue( str_contains( $body, '"status":403' ) );
-	assertTrue( str_contains( $body, 'forbidden' ) );
+		unlink( $classDir . '/NoTpl.php' );
+		rmdir( $classDir );
+		rmdir( $root . '/Api' );
+		rmdir( $root );
+	}
 } );

@@ -11,8 +11,9 @@ use App\Http\Request;
 use App\Http\Response;
 
 /**
- * 面板权限：身份从 usermeta 读取，登录态与菜单按角色过滤。
- * 只覆盖面板外壳，不覆盖模块接口与动作接口的权限。
+ * 面板权限：身份从 usermeta 读取；
+ * 未登录 → dashboard_data.loggedIn=false，外壳（含 moduleHost）仍渲染，登录作为模块挂进内容区；
+ * 已登录 → dashboard_data.menus 按 role 字段过滤（wkr_admin_menu filter 之后经 has_role_or_higher）。
  */
 
 /**
@@ -46,10 +47,10 @@ function dashboardPermissionResponse( ?string $role, bool $withToken ): Response
 		);
 	}
 
-	$cookieBackup                  = $_COOKIE;
-	$_SERVER['REQUEST_URI']        = PageRouter::ADMIN_PATH;
-	$_SERVER['REQUEST_METHOD']     = 'GET';
-	$_SERVER['WKR_THEME']          = 'default';
+	$cookieBackup              = $_COOKIE;
+	$_SERVER['REQUEST_URI']    = PageRouter::ADMIN_PATH;
+	$_SERVER['REQUEST_METHOD'] = 'GET';
+	$_SERVER['WKR_THEME']      = 'default';
 	unset( $_SERVER['HTTP_AUTHORIZATION'], $_GET );
 	$_GET = array();
 
@@ -67,7 +68,7 @@ function dashboardPermissionResponse( ?string $role, bool $withToken ): Response
 }
 
 /**
- * 追加一个仅管理员可见的测试菜单项，用于验证按角色过滤。
+ * 追加一个 role=admin 的菜单项，用于验证按角色过滤。
  *
  * @return Closure 过滤器回调，调用方负责在用例结束后移除
  */
@@ -85,15 +86,13 @@ function dashboardSettingsMenuFilter(): Closure {
 	};
 }
 
-test( '面板未登录时只输出登录壳，不下发菜单', function (): void {
+test( '面板未登录：loggedIn=false，外壳仍渲染 moduleHost（登录作为模块挂载，不再整屏接管）', function (): void {
 	$response = dashboardPermissionResponse( null, false );
 	$body     = responseBody( $response );
 
 	assertSame( 200, $response->status() );
-	assertTrue( str_contains( $body, 'window.WKR_ADMIN_LOGGED_IN = false;' ) );
-	assertTrue( str_contains( $body, 'login-screen' ) );
-	assertFalse( str_contains( $body, '"id":"overview"' ) );
-	assertFalse( str_contains( $body, '"id":"permissions"' ) );
+	assertTrue( str_contains( $body, '"loggedIn":false' ) );
+	assertTrue( str_contains( $body, 'ref="moduleHost"' ) );
 } );
 
 test( '令牌对应用户不存在时按未登录处理', function (): void {
@@ -101,30 +100,25 @@ test( '令牌对应用户不存在时按未登录处理', function (): void {
 	$body     = responseBody( $response );
 
 	assertSame( 200, $response->status() );
-	assertTrue( str_contains( $body, 'window.WKR_ADMIN_LOGGED_IN = false;' ) );
-	assertFalse( str_contains( $body, '"id":"overview"' ) );
+	assertTrue( str_contains( $body, '"loggedIn":false' ) );
 } );
 
-test( '面板身份来自 usermeta，author 看不到管理员菜单项', function (): void {
+test( 'author 登录：overview 可见，role=admin 的追加项被过滤掉', function (): void {
 	$addSettings = dashboardSettingsMenuFilter();
 	add_filter( 'wkr_admin_menu', $addSettings );
 
 	try {
-		$response = dashboardPermissionResponse( 'author', true );
-		$body     = responseBody( $response );
+		$body = responseBody( dashboardPermissionResponse( 'author', true ) );
 
-		assertSame( 200, $response->status() );
-		assertTrue( str_contains( $body, 'window.WKR_ADMIN_LOGGED_IN = true;' ) );
+		assertTrue( str_contains( $body, '"loggedIn":true' ) );
 		assertTrue( str_contains( $body, '"id":"overview"' ) );
-		assertTrue( str_contains( $body, '"id":"posts"' ) );
-		assertTrue( str_contains( $body, '"id":"permissions"' ) );
 		assertFalse( str_contains( $body, '"id":"settings-test"' ) );
 	} finally {
 		remove_filter( 'wkr_admin_menu', $addSettings );
 	}
 } );
 
-test( '面板管理员看得到管理员菜单项', function (): void {
+test( 'administrator 登录：role=admin 的追加项出现在 dashboard_data.menus', function (): void {
 	$addSettings = dashboardSettingsMenuFilter();
 	add_filter( 'wkr_admin_menu', $addSettings );
 

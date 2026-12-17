@@ -287,3 +287,32 @@ function esc_html_e( string $text, string $domain = 'default' ): void {
 function esc_attr__( string $text, string $domain = 'default' ): string {
 	return htmlspecialchars( __( $text, $domain ), ENT_QUOTES, 'UTF-8' );
 }
+
+/**
+ * HTML 转义：对齐 WP 原生同名函数，供模块与页面模板直接拼 HTML 使用。
+ * 不翻译，只转义。原文已是译文时优先用 esc_html__。
+ *
+ * @param string $text 待转义文本
+ * @return string 转义后的文本
+ */
+function esc_html( string $text ): string {
+	return htmlspecialchars( $text, ENT_QUOTES, 'UTF-8' );
+}
+
+/**
+ * 属性值转义：与 esc_html 同形，保留独立入口便于以后按属性上下文调整。
+ * @param string $text 待转义文本
+ * @return string 转义后的文本
+ */
+function esc_attr( string $text ): string {
+	return htmlspecialchars( $text, ENT_QUOTES, 'UTF-8' );
+}
+
+/**
+ * URL 转义：最小实现按 HTML 属性上下文转义，够本项目内部拼接链接用。
+ * @param string $url 待转义 URL
+ * @return string 转义后的 URL
+ */
+function esc_url( string $url ): string {
+	return htmlspecialchars( $url, ENT_QUOTES, 'UTF-8' );
+}
