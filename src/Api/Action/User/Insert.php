@@ -15,7 +15,7 @@ use App\Service\UserService;
  * 权限由管理员动作基类裁决；validate 校验必填、邮箱格式与角色声明，
  * 登录名与邮箱唯一性由 UserService 写入时裁决，execute 只转交并转换错误码。
  */
-final class Insert extends UserAdminActionApi {
+final class Insert extends ActionApiUserAdmin {
 	/** @var array<int, string> 可选核心列与凭据字段，登录名与角色单独处理 */
 	private const WRITABLE_FIELDS = array( 'user_email', 'user_url', 'display_name', 'user_nicename', 'user_status', 'password', 'meta' );
 

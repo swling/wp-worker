@@ -89,7 +89,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 
 模块按类自动加载、路径直接解析，没有模块注册钩子；主题模块走 extra 路径、自带平行目录模板，可覆盖核心同名模板。详见 `docs/20-模块系统.md`。面板只有一个 filter：
 
-- `wkr_admin_menu`（filter）：`ModuleRegistry::menu()` 生成核心菜单项后交由回调增删改，再按 `order` 排序、按 role 过滤。主题在 hooks.php 里用它追加 `Demo::menuItem()`，不必改面板文件。
+- `wkr_admin_menu`（filter）：`DashboardMenu::menu()` 生成核心菜单项后交由回调增删改，再按 `order` 排序、按 role 过滤。主题在 hooks.php 里用它追加 `Demo::menuItem()`，不必改面板文件。
 
 ## 7. 开发功能时如何预想扩展点
 

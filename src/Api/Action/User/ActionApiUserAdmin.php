@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Api\Action\User;
 
-use App\Api\AdminActionApi;
+use App\Api\ActionApiAdmin;
 use App\Auth\CapabilityMap;
 use App\Http\HttpException;
 use App\Http\Request;
@@ -11,10 +11,10 @@ use App\Http\Request;
 /**
  * 用户管理写动作基类：只承载三个动作共用的身份、请求分区与字段读取。
  *
- * 与 App\Api\UserActionApi（投稿用户动作）不同，这里管理的是用户实体，统一要求管理员。
+ * 与 App\Api\ActionApiUser（投稿用户动作）不同，这里管理的是用户实体，统一要求管理员。
  * 业务逻辑（存在性、唯一性、角色、邮箱格式）由 UserService 在写入时裁决，权限阶段只读身份。
  */
-abstract class UserAdminActionApi extends AdminActionApi {
+abstract class ActionApiUserAdmin extends ActionApiAdmin {
 	/** 已解析的 user 分区，一次请求内复用。 */
 	private ?array $userFields = null;
 

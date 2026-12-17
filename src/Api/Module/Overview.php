@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Api\Module;
 
-use App\Api\ModuleVueApi;
+use App\Api\ModuleApiVue;
 use App\Frontend\Theme;
 use App\Http\HttpException;
 use App\Http\Request;
@@ -16,7 +16,7 @@ use App\Http\Request;
  * 内容沿用删除前的历史版本：站点信息由本类下发（theme / php），
  * 健康探测与最近用户由前端复用现有查询接口 query/health、query/users，不新增后端接口。
  */
-final class Overview extends ModuleVueApi {
+final class Overview extends ModuleApiVue {
 	/**
 	 * 菜单声明：id 由类名约定为 overview（Router 拼 /api/module/overview），此处只声明显示属性。
 	 * @return array<string, mixed>

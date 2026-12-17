@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Api\Action\User;
 
-use App\Api\UserActionApi;
+use App\Api\ActionApiUser;
 use App\Auth\Auth;
 use App\Http\Request;
 
@@ -12,7 +12,7 @@ use App\Http\Request;
  *
  * 演示用户动作基类：checkAccess 要求登录，execute 读取当前用户身份。
  */
-final class Ping extends UserActionApi {
+final class Ping extends ActionApiUser {
 	/**
 	 * @return array<string, mixed>
 	 */

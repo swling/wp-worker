@@ -16,7 +16,7 @@ use function __;
  * checkAccess 阶段经 PPC 裁决权限并装载原文；validate 只校验字段、算出写入状态与待审策略；
  * execute 只按结果转交 PostService 写入正文、meta 与 term，不再判断权限。
  */
-final class Insert extends PostActionApi {
+final class Insert extends ActionApiPost {
 	/** 允许请求写入的 post 核心列；作者、密码、排序等管理列由服务端决定。 */
 	private const WRITABLE_COLUMNS = array(
 		'post_title',

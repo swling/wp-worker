@@ -12,7 +12,7 @@ use App\Http\Request;
  * 参考 wnd-frontend 的 Wnd_Action_Admin：管理员与投稿用户走各自的基类，
  * 不在同一个类里用 if 分流权限。
  */
-abstract class AdminActionApi extends ActionApi {
+abstract class ActionApiAdmin extends ActionApi {
 	/**
 	 * 把根基类权限钩子转交给管理员专属校验方法。
 	 */

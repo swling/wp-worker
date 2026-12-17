@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Api\Action\Term;
 
-use App\Api\AdminActionApi;
+use App\Api\ActionApiAdmin;
 use App\Http\Request;
 
 /**
@@ -12,7 +12,7 @@ use App\Http\Request;
  * 操作对象是 term_taxonomy 行；分类项名称与别名存在 terms 表，由 TermService 一起维护。
  * 目标存在性与 taxonomy 合法性由 TermService 在写入时裁决，权限阶段只读身份、不读库。
  */
-abstract class TermAdminActionApi extends AdminActionApi {
+abstract class ActionApiTermAdmin extends ActionApiAdmin {
 	/** 已解析的 term 分区，一次请求内复用。 */
 	private ?array $termFields = null;
 

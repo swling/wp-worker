@@ -31,7 +31,7 @@ use App\Http\Request;
  * - 命名空间 App\Api\Module\{Pascal} 对应 src/Api/Module/{Pascal}.php。
  *
  * 本类是「HTML 模块」基类（对应插件 Wnd_Module_Html）：子类在 build() 里直接拼 HTML 字符串。
- * 「Vue 模块」请继承 ModuleVueApi（对应插件 Wnd_Module_Vue）：不在 PHP 里写 HTML，
+ * 「Vue 模块」请继承 ModuleApiVue（对应插件 Wnd_Module_Vue）：不在 PHP 里写 HTML，
  * 只覆盖 parse_data()，模板从平行的 ModuleVue 目录按类名读取——绝不建同名 view.php 子目录。
  */
 abstract class ModuleApi extends BaseApi {

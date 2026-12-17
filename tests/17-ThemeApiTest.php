@@ -95,10 +95,10 @@ declare( strict_types=1 );
 
 namespace App\Theme\Api\Module;
 
-use App\Api\ModuleVueApi;
+use App\Api\ModuleApiVue;
 
 // Vue 模块基类：build 已 final，模板从平行目录 Api/ModuleVue/hello.vue 按类名读取。
-final class Hello extends ModuleVueApi {}
+final class Hello extends ModuleApiVue {}
 PHP,
 	'Api/ModuleVue/hello.vue' => "<div>主题新增模块</div>\n",
 	'Api/Action/Common/Nested.php' => <<<'PHP'
@@ -128,10 +128,10 @@ declare( strict_types=1 );
 
 namespace App\Theme\Api\Module\Common;
 
-use App\Api\ModuleVueApi;
+use App\Api\ModuleApiVue;
 
 // 二级目录 Vue 模块：模板落在 Api/ModuleVue/common/nested.vue，子目录随命名空间保留。
-final class Nested extends ModuleVueApi {}
+final class Nested extends ModuleApiVue {}
 PHP,
 	'Api/ModuleVue/common/nested.vue' => "<div>主题二级目录模块</div>\n",
 );

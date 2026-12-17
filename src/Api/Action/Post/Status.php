@@ -17,7 +17,7 @@ use function __;
  * 请求体沿用 post 分区 { post: { ID, post_status } }；权限在 checkAccess 阶段由 PPC 按
  * 内容类型裁决，execute 只转交 PostService 改状态。删除仍走 post/delete。
  */
-final class Status extends PostActionApi {
+final class Status extends ActionApiPost {
 	// 状态更新按 IP 限流防刷；部署可用 wkr_rate_limit_params 按类名调整。
 	protected int $rateLimitMax    = 10;
 	protected int $rateLimitWindow = 60;

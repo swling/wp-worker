@@ -16,7 +16,7 @@ use InvalidArgumentException;
  * 权限由管理员动作基类裁决；validate 校验必填字段，taxonomy 声明由 TermService 校验；
  * execute 只转交写入并把业务异常转成 400。
  */
-final class Insert extends TermAdminActionApi {
+final class Insert extends ActionApiTermAdmin {
 	/**
 	 * @return array<string, mixed>
 	 */

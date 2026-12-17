@@ -11,7 +11,7 @@
  * → 再用 wkr_inner_html 里「重建 <script> 并 append 触发执行」的手法让 Vue 建实例。
  * 模块脚本本身调用 wkr_mount_vue 收尾（创建实例 + 节点被摘除时自动 unmount），
  * 不是裸 Vue.createApp().mount()——后者在反复切换时会泄漏旧实例。
- * 插件的「Vue 模块」对外仍是 type=html，由后端 ModuleVueApi 把模板拼进 structure，前端无需区分。
+ * 插件的「Vue 模块」对外仍是 type=html，由后端 ModuleApiVue 把模板拼进 structure，前端无需区分。
  *
  * 与插件保持同名（换 wkr_ 前缀）的函数：
  * - wkr_request_api    ← wnd_request_api（api/param/method/headers + opts{signal,timeout}；

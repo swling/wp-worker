@@ -16,7 +16,7 @@ use App\Service\UserService;
  * 目标存在性、邮箱与角色由 UserService 写入时裁决，execute 只转交并转换错误码。
  * 登录名不可改。
  */
-final class Update extends UserAdminActionApi {
+final class Update extends ActionApiUserAdmin {
 	/** @var array<int, string> 可更新的用户列，登录名不在其中 */
 	private const WRITABLE_FIELDS = array( 'user_url', 'display_name', 'user_nicename', 'user_status', 'password', 'meta' );
 

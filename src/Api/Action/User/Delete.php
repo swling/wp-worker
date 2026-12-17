@@ -14,7 +14,7 @@ use App\Service\UserService;
  * 删除用户：请求体 { user: { ID } }。权限由管理员动作基类裁决，
  * 目标存在性由 UserService 写入时裁决，execute 只转交并转换错误码。
  */
-final class Delete extends UserAdminActionApi {
+final class Delete extends ActionApiUserAdmin {
 	/**
 	 * @return array<string, mixed>
 	 */

@@ -24,7 +24,7 @@ use App\Http\HttpException;
  * - 主题目录优先于核心目录（对齐插件 get_template_directory() 先于 WND_PATH），主题可覆盖核心模板。
  *
  * 子类用法：
- *   final class Foo extends ModuleVueApi {
+ *   final class Foo extends ModuleApiVue {
  *       protected function parseData(): array { return ['x' => 1]; }  // 读 $this->args
  *   }
  *   // 模板 src/Api/ModuleVue/foo.vue 内含 <style>/HTML + 一个自挂载的 <script>
@@ -39,7 +39,7 @@ use App\Http\HttpException;
  * - 服务端侧无需为此加参数：外壳切换模块时会把 hash 的非 module 参数随 wkr_ajax_embed 的 query 带上，
  *   validate 阶段缓存进 $this->args，parseData() 直接读属性即可；模块若要初值也能从 module_data 取。
  */
-abstract class ModuleVueApi extends ModuleApi {
+abstract class ModuleApiVue extends ModuleApi {
 	/** @var string 与插件同形：Vue 模块对外仍是 html，前端无需区分。 */
 	protected string $type = 'html';
 

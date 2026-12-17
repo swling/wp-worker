@@ -14,7 +14,7 @@ use InvalidArgumentException;
  * 删除分类项：请求体 { term: { term_taxonomy_id } }。
  * 权限由管理员动作基类裁决，目标存在性由 TermService 写入时裁决；execute 只转交清理。
  */
-final class Delete extends TermAdminActionApi {
+final class Delete extends ActionApiTermAdmin {
 	/**
 	 * @return array<string, mixed>
 	 */

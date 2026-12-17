@@ -116,7 +116,7 @@ test( 'Vue 模块模板缺失：Router 返回结构化 500（覆盖 HttpExceptio
 	mkdir( $classDir, 0777, true );
 	file_put_contents(
 		$classDir . '/NoTpl.php',
-		"<?php\nnamespace App\\Theme\\Api\\Module;\n\nuse App\\Api\\ModuleVueApi;\n\nfinal class NoTpl extends ModuleVueApi {}\n"
+		"<?php\nnamespace App\\Theme\\Api\\Module;\n\nuse App\\Api\\ModuleApiVue;\n\nfinal class NoTpl extends ModuleApiVue {}\n"
 	);
 
 	$previous             = $_SERVER['WKR_THEME'] ?? null;

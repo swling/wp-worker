@@ -15,7 +15,7 @@ use InvalidArgumentException;
  * 未知选项名返回 400，缺 name 返回 422。
  * 存在性由 Service 裁决，本类只转换错误码。
  */
-final class Delete extends OptionAdminActionApi {
+final class Delete extends ActionApiOptionAdmin {
 	/**
 	 * @return array<string, mixed>
 	 */

@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Api\Action\Option;
 
-use App\Api\AdminActionApi;
+use App\Api\ActionApiAdmin;
 use App\Http\HttpException;
 use App\Http\Request;
 
@@ -13,7 +13,7 @@ use App\Http\Request;
  * 存在性由 OptionService 在写入时裁决，Action 的 execute 把业务异常转成 400；
  * 权限阶段只判管理员身份，不读库。
  */
-abstract class OptionAdminActionApi extends AdminActionApi {
+abstract class ActionApiOptionAdmin extends ActionApiAdmin {
 	/**
 	 * WP 6.6 起 autoload 的合法列值；yes / no 保留向后兼容。
 	 *

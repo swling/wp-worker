@@ -11,7 +11,7 @@ use App\Http\Request;
  *
  * 参考 wnd-frontend 的 Wnd_Action_User：与管理员动作类型彼此独立。
  */
-abstract class UserActionApi extends ActionApi {
+abstract class ActionApiUser extends ActionApi {
 	/**
 	 * 把根基类权限钩子转交给用户专属校验方法。
 	 */

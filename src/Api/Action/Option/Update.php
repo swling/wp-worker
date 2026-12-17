@@ -15,7 +15,7 @@ use InvalidArgumentException;
  * autoload 可选，提供时一并改写，不提供则保留原值；未知选项名 400，缺字段 422。
  * 存在性由 Service 裁决，本类只转换错误码。
  */
-final class Update extends OptionAdminActionApi {
+final class Update extends ActionApiOptionAdmin {
 	/**
 	 * @return array<string, mixed>
 	 */

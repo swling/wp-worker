@@ -15,7 +15,7 @@ use InvalidArgumentException;
  * 更新分类项：请求体 { term: { term_taxonomy_id, name, slug, taxonomy, parent, description } }。
  * 权限由管理员动作基类裁决，目标存在性由 TermService 写入时裁决；未带字段保持原值。
  */
-final class Update extends TermAdminActionApi {
+final class Update extends ActionApiTermAdmin {
 	/**
 	 * @return array<string, mixed>
 	 */

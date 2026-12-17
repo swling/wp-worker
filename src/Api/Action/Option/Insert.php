@@ -15,7 +15,7 @@ use InvalidArgumentException;
  * 同名选项已存在属于参数错误 400；缺 name / value 返回 422。
  * autoload 取 WP 合法值，缺省 yes；存在性由 Service 裁决，本类只转换错误码。
  */
-final class Insert extends OptionAdminActionApi {
+final class Insert extends ActionApiOptionAdmin {
 
 	/**
 	 * @return array<string, mixed>

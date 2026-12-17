@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Api\Module;
 
-use App\Api\ModuleVueApi;
+use App\Api\ModuleApiVue;
 
 /**
  * 登录模块：GET /api/module/login。
@@ -14,13 +14,13 @@ use App\Api\ModuleVueApi;
  * 游客可访问：本类不覆盖 checkAccess（BaseApi 默认放行），故未登录也能取到登录框；
  * 这与其他模块默认要求登录正好相反，是登录入口的必要例外。
  *
- * 不进面板菜单：未列入 ModuleRegistry::coreClasses()，所以 dashboard 菜单里没有它，
+ * 不进面板菜单：未列入 App\Frontend\DashboardMenu::coreClasses()，所以 dashboard 菜单里没有它，
  * 但 Router 仍按类名解析 /api/module/login，供外壳与弹窗主动 embed。
  *
  * 模板见平行的 src/Api/ModuleVue/login.vue（自挂载，收尾走 wkr_mount_vue）；
  * 可见文案经 module_data.i18n 服务端翻译后下发（模板被 file_get_contents 原样读取、不跑 PHP）。
  */
-final class Login extends ModuleVueApi {
+final class Login extends ModuleApiVue {
 	/**
 	 * 下发给 login.vue 的文案；模板不执行 PHP，故表单标签在此翻译后随 module_data 给出。
 	 * @return array<string, mixed>

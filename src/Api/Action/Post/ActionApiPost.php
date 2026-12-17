@@ -23,7 +23,7 @@ use function __;
  * 当前用户由 Application::handle() 解析、BaseApi::handle() 记为属性。
  * 本类不写库、不拼字段；SQL 与字段落库交给 Service，缓存失效已在 Row 基类收口。
  */
-abstract class PostActionApi extends ActionApi {
+abstract class ActionApiPost extends ActionApi {
 	/** 目标文章行，由 loadPost() 装载；新建为 null。 */
 	protected ?array $post = null;
 
