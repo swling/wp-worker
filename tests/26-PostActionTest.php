@@ -516,6 +516,33 @@ test( '作者删除自己的文章成功，删除他人的文章 403', function 
 	assertSame( true, ( new Posts() )->get( 102 ) !== null );
 } );
 
+test( 'post 写入 term 分区支持名称与已有 ID 混用，新名称按 WP 语义复用或建项', function (): void {
+	$database   = postActionFixture( array( 7 => array( 'editor' ) ) );
+	$existingId = (int) ( new TermService() )->create( array( 'taxonomy' => 'category', 'name' => 'News' ) );
+
+	$body = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post' => array( 'post_title' => 'Tagged Post', 'post_status' => 'publish' ),
+			'term' => array(
+				'category' => array( $existingId ),
+				'post_tag' => array( 'Rock', 'rock', 'Jazz' ),
+			),
+		)
+	);
+	assertSame( 200, $body['status'] );
+
+	$postId = (int) $body['data']['ID'];
+	$rows   = ( new TermRelationships() )->select( array( 'object_id' => $postId ), array( 'term_taxonomy_id' ) );
+	$ids    = array_map( static fn ( array $row ): int => (int) $row['term_taxonomy_id'], $rows );
+
+	assertSame( 3, count( $ids ), '大小写不同的同名标签只关联一项' );
+	assertTrue( in_array( $existingId, $ids, true ) );
+	assertSame( 3, ( new TermTaxonomy() )->count(), '两条分类法下共三个关联行：News / Rock / Jazz' );
+} );
+
 test( '发布一并写入 meta 与 term，而不只动 posts 表', function (): void {
 	$database   = postActionFixture( array( 7 => array( 'editor' ) ) );
 	$categoryId = (int) ( new TermService() )->create( array( 'taxonomy' => 'category', 'name' => 'News' ) );

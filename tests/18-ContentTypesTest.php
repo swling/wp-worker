@@ -66,6 +66,9 @@ test( '类型声明类读取全部声明与双向关联', function (): void {
 		assertFalse( Taxonomies::has( 'missing' ) );
 		assertSame( array( 'post', 'radio' ), Taxonomies::getPostTypesFor( 'category' ) );
 		assertSame( array(), Taxonomies::getPostTypesFor( 'missing' ) );
+		assertTrue( Taxonomies::isHierarchical( 'category' ), '主题未声明时继承内置 category 的层级标记' );
+		assertFalse( Taxonomies::isHierarchical( 'genre' ), '主题新增分类法未声明时按缺省非层级处理' );
+		assertFalse( Taxonomies::isHierarchical( 'missing' ) );
 		assertSame( array( 'category', 'genre' ), PostTypes::getTaxonomiesFor( 'radio' ) );
 		assertSame( array( 'category', 'post_tag' ), PostTypes::getTaxonomiesFor( 'post' ) );
 		assertSame( array(), PostTypes::getTaxonomiesFor( 'missing' ) );
@@ -149,6 +152,12 @@ test( 'default 主题样板：新增类型与分类法按自己的域命中主�
 		assertSame( 'default', PostTypes::getTextDomain( 'radio' ) );
 		assertSame( 'Country', Taxonomies::getLabel( 'country' ) );
 		assertSame( 'default', Taxonomies::getTextDomain( 'country' ) );
+		assertTrue( Taxonomies::isHierarchical( 'category' ), '内置 category 是层级分类' );
+		assertFalse( Taxonomies::isHierarchical( 'post_tag' ), '内置 post_tag 是标签分类' );
+		assertFalse( Taxonomies::isHierarchical( 'country' ) );
+		assertFalse( Taxonomies::isHierarchical( 'region' ) );
+		assertFalse( Taxonomies::isHierarchical( 'genre' ) );
+		assertFalse( Taxonomies::isHierarchical( 'language' ) );
 
 		assertSame(
 			'电台',

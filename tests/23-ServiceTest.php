@@ -309,6 +309,22 @@ test( 'PostService 生成并唯一化 post_name', function (): void {
 	assertTrue( $posts->get( $empty )['post_name'] !== '' );
 } );
 
+test( 'TermService 按名称解析时先按 slug 后按名称复用，缺失才新建', function (): void {
+	serviceFixture();
+	$service = new TermService();
+
+	$created = $service->resolveOrCreate( array( 'taxonomy' => 'post_tag', 'name' => 'News' ) );
+	assertSame( $created, $service->resolveOrCreate( array( 'taxonomy' => 'post_tag', 'name' => 'News' ) ) );
+	assertSame( $created, $service->resolveOrCreate( array( 'taxonomy' => 'post_tag', 'name' => 'news' ) ), '大小写不同按 slug 命中同一项' );
+	assertSame( 1, ( new TermTaxonomy() )->count() );
+
+	$other = $service->resolveOrCreate( array( 'taxonomy' => 'post_tag', 'name' => 'Music' ) );
+	assertTrue( $other > $created );
+	assertSame( 2, ( new TermTaxonomy() )->count() );
+
+	assertThrows( InvalidArgumentException::class, fn () => $service->resolveOrCreate( array( 'taxonomy' => 'unknown', 'name' => 'X' ) ) );
+} );
+
 test( 'TermService 清洗并唯一化 slug', function (): void {
 	serviceFixture();
 	$service = new TermService();

@@ -398,6 +398,7 @@ final class PostService extends AbstractService {
 
 	/**
 	 * 写入文章分类关联：接受 term_taxonomy_id 列表或按分类法分组的列表。
+	 * 分组值允许混用已有 ID 与分类项名称：ID 按归属过滤，名称经 TermService 复用或新建。
 	 *
 	 * @param int                  $postId 文章 ID
 	 * @param array<string, mixed> $data   原始输入
@@ -408,9 +409,11 @@ final class PostService extends AbstractService {
 		$terms           = $data['terms'] ?? null;
 
 		if ( is_array( $terms ) ) {
-			foreach ( $terms as $taxonomy => $ids ) {
-				$candidates      = $this->normalizeIdList( $ids );
-				$termTaxonomyIds = array_merge( $termTaxonomyIds, $this->filterIdsByTaxonomy( $candidates, (string) $taxonomy ) );
+			foreach ( $terms as $taxonomy => $values ) {
+				$taxonomyName    = (string) $taxonomy;
+				$candidates      = $this->normalizeIdList( $values );
+				$termTaxonomyIds = array_merge( $termTaxonomyIds, $this->filterIdsByTaxonomy( $candidates, $taxonomyName ) );
+				$termTaxonomyIds = array_merge( $termTaxonomyIds, $this->resolveTermNames( $values, $taxonomyName ) );
 			}
 		}
 
@@ -429,6 +432,29 @@ final class PostService extends AbstractService {
 
 		( new TermRelationships() )->replaceTerms( $postId, $newIds );
 		$this->refreshTermCounts( array_merge( $oldIds, $newIds ) );
+	}
+
+	/**
+	 * 把分类项名称解析为 term_taxonomy_id：数字按 ID 跳过，字符串交由 TermService 复用或新建。
+	 *
+	 * @param mixed  $values    分类法下的值列表
+	 * @param string $taxonomy  分类法名
+	 * @return array<int, int> 解析出的关联行 ID
+	 */
+	private function resolveTermNames( mixed $values, string $taxonomy ): array {
+		if ( ! is_array( $values ) || $taxonomy === '' ) {
+			return array();
+		}
+
+		$termService = new TermService();
+		$ids         = array();
+		foreach ( $values as $value ) {
+			if ( is_string( $value ) && trim( $value ) !== '' ) {
+				$ids[] = $termService->resolveOrCreate( array( 'taxonomy' => $taxonomy, 'name' => $value ) );
+			}
+		}
+
+		return $ids;
 	}
 
 	/**

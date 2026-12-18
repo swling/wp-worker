@@ -47,4 +47,33 @@ final class Terms extends Row {
 
 		return is_array( $row ) && $row !== array() ? $row : null;
 	}
+
+	/**
+	 * 按 taxonomy 与名称查一条 term；未命中返回 null。
+	 *
+	 * @param string $taxonomy 分类法名
+	 * @param string $name     分类项名称
+	 * @return ?array<string, mixed> term 行，含 term_id / term_taxonomy_id / taxonomy / name / slug
+	 */
+	public function getByName( string $taxonomy, string $name ): ?array {
+		$row = $this->db->get(
+			'term_taxonomy',
+			array(
+				'[><]terms' => array( 'term_id' => 'term_id' ),
+			),
+			array(
+				'term_taxonomy.term_taxonomy_id',
+				'term_taxonomy.term_id',
+				'term_taxonomy.taxonomy',
+				'terms.name',
+				'terms.slug',
+			),
+			array(
+				'term_taxonomy.taxonomy' => $taxonomy,
+				'terms.name'             => $name,
+			)
+		);
+
+		return is_array( $row ) && $row !== array() ? $row : null;
+	}
 }

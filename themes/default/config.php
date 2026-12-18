@@ -6,6 +6,7 @@ declare( strict_types=1 );
  *
  * taxonomies.<name>.post_types：该分类法关联哪些 post_type，归档查询按此限定类型。
  * taxonomies.<name>.label：分类法的展示用英文原文，缺省用分类法名。
+ * taxonomies.<name>.hierarchical：是否层级分类；false 的表单用标签输入，缺省 false。
  * post_types.<name>.label：内容类型的展示用英文原文，缺省用类型名。
  * taxonomies.<name>.text_domain / post_types.<name>.text_domain：标签翻译
  * 所用的词表域，缺省 wkr；主题新增类型或分类法填自己的主题名，译文放主题词表。
@@ -18,30 +19,36 @@ declare( strict_types=1 );
 return [
 	'taxonomies' => [
 		'category' => [
-			'post_types' => [ 'post', 'radio' ],
+			'hierarchical' => true,
+			'post_types'   => [ 'post' ],
 		],
 		'post_tag' => [
-			'post_types' => [ 'post' ],
+			'hierarchical' => false,
+			'post_types'   => [ 'post' ],
 		],
 		'country' => [
-			'label'       => 'Country',
-			'text_domain' => 'default',
-			'post_types'  => [ 'radio' ],
+			'label'         => 'Country',
+			'text_domain'   => 'default',
+			'hierarchical'  => false,
+			'post_types'    => [ 'radio' ],
 		],
 		'region' => [
-			'label'       => 'Region',
-			'text_domain' => 'default',
-			'post_types'  => [ 'radio' ],
+			'label'         => 'Region',
+			'text_domain'   => 'default',
+			'hierarchical'  => false,
+			'post_types'    => [ 'radio' ],
 		],
 		'genre' => [
-			'label'       => 'Genre',
-			'text_domain' => 'default',
-			'post_types'  => [ 'radio' ],
+			'label'         => 'Genre',
+			'text_domain'   => 'default',
+			'hierarchical'  => false,
+			'post_types'    => [ 'radio' ],
 		],
 		'language' => [
-			'label'       => 'Language',
-			'text_domain' => 'default',
-			'post_types'  => [ 'radio' ],
+			'label'         => 'Language',
+			'text_domain'   => 'default',
+			'hierarchical'  => false,
+			'post_types'    => [ 'radio' ],
 		],
 	],
 	'post_types' => [

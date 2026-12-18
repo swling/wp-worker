@@ -241,8 +241,9 @@ test( '归档按 taxonomy 关联的 post_type 查询，未关联的类型不出�
 	$archive = frontendBody( '/category/news' );
 
 	assertTrue( str_contains( $archive, 'Alpha' ) );
-	assertTrue( str_contains( $archive, 'Radio 95' ) );
-	assertTrue( str_contains( $archive, 'href="/radio/95"' ) );
+	// category 只关联 post，挂了 category term 的 radio 文章不应出现在归档里。
+	assertFalse( str_contains( $archive, 'Radio 95' ) );
+	assertFalse( str_contains( $archive, 'href="/radio/95"' ) );
 
 	// post_tag 只关联 post，挂在 page 上的同一个 term 不应出现在归档里。
 	$tag = frontendBody( '/post_tag/php' );

@@ -173,6 +173,7 @@ const dashboard_data = <?= $jsonEncode( array(
 <script src="https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="/assets/wkr.js?v=<?= (string) (filemtime( WKR_ROOT . '/assets/wkr.js' ) ?: 0) ?>"></script>
 <script src="/assets/filter.js?v=<?= (string) (filemtime( WKR_ROOT . '/assets/filter.js' ) ?: 0) ?>"></script>
+<script src="/assets/post-form.js?v=<?= (string) (filemtime( WKR_ROOT . '/assets/post-form.js' ) ?: 0) ?>"></script>
 <script src="<?= $adminPathAttr ?>/dashboard.js?v=<?= (string) (filemtime( WKR_ROOT . '/dashboard/dashboard.js' ) ?: 0) ?>"></script>
 </body>
 </html>

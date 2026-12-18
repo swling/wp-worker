@@ -64,6 +64,37 @@ final class TermService extends AbstractService {
 	}
 
 	/**
+	 * 按名称解析分类项：已存在则复用，不存在则新建。
+	 * 供文章写入时把表单里自由输入的标签转成 term_taxonomy_id，避免同一名称重复建行。
+	 *
+	 * @param array<string, mixed> $data taxonomy、name 必填
+	 * @return int term_taxonomy_id
+	 */
+	public function resolveOrCreate( array $data ): int {
+		$taxonomy = $this->normalizeText( $data['taxonomy'] ?? '' );
+		$name     = $this->normalizeText( $data['name'] ?? '' );
+
+		if ( $taxonomy === '' || $name === '' ) {
+			throw new InvalidArgumentException( 'taxonomy and name are required' );
+		}
+		$this->requireDeclaredTaxonomy( $taxonomy );
+
+		// 对齐 WP term_exists() 的顺序：先按名称清洗出的 slug 查，再按名称查，命中即复用。
+		// slug 由 sanitizeSlug 统一为小写，因而同时覆盖名称大小写不同的情况。
+		$terms    = new Terms();
+		$slug     = $this->sanitizeSlug( $name );
+		$existing = $slug === '' ? null : $terms->getBySlug( $taxonomy, $slug );
+		if ( $existing === null ) {
+			$existing = $terms->getByName( $taxonomy, $name );
+		}
+		if ( $existing !== null ) {
+			return (int) $existing['term_taxonomy_id'];
+		}
+
+		return $this->create( array( 'taxonomy' => $taxonomy, 'name' => $name ) );
+	}
+
+	/**
 	 * 更新分类项名称、别名与分类法。
 	 *
 	 * @param int                  $termTaxonomyId term_taxonomy_id

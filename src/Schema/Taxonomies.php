@@ -62,6 +62,19 @@ final class Taxonomies {
 	}
 
 	/**
+	 * 分类法是否层级结构：层级的表单用联动下拉，非层级的用标签输入。
+	 * 未声明的分类法按非层级处理，与 WP register_taxonomy 的缺省一致。
+	 *
+	 * @param string $taxonomy 分类法名
+	 * @return bool 层级结构返回 true
+	 */
+	public static function isHierarchical( string $taxonomy ): bool {
+		$definitions = ContentSchema::getConfig()['taxonomy_definitions'];
+
+		return (bool) ( $definitions[ $taxonomy ]['hierarchical'] ?? false );
+	}
+
+	/**
 	 * 判断分类法是否已声明。
 	 * @param string $taxonomy 分类法名
 	 * @return bool 已声明返回 true

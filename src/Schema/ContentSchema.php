@@ -188,8 +188,8 @@ final class ContentSchema {
 	private static function builtinConfig(): array {
 		return array(
 			'taxonomies' => array(
-				'category' => array( 'label' => 'Category', 'text_domain' => 'wkr', 'post_types' => array( 'post' ) ),
-				'post_tag' => array( 'label' => 'Tag', 'text_domain' => 'wkr', 'post_types' => array( 'post' ) ),
+				'category' => array( 'label' => 'Category', 'text_domain' => 'wkr', 'hierarchical' => true, 'post_types' => array( 'post' ) ),
+				'post_tag' => array( 'label' => 'Tag', 'text_domain' => 'wkr', 'hierarchical' => false, 'post_types' => array( 'post' ) ),
 			),
 			'post_types' => array(
 				'post' => array(
@@ -379,9 +379,17 @@ final class ContentSchema {
 			$domainValue = is_array( $definition ) ? ( $definition['text_domain'] ?? 'wkr' ) : 'wkr';
 			$textDomain  = static::normalizeTextDomain( $domainValue, 'taxonomies.' . $taxonomy, $warnings );
 
+			// 层级标记决定表单用层级下拉还是标签输入；未声明按 WP register_taxonomy 默认（非层级）处理。
+			$hierarchicalValue = is_array( $definition ) ? ( $definition['hierarchical'] ?? false ) : false;
+			if ( ! is_bool( $hierarchicalValue ) ) {
+				$warnings[] = 'taxonomies.' . $taxonomy . '.hierarchical must be a boolean; non-hierarchical applied';
+				$hierarchicalValue = false;
+			}
+
 			$definitions[ $taxonomy ] = array(
-				'label'       => $label,
-				'text_domain' => $textDomain,
+				'label'        => $label,
+				'text_domain'  => $textDomain,
+				'hierarchical' => $hierarchicalValue,
 			);
 		}
 

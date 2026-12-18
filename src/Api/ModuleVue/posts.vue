@@ -21,6 +21,11 @@
 </style>
 <div id="vue-posts-app" v-cloak>
 	<div class="wnd-filter-tabs mb-3">
+		<div class="is-flex is-justify-content-flex-end mb-2">
+			<span class="tag is-primary is-light is-clickable mb-0" @click="open_post_form(0)">
+				<i class="fa-solid fa-plus mr-1"></i>New
+			</span>
+		</div>
 		<!-- 搜索 -->
 		<div class="field has-addons has-addons-right mb-2">
 			<div class="control is-expanded">
@@ -77,7 +82,7 @@
 					<i class="fas fa-tag mr-1"></i> {{ term.name }}
 				</span>
 			</div>
-			<!-- 第三行：操作按钮；模块路径照搬插件，项目对应模块与弹窗壳尚未移植。 -->
+			<!-- 第三行：操作按钮；Edit 走 post-form 模块，Status/Info 仍等弹窗壳落地。 -->
 			<div class="mt-1 is-flex is-justify-content-space-between">
 				<div class="is-size-7 mr-1">
 					<span class="mr-3">
@@ -88,7 +93,7 @@
 					</span>
 				</div>
 				<div class="tags">
-					<span class="tag is-link is-light is-clickable mr-1 mb-0" @click="ajax_modal('post/wnd_post_form_vue', { post_id: item.ID })">
+					<span class="tag is-link is-light is-clickable mr-1 mb-0" @click="open_post_form(item.ID)">
 						<i class="fa-solid fa-pen-to-square"></i>Edit
 					</span>
 					<span class="tag is-link is-light is-clickable mr-1 mb-0" @click="ajax_modal('post/wnd_post_status_form', { post_id: item.ID })">
@@ -135,6 +140,14 @@
 			const res = await wkr_query('posts', params);
 
 			this.data = res || { results: [], number: 0 };
+		}
+		// 打开 post-form 模块：换 module 段让外壳重新 embed，post_id 随 hash 一起传入；
+		// 列表筛选参数清掉，避免残留到表单模块。Status/Info 仍走弹窗 TODO。
+		open_post_form(postId) {
+			wkr_update_url_hash(
+				{ module: 'post/post-form', post_id: postId > 0 ? postId : null },
+				[ 'status', 'post_type', 'paged', 'orderby', 'search', 'context', 'number' ]
+			);
 		}
 		ajax_modal(module, params) {
 			wkr_ajax_modal(module, params);
