@@ -207,6 +207,8 @@ final class Edit extends QueryApi {
 
 	/**
 	 * 候选 term 层级树：taxonomy => 树形 term 列表（children 嵌套，parent 0 或父项缺失时挂根层）。
+	 * 建树用 term_id 作节点键：term_taxonomy.parent 存的是父项 term_id（WP 语义），
+	 * 两个 ID 同空间才能正确挂载；节点内的 term_taxonomy_id 保留给前端作选中值。
 	 * @param array<int, string> $taxonomies 分类法列表
 	 * @return array<string, array<int, array<string, mixed>>>
 	 */
@@ -236,9 +238,10 @@ final class Edit extends QueryApi {
 
 		foreach ( $relations as $row ) {
 			$taxonomy = (string) $row['taxonomy'];
-			$term     = $termsById[ (int) $row['term_id'] ] ?? array();
+			$termId   = (int) $row['term_id'];
+			$term     = $termsById[ $termId ] ?? array();
 
-			$result[ $taxonomy ][ (int) $row['term_taxonomy_id'] ] = array(
+			$result[ $taxonomy ][ $termId ] = array(
 				'term_taxonomy_id' => (int) $row['term_taxonomy_id'],
 				'name'             => (string) ( $term['name'] ?? '' ),
 				'slug'             => (string) ( $term['slug'] ?? '' ),
@@ -250,7 +253,7 @@ final class Edit extends QueryApi {
 		// 构建层级树：子项挂到父项的 children；parent=0 或父项缺失时留在根层。
 		// 先完整挂载再筛根层，不删除节点，保证祖父-父-子链式层级不受遍历顺序影响。
 		foreach ( $result as $taxonomy => $nodes ) {
-			foreach ( $nodes as $termTaxonomyId => &$node ) {
+			foreach ( $nodes as &$node ) {
 				if ( $node['parent'] > 0 && isset( $nodes[ $node['parent'] ] ) ) {
 					$nodes[ $node['parent'] ]['children'][] = &$node;
 				}
@@ -258,7 +261,7 @@ final class Edit extends QueryApi {
 			unset( $node );
 
 			$tree = array();
-			foreach ( $nodes as $termTaxonomyId => $node ) {
+			foreach ( $nodes as $node ) {
 				if ( $node['parent'] === 0 || ! isset( $nodes[ $node['parent'] ] ) ) {
 					$tree[] = $node;
 				}

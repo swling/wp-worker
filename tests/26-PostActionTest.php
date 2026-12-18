@@ -785,6 +785,30 @@ test( 'editor 通过 revision 后正文/meta/分类恢复到原文，副本删�
 	assertSame( 1, count( ( new TermRelationships() )->select( array( 'object_id' => 101 ) ) ) );
 } );
 
+test( '编辑层级分类：parent 按 term_id 挂载，term_id 与 term_taxonomy_id 不等时子项仍挂到父项', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ) ),
+		array( array( 'ID' => 103, 'post_title' => 'Hier', 'post_author' => 7, 'post_status' => 'draft', 'post_type' => 'post' ) )
+	);
+	$medoo = $database->connection();
+
+	// 父项：term_id=50 / term_taxonomy_id=1；子项：term_id=60 / term_taxonomy_id=2 / parent=50（父项 term_id）。
+	$medoo->insert( 'terms', array( 'term_id' => 50, 'name' => 'Parent', 'slug' => 'parent' ) );
+	$medoo->insert( 'term_taxonomy', array( 'term_taxonomy_id' => 1, 'term_id' => 50, 'taxonomy' => 'category', 'parent' => 0 ) );
+	$medoo->insert( 'terms', array( 'term_id' => 60, 'name' => 'Child', 'slug' => 'child' ) );
+	$medoo->insert( 'term_taxonomy', array( 'term_taxonomy_id' => 2, 'term_id' => 60, 'taxonomy' => 'category', 'parent' => 50 ) );
+
+	$context = queryAction( $database, '/api/query/post/edit', 7, array( 'id' => '103' ) );
+	assertSame( 200, $context['status'] );
+
+	$tree = $context['data']['term_options']['category'];
+	assertSame( 1, count( $tree ), '只有父项留在根层' );
+	assertSame( 'Parent', $tree[0]['name'] );
+	assertSame( 1, count( $tree[0]['children'] ), '子项按 term_id 挂到父项，未因 ID 空间错位掉到根层' );
+	assertSame( 'Child', $tree[0]['children'][0]['name'] );
+	assertSame( 2, (int) $tree[0]['children'][0]['term_taxonomy_id'], '输出仍保留 term_taxonomy_id 供前端作选中值' );
+} );
+
 test( '编辑 revision 时按原文类型返回分类选项', function (): void {
 	$database = postActionFixture(
 		array( 7 => array( 'author' ) ),

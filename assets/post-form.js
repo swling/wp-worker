@@ -494,11 +494,14 @@ class PostFormComponent extends VueClass {
 
 	// 原始方法（业务逻辑）：this 为 Vue 实例；子类可针对性重写。
 	async get_data() {
-		const props = Object.assign( {}, typeof module_data !== 'undefined' ? module_data : {}, wkr_get_hash_params() );
+		const hashParams = wkr_get_hash_params();
+		const props = Object.assign( {}, typeof module_data !== 'undefined' ? module_data : {}, hashParams );
 		delete props.module;
 
-		// 切换 post type 时阻止请求：模板由服务端按类型选，换类型需重新 embed 模块。
-		const requestedType = props.post_type || props.type || false;
+		// 切换 type 时阻止本实例发请求：外壳照插件 post_form 例外会重新 embed 模块，
+		// 新实例按新模板读入新 type；这里若抢先按旧模板请求新 type 会挂错字段（照搬插件的同名守卫）。
+		// 请求类型只读 hash：module_data 恒有 post_type，若从合并后的 props 取会遮蔽 hash 的 type（插件口径）。
+		const requestedType = hashParams.type || hashParams.post_type || false;
 		if ( requestedType && requestedType !== this.current_type ) {
 			return;
 		}

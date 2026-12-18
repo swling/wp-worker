@@ -7,7 +7,8 @@
  * wkr_ajax_embed 请求 /api/{path} → wkr_inner_html 塞进容器并重执行内联 <script>，
  * 模块自携的 <script> 调 wkr_mount_vue 挂载；容器被覆盖、旧节点摘除时 MutationObserver 自动 unmount，
  * 避免反复切换泄漏旧实例。外壳只把 hashchange 当「模块切换」处理：模块未变时不重挂（见 syncRoute），
- * 筛选/分页等参数同步交给已挂载模块自己照插件机制处理。
+ * 筛选/分页等参数同步交给已挂载模块自己照插件机制处理；post-form 模块按插件同款例外不参与去重，
+ * 任何 hash 变化都重新 embed，以便服务端按新 type 重选表单模板。
  *
  * 稳健性三条（本轮加固）：
  * - 每次加载前 beginLoad 取消上一轮在途请求（AbortSignal 透传给 wkr_ajax_embed），公共层再为每个
@@ -29,7 +30,8 @@
  * - hasMenuForModule：query_module 进入时隐藏侧栏、内容区加 single 类全宽居中。
  * - hash 是唯一状态源。外壳 parseHash 走共享 wkr_get_hash_params()；模块切换才重新 embed，
  *   同模块的参数变化由模块自身订阅 hashchange、读 wkr_get_hash_params() 合并 module_data 原地刷新，
- *   改筛选则调 wkr_update_url_hash() 写回——因此外壳守卫命中「模块未变」直接 return，不会自触发重挂。
+ *   改筛选则调 wkr_update_url_hash() 写回；例外是 post-form：模板由服务端按 type 选，照搬插件
+ *   dashboard.vue 对 post_form 的例外，其 hash 变化一律重新 embed，因此外壳守卫对它不生效。
  */
 ( function () {
 	'use strict';
@@ -75,6 +77,10 @@
 
 	const initial         = parseHash();
 	const LOGIN_MODULE    = 'login';
+	// 表单模板由服务端按 hash 的 type 选，照搬插件 dashboard.vue 对 post_form 的去重例外：
+	// 该模块的 hash 变化一律重新 embed，新实例读入新 type，避免旧模板接新类型数据。
+	const POST_FORM_MODULE = 'post/post-form';
+
 	const initialLoggedIn = dashboardData.loggedIn === true;
 
 	// 首屏挂载哪个模块：未登录用 login；已登录优先 hash 的 module，否则菜单第一项。
@@ -207,8 +213,9 @@
 				const modulePath = parsedHash.module === '' ? ( menuModulePaths[ 0 ] || '' ) : parsedHash.module;
 
 				// 照搬插件 load_module_from_hash 的守卫：模块未变（只是筛选/分页参数变了）直接 return，
-				// 不重挂外壳内容；参数同步由已挂载模块自身订阅 hashchange 处理，避免自触发重挂死循环。
-				if ( modulePath === this.current ) {
+				// 参数同步由已挂载模块自身订阅 hashchange 处理，避免自触发重挂死循环。
+				// 例外同插件的 post_form：表单模板按 type 由服务端选，其 hash 变化一律重新 embed。
+				if ( modulePath === this.current && modulePath !== POST_FORM_MODULE ) {
 					return;
 				}
 

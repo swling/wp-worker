@@ -199,6 +199,22 @@ test( '前端组件层：post-form.js 复用 VueClass，提交走 post/insert �
 	assertTrue( str_contains( $js, 'TODO: file upload' ) );
 } );
 
+test( 'get_data 从 hash 单独读 type，不被 module_data 的 post_type 遮蔽', function (): void {
+	$js = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
+
+	assertTrue( str_contains( $js, 'const hashParams = wkr_get_hash_params();' ) );
+	assertTrue( str_contains( $js, 'const requestedType = hashParams.type || hashParams.post_type || false;' ), '请求类型只读 hash，type 优先' );
+	assertFalse( str_contains( $js, 'const requestedType = props.post_type || props.type || false;' ), '不再从合并了 module_data 的 props 取类型' );
+} );
+
+test( '外壳 hash 路由照搬插件：post-form 不参与模块去重，hash 变化一律重新 embed', function (): void {
+	$shell = (string) file_get_contents( dirname( __DIR__ ) . '/dashboard/dashboard.js' );
+
+	assertTrue( str_contains( $shell, "const POST_FORM_MODULE = 'post/post-form';" ) );
+	assertTrue( str_contains( $shell, 'if ( modulePath === this.current && modulePath !== POST_FORM_MODULE )' ), '模块未变才 return，post-form 例外' );
+	assertFalse( str_contains( $shell, 'nextType' ), '不在外壳嗅探 type/post_type 参数' );
+} );
+
 test( '加载失败不显示空表单：data_ready 仅成功置真，两份模板按它渲染', function (): void {
 	$js      = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
 	$postVue = (string) file_get_contents( dirname( __DIR__ ) . '/src/Api/ModuleVue/post/post-form-post.vue' );
