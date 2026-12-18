@@ -44,7 +44,7 @@ $posts = $query->query( array(
 
 排序参数：`orderby` 支持 `ID`、`post_date`、`post_modified`、`post_title`、`menu_order`、`comment_count`、`post_author`、`rand`；`order` 只接受 `ASC` / `DESC`。
 
-排序字段的安全边界在请求参数层：`$_GET` 的 `orderby` 由 `PostsQueryParamsParser` 做枚举校验，非法值返回 400、不进入查询层。查询类信任内部调用方：裸字段名补本表前缀，带表名或别名限定的表达式（如 `pa.total_views`）原样拼入 ORDER BY，不再做字段白名单校验；底层只保留排序方向与非空字符串的形态校验。`default` 主题在 `pre_query` 给 radio 列表设 `pa.total_views`、`clauses` 钩子 JOIN `wnd_analyses`，实现默认按浏览量倒序，显式指定 `orderby` 时不覆盖；该排序结果不随统计表写入失效，只在列表缓存 TTL 内保持旧值。见 `themes/default/hooks.php`。
+排序字段的安全边界在请求参数层：`$_GET` 的 `orderby` 由 `PostsQueryParamsParser` 做枚举校验，非法值返回 400、不进入查询层。查询类信任内部调用方：裸字段名补本表前缀，带表名或别名限定的表达式（如 `pa.total_views`）原样拼入 ORDER BY，不再做字段白名单校验；底层只保留排序方向与非空字符串的形态校验。`default-hooks.php` 的 `clauses` 钩子认 `orderby=total_views`，在改写 ORDER BY 片段为统计表限定表达式的同时 JOIN `wnd_analyses`；核心只认参数，不判断内容类型，排序片段由 `OrderQuery` 先行拼好再按同一参数改写。`default` 主题另在 `pre_query` 给未显式指定排序的 radio 列表设语义值 `total_views`，主题业务与核心能力分开。该排序结果不随统计表写入失效，只在列表缓存 TTL 内保持旧值。见 `default-hooks.php` 与 `themes/default/hooks.php`。
 
 分页参数：`posts_per_page` 默认 10，设为 -1 表示不限制行数；`paged` 从 1 起；传 `offset` 时忽略 `paged`。默认按 `post_date DESC` 排序。
 

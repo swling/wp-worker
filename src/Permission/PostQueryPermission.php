@@ -17,12 +17,15 @@ use function get_current_user_id;
  * - 面板查询持有 edit_posts 时可查自己全部状态，作者限定为当前用户；
  * - 面板查询持有 manage_others 时可查任意作者的任意状态。
  *
- * 本类只读权限与状态声明，不解释查询串形态、不查库；参数转换由
- * PostsQueryParamsParser 负责，接口层在转换后调用本类收窄范围。
+ * 本类只读权限与状态声明，不查库；参数名形态转换由 PostsQueryParamsParser
+ * 负责，接口层在转换后调用本类收窄范围。状态哨兵 any（全部允许状态）的
+ * 语义也在这里裁决，因为它展开成哪些状态取决于上下文与当前用户能力。
  */
 final class PostQueryPermission {
 	/**
 	 * 给转换后的查询参数加上状态与作者范围。
+	 *
+	 * post_status 为 any 或空时取上下文默认状态集合，其余须在允许范围内。
 	 *
 	 * @param array<string, mixed> $args    已转换的查询参数
 	 * @param string               $context 查询上下文，admin 为管理面板
@@ -37,7 +40,7 @@ final class PostQueryPermission {
 
 		$status = (string) $status;
 
-		if ( $status === '' ) {
+		if ( $status === '' || $status === 'any' ) {
 			$args['post_status'] = static::defaultStatuses( $context );
 		} elseif ( ! in_array( $status, static::allowedStatuses( $context ), true ) ) {
 			throw new InvalidArgumentException( 'status is not allowed' );

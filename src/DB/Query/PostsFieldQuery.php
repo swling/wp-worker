@@ -63,9 +63,16 @@ final class PostsFieldQuery {
 		}
 
 		foreach ( static::STRING_COLUMNS as $column ) {
-			if ( isset( $args[ $column ] ) ) {
-				$where[] = $this->stringCondition( $column, $args[ $column ] );
+			if ( ! isset( $args[ $column ] ) ) {
+				continue;
 			}
+
+			// post_type=any 是「全部类型」语义：不生成类型条件，覆盖所有 post_type。
+			if ( $column === 'post_type' && $args[ $column ] === 'any' ) {
+				continue;
+			}
+
+			$where[] = $this->stringCondition( $column, $args[ $column ] );
 		}
 
 		if ( isset( $args['name'] ) ) {

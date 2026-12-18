@@ -33,6 +33,20 @@ test( '公开查询只读公开状态，不限作者', static function (): void 
 	}
 } );
 
+test( '状态哨兵 any 在权限层按上下文展开为默认状态集合', static function (): void {
+	Auth::clearCurrentUser();
+
+	assertSame( 'publish', scopedQueryArgs( array( 'status' => 'any' ), '' )['post_status'] );
+
+	$fixture = permissionFunctionFixture( array( 'editor' ) );
+	resolvePermissionIdentity( $fixture[1] );
+
+	assertSame(
+		array( 'publish', 'future', 'private', 'pending', 'draft', 'wnd-closed', 'auto-draft' ),
+		scopedQueryArgs( array( 'status' => 'any' ), 'admin' )['post_status']
+	);
+} );
+
 test( '面板查询持有 manage_others 可查任意作者的任意状态', static function (): void {
 	$fixture = permissionFunctionFixture( array( 'editor' ) );
 	resolvePermissionIdentity( $fixture[1] );
@@ -42,7 +56,7 @@ test( '面板查询持有 manage_others 可查任意作者的任意状态', stat
 	assertFalse( array_key_exists( 'author', $parsed ) );
 
 	assertSame(
-		array( 'publish', 'future', 'private', 'pending', 'draft', 'auto-draft' ),
+		array( 'publish', 'future', 'private', 'pending', 'draft', 'wnd-closed', 'auto-draft' ),
 		scopedQueryArgs( array(), 'admin' )['post_status']
 	);
 	assertSame( 'trash', scopedQueryArgs( array( 'status' => 'trash' ), 'admin' )['post_status'] );

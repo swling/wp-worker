@@ -916,7 +916,7 @@ test( 'default 主题：radio 列表默认按浏览量倒序，显式排序不�
 		$ordered = $query->query( array( 'post_type' => 'radio', 'orderby' => 'post_date', 'order' => 'ASC' ) );
 
 		assertSame( array( 91, 90 ), array_map( 'intval', array_column( $ordered, 'ID' ) ) );
-		assertSame( 'post_date', $captured[0]['orderby'] ?? null, '主题不应覆盖调用方显式指定的 orderby' );
+		assertSame( 'post_date', $captured[0]['orderby'] ?? null, '主题钩子不应覆盖调用方显式指定的 orderby' );
 	} finally {
 		remove_filter( 'wkr_posts_pre_query', $record, 5 );
 	}

@@ -5,6 +5,7 @@ namespace App\Frontend;
 
 use App\Api\Module\Overview;
 use App\Api\Module\Permissions;
+use App\Api\Module\Posts;
 
 /**
  * 面板菜单：把「有哪些核心模块进菜单」收敛成一份显式清单，替掉散落在
@@ -27,6 +28,7 @@ final class DashboardMenu {
 	public static function coreClasses(): array {
 		return array(
 			Overview::class,
+			Posts::class,
 			Permissions::class,
 		);
 	}

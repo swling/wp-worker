@@ -44,6 +44,32 @@ declare( strict_types=1 );
  */
 
 /**
+ * 浏览量排序：认 orderby=total_views，JOIN 统计表并把排序片段换成限定表达式。
+ * 排序片段由 OrderQuery 先行拼好（裸字段名会补本表前缀），这里按同一参数改写；
+ * 只认参数、不判断内容类型。
+ * 统计表由外部写入，不进列表缓存依赖表，排序结果在缓存 TTL 内保持旧值。
+ */
+add_filter( 'wkr_posts_clauses', static function ( array $clauses, array $args ): array {
+	if ( ( $args['orderby'] ?? '' ) !== 'total_views' ) {
+		return $clauses;
+	}
+
+	global $wpdb;
+	$analyses = $wpdb->prefix . 'wnd_analyses';
+	$clauses['join'] .= ' INNER JOIN ' . $analyses . ' pa ON ' . $wpdb->posts . '.ID = pa.post_id';
+
+	$order = strtoupper( (string) ( $args['order'] ?? 'DESC' ) );
+
+	if ( $order !== 'ASC' ) {
+		$order = 'DESC';
+	}
+
+	$clauses['orderby'] = 'pa.total_views ' . $order;
+
+	return $clauses;
+}, 10, 2 );
+
+/**
  * 应用示例：搜索词只匹配文章标题，不匹配正文。
  *
  * PostsFieldQuery 默认在 title / content 两列做 LIKE。这里按同样的参数重建整段搜索条件，

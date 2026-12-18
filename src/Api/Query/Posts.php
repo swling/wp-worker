@@ -10,6 +10,7 @@ use App\DB\Query\PostsQuery;
 use App\Api\Query\PostsQueryParamsParser;
 use App\Permission\PostQueryPermission;
 use InvalidArgumentException;
+use function wkr_get_permalink;
 
 /**
  * GET /api/query/posts
@@ -36,8 +37,8 @@ final class Posts extends QueryApi {
 	}
 
 	/**
-	 * 参数转换由 PostsQueryParamsParser 完成，状态与作者范围由 PostQueryPermission
-	 * 收窄；非法形态统一转成 400。
+	 * 参数转换由 PostsQueryParamsParser 完成，状态（含 any 哨兵）与作者范围由
+	 * PostQueryPermission 收窄；非法形态统一转成 400。
 	 *
 	 * @return array<string, mixed>
 	 */
@@ -110,6 +111,40 @@ final class Posts extends QueryApi {
 			'has_more' => $hasMore,
 			'page'     => $queryArgs['page'],
 			'per_page' => $queryArgs['per_page'],
+			// 插件 wnd_posts 同形字段，供照搬的 posts.vue 直接使用；items 契约保持不变。
+			'results'  => array_map( static::buildListRow(...), $rows ),
+			'number'   => count( $rows ),
 		);
+	}
+
+	/**
+	 * 给 posts 结果行补列表展示字段：link、thumbnail 占位与 term 的 id 别名。
+	 * terms 保持 taxonomy => term 列表的分组结构，交由模板 flatTerms 展平；
+	 * 缩略图需要解析 _thumbnail_id 与附件 URL，项目尚未提供该链路，先置空串占位。
+	 *
+	 * TODO: 从 _thumbnail_id meta 解析附件 URL 后补 thumbnail。
+	 *
+	 * @param array<string, mixed> $row posts 查询结果行（已带 meta / terms）
+	 * @return array<string, mixed> 列表展示行
+	 */
+	private static function buildListRow( array $row ): array {
+		$row['link']      = wkr_get_permalink( $row );
+		$row['thumbnail'] = '';
+
+		$terms = array();
+
+		foreach ( (array) ( $row['terms'] ?? array() ) as $taxonomy => $items ) {
+			foreach ( (array) $items as $term ) {
+				if ( is_array( $term ) ) {
+					// 项目 term 主键叫 term_id，插件模板用 id 作列表 key，补别名不改原字段。
+					$term['id'] = $term['id'] ?? ( $term['term_id'] ?? '' );
+					$terms[ $taxonomy ][] = $term;
+				}
+			}
+		}
+
+		$row['terms'] = $terms;
+
+		return $row;
 	}
 }

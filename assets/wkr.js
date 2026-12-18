@@ -396,3 +396,10 @@ function wkr_escape_html( value ) {
 		return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ c ];
 	} );
 }
+
+// TODO: 插件 wnd_ajax_modal 的弹窗壳尚未移植到面板，posts 列表的 Edit/Status/Info 先保留调用不报错。
+// 后续补 #modal 容器与 wkr_alert_modal 后，这里改为 wkr_ajax_embed('#modal .modal-entry', path, params, signal)。
+async function wkr_ajax_modal( modulePath, params = {}, callback = '' ) {
+	console.info( 'wkr_ajax_modal is not available yet:', modulePath, params );
+	return false;
+}

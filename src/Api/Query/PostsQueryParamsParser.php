@@ -89,7 +89,11 @@ final class PostsQueryParamsParser {
 	/** @var array<int, string> */
 	private const ORDERS = array( 'ASC', 'DESC' );
 
-	/** @var array<int, string> $_GET 允许的排序字段，与 PostsQuery 的排序字段一致 */
+	/**
+	 * $_GET 允许的排序字段。total_views 是前端语义别名，由 clauses 钩子在拼 ORDER BY 时
+	 * 换成统计表限定表达式，不直接作为裸列名进入查询层。
+	 * @var array<int, string>
+	 */
 	private const ORDERBY = array(
 		'ID',
 		'post_date',
@@ -98,6 +102,7 @@ final class PostsQueryParamsParser {
 		'menu_order',
 		'comment_count',
 		'post_author',
+		'total_views',
 	);
 
 	private const DEFAULT_PER_PAGE = 20;

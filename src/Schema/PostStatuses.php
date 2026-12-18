@@ -96,6 +96,18 @@ final class PostStatuses {
 				'writable'                  => true,
 				'publication'               => false,
 			),
+			'wnd-closed'      => array(
+				'label'                     => 'Closed',
+				'public'                    => false,
+				'private'                   => false,
+				'protected'                 => true,
+				'internal'                  => false,
+				'show_in_admin_all_list'    => true,
+				'show_in_admin_status_list' => true,
+				'show_in_editor'            => true,
+				'writable'                  => true,
+				'publication'               => false,
+			),
 			'auto-draft' => array(
 				'label'                     => 'Auto-draft',
 				'public'                    => false,

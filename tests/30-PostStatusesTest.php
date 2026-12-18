@@ -11,7 +11,7 @@ use App\Schema\PostStatuses;
 
 test( 'PostStatuses 内置状态带完整属性，读取方法按声明返回', static function (): void {
 	assertSame(
-		array( 'publish', 'future', 'private', 'pending', 'draft', 'auto-draft', 'trash', 'inherit' ),
+		array( 'publish', 'future', 'private', 'pending', 'draft', 'wnd-closed', 'auto-draft', 'trash', 'inherit' ),
 		array_keys( PostStatuses::getAll() )
 	);
 
@@ -23,17 +23,18 @@ test( 'PostStatuses 内置状态带完整属性，读取方法按声明返回', 
 
 	assertSame( array( 'publish' ), PostStatuses::getPublicNames() );
 	assertSame(
-		array( 'publish', 'future', 'private', 'pending', 'draft', 'auto-draft' ),
+		array( 'publish', 'future', 'private', 'pending', 'draft', 'wnd-closed', 'auto-draft' ),
 		PostStatuses::getAdminNames()
 	);
-	assertSame( array( 'publish', 'pending', 'draft' ), PostStatuses::getEditorNames() );
-	assertSame( array( 'publish', 'future', 'private', 'pending', 'draft' ), PostStatuses::getWritableNames() );
+	assertSame( array( 'publish', 'pending', 'draft', 'wnd-closed' ), PostStatuses::getEditorNames() );
+	assertSame( array( 'publish', 'future', 'private', 'pending', 'draft', 'wnd-closed' ), PostStatuses::getWritableNames() );
 	assertSame( array( 'publish', 'future' ), PostStatuses::getPublicationNames() );
 	assertSame(
 		array(
-			'publish' => 'Published',
-			'pending' => 'Pending review',
-			'draft'   => 'Draft',
+			'publish'    => 'Published',
+			'pending'    => 'Pending review',
+			'draft'      => 'Draft',
+			'wnd-closed' => 'Closed',
 		),
 		PostStatuses::getEditorOptions()
 	);
@@ -111,7 +112,7 @@ test( 'wkr_post_statuses 新增的状态可被公开查询与编辑器消费', s
 	try {
 		$args = PostQueryPermission::applyQueryScope( PostsQueryParamsParser::parse( array( 'status' => 'closed' ) ), '' );
 		assertSame( 'closed', $args['post_status'] );
-		assertSame( array( 'publish', 'pending', 'draft', 'closed' ), PostStatuses::getEditorNames() );
+		assertSame( array( 'publish', 'pending', 'draft', 'wnd-closed', 'closed' ), PostStatuses::getEditorNames() );
 		assertSame( 'Closed', PostStatuses::getEditorOptions()['closed'] );
 		assertSame( array( 'publish', 'future', 'closed' ), PostStatuses::getPublicationNames() );
 	} finally {
@@ -159,6 +160,7 @@ test( '内置文章状态只存英文原文，翻译由展示层按域完成', s
 		'private'    => 'Private',
 		'pending'    => 'Pending review',
 		'draft'      => 'Draft',
+		'wnd-closed' => 'Closed',
 		'auto-draft' => 'Auto-draft',
 		'trash'      => 'Trash',
 		'inherit'    => 'Inherit',
