@@ -21,7 +21,7 @@ final class Overview extends ModuleApiVue {
 	 * 菜单声明：id 由类名约定为 overview（Router 拼 /api/module/overview），此处只声明显示属性。
 	 * @return array<string, mixed>
 	 */
-	public static function menuConfig(): array {
+	public static function getMenuConfig(): array {
 		return array(
 			'label' => 'Overview',
 			'group' => 'Manage',

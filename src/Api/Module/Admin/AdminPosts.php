@@ -22,7 +22,7 @@ final class AdminPosts extends Posts {
 	 * role=admin 让菜单仅管理员可见；与 checkAccess 同门槛。
 	 * @return array<string, mixed>
 	 */
-	public static function menuConfig(): array {
+	public static function getMenuConfig(): array {
 		return array(
 			'label' => 'All Posts',
 			'group' => 'Manage',
@@ -54,7 +54,7 @@ final class AdminPosts extends Posts {
 	 * @return string 模板相对路径
 	 */
 	#[\Override]
-	protected function templateRelPath(): string {
+	protected function getTemplateRelPath(): string {
 		return 'posts.vue';
 	}
 

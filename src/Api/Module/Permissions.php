@@ -21,7 +21,7 @@ final class Permissions extends ModuleApiVue {
 	 * 菜单声明：id 约定为 permissions，显示属性在此声明。
 	 * @return array<string, mixed>
 	 */
-	public static function menuConfig(): array {
+	public static function getMenuConfig(): array {
 		return array(
 			'label' => 'Permissions',
 			'group' => 'Manage',

@@ -10,19 +10,19 @@ use App\Http\Request;
  *
  * 与插件对齐：
  * - $type 决定渲染方式（html / form）；非空即可实例化。
- * - get_structure() 返回 {type, structure, request_url} 三元组；
+ * - 插件 get_structure() 返回 {type, structure, request_url} 三元组，本项目由 execute() 组装；
  *   html 模块 structure 为字符串，非 html 模块 structure 为数组。
  * - 鉴权沿用框架钩子 BaseApi::checkAccess( Request )（见下），本类不再另设 check()。
- * - structure()：默认空数组，非 HTML 模块按需覆盖。
+ * - getStructure()：默认空数组，非 HTML 模块按需覆盖。
  * - abstract build()：HTML 模块必须实现，非 HTML 模块可返回空串。
  * - render()：前端模板里常规输出 HTML 的入口（主题/页面模板直接调用拿一段 HTML），与走 HTTP 的 API 挂载并列。
  *
  * 静态 / 实例的分工（按实际需要，非一刀切）：
- * - 请求链路方法 build / structure / parseData / 模板读取一律「实例方法」：
+ * - 请求链路方法 build / getStructure / parseData / 模板读取一律「实例方法」：
  *   参数在 validate 阶段缓存到 $this->args，子类直接读属性，不再层层传参。
  * - 鉴权复用框架钩子 BaseApi::checkAccess( Request )（handle 在 validate 之前调用，
  *   且已先把 $this->currentUser 填好），本类不再自定义 check()，避免与既有入口重复。
- * - 仅菜单相关的 menuConfig / slug / menuItem 保持「静态」：拼菜单发生在网页渲染路径，
+ * - 仅菜单相关的 getMenuConfig / getModulePath / getMenuItem 保持「静态」：拼菜单发生在网页渲染路径，
  *   那里既无 Database 也无 Request，而 BaseApi 构造需要 Database——不应为取个标签去实例化。
  *
  * 本项目最小适配：
@@ -38,15 +38,15 @@ abstract class ModuleApi extends BaseApi {
 	/** @var string 渲染器类型：html / form；由具体模块覆盖。 */
 	protected string $type = 'html';
 
-	/** @var array<string, mixed> 请求级合并后的参数，供 build / structure 消费。 */
+	/** @var array<string, mixed> 请求级合并后的参数，供 build / getStructure 消费。 */
 	protected array $args = array();
 
 	/**
-	 * 非 HTML 模块结构输出：默认空数组（当前模块均为 html，getStructure 不会走此分支），
+	 * 非 HTML 模块结构输出：默认空数组（当前模块均为 html，execute 不调用本方法），
 	 * 需要结构数组的子类再覆盖。读 $this->args。
 	 * @return array<mixed> 结构数据
 	 */
-	protected function structure(): array {
+	protected function getStructure(): array {
 		return array();
 	}
 
@@ -56,18 +56,6 @@ abstract class ModuleApi extends BaseApi {
 	 * @return string HTML 片段
 	 */
 	abstract protected function build(): string;
-
-	/**
-	 * 输出模块结构，形状与插件 Wnd_Module::get_structure 一致：type / structure / request_url。
-	 * @return array{type: string, structure: string|array<mixed>, request_url: string}
-	 */
-	public function getStructure(): array {
-		return array(
-			'type'        => $this->type,
-			'structure'   => $this->type === 'html' ? $this->build() : $this->structure(),
-			'request_url' => $this->requestUrl(),
-		);
-	}
 
 	/**
 	 * 前端模板的常规 HTML 输出入口：给定参数直接走 build()，返回可塞进页面的 HTML 字符串。
@@ -87,9 +75,9 @@ abstract class ModuleApi extends BaseApi {
 	}
 
 	/**
-	 * 校验阶段：把请求 query 缓存到 $this->args，供 build / structure / parseData 直接读属性。
+	 * 校验阶段：把请求 query 缓存到 $this->args，供 build / getStructure / parseData 直接读属性。
 	 * 鉴权不在此处——由框架钩子 BaseApi::checkAccess 在 handle 中先于 validate 完成；
-	 * execute 只做「构造 structure 三元组」一件事。
+	 * execute 只做「组装结构三元组」一件事。
 	 *
 	 * @param Request $request 当前请求
 	 * @return array<string, mixed> 已缓存参数
@@ -102,13 +90,18 @@ abstract class ModuleApi extends BaseApi {
 	}
 
 	/**
-	 * 执行：直接返回 getStructure 三元组；BaseApi::respond 会把 data 塞进 {status,data,msg} 信封。
+	 * 执行：组装 {type, structure, request_url} 三元组，形状与插件 Wnd_Module::get_structure 一致；
+	 * BaseApi::respond 再把 data 塞进 {status,data,msg} 信封。
 	 * @param array<string, mixed> $input 校验阶段已合并的参数（这里从 $this->args 读，忽略形参）
 	 * @return array{type: string, structure: string|array<mixed>, request_url: string}
 	 */
 	#[\Override]
 	final protected function execute( array $input ): mixed {
-		return $this->getStructure();
+		return array(
+			'type'        => $this->type,
+			'structure'   => $this->type === 'html' ? $this->build() : $this->getStructure(),
+			'request_url' => $this->getRequestUrl(),
+		);
 	}
 
 	/**
@@ -116,7 +109,7 @@ abstract class ModuleApi extends BaseApi {
 	 * 未走 HTTP 上下文时回落 "/"，保证 build 内引用不会崩。
 	 * @return string 当前请求 URL
 	 */
-	protected function requestUrl(): string {
+	protected function getRequestUrl(): string {
 		$uri = $_SERVER['REQUEST_URI'] ?? '/';
 
 		return is_string( $uri ) ? $uri : '/';
@@ -143,7 +136,7 @@ abstract class ModuleApi extends BaseApi {
 	/**
 	 * 面板菜单声明：这个模块进菜单时要用的呈现/归属属性（id / label / group / icon / role / domain / order），
 	 * 与模块实现同处一地，不再散落到 dashboard/index.php 的手写数组里。子类按需覆盖，
-	 * 省略的键由 menuItem() 按约定补默认（id/label 回落 slug、role 默认 user、order 默认 50）。
+	 * 省略的键由 getMenuItem() 按约定补默认（id/label 回落 getModulePath、role 默认 user、order 默认 50）。
 	 *
 	 * 注意：这里只描述「菜单里怎么显示」，与鉴权是两套独立尺——role 仅控制可见性，
 	 * 不驱动 checkAccess()；想让某模块更严就覆盖它的 checkAccess()，不是把二者联动。
@@ -152,9 +145,9 @@ abstract class ModuleApi extends BaseApi {
 	 * @return array{
 	 *     id?: string, label?: string, group?: string, icon?: string,
 	 *     role?: string, domain?: string, order?: int
-	 * } 键均可省略，由 menuItem() 按约定补默认值
+	 * } 键均可省略，由 getMenuItem() 按约定补默认值
 	 */
-	public static function menuConfig(): array {
+	public static function getMenuConfig(): array {
 		return array();
 	}
 
@@ -162,11 +155,11 @@ abstract class ModuleApi extends BaseApi {
 	 * 由类名推导模块短路径 id，口径与 Router 的 path→class 完全镜像（同一 kebab 规则）：
 	 *   App\Api\Module\Overview            → overview            （核心，Router 拼 /api/module/overview）
 	 *   App\Theme\Api\Module\Common\Nested → common/nested       （主题，Router 拼 /api/extra/module/common/nested）
-	 * menuItem() 会给主题 id 再加 extra/ 前缀，故此处只产出命名空间 Module\ 之后的相对段。
+	 * getMenuItem() 会给主题 id 再加 extra/ 前缀，故此处只产出命名空间 Module\ 之后的相对段。
 	 *
 	 * @return string 相对模块 id
 	 */
-	public static function slug(): string {
+	public static function getModulePath(): string {
 		$class  = static::class;
 		$marker = '\\Api\\Module\\';
 		$offset = strpos( $class, $marker );
@@ -189,20 +182,20 @@ abstract class ModuleApi extends BaseApi {
 	}
 
 	/**
-	 * 由 menuConfig() + slug() 归一出面板菜单项 {id,label,group,icon,role,order}：主题类自动加 extra/ 前缀
-	 * （对齐 Router 的 /api/extra/module/...）。菜单只需 $menu[] = 模块::menuItem()，
-	 * label/group/icon/role/order 全部来自模块自身的 menuConfig()，不在菜单声明处二次手抄。
+	 * 由 getMenuConfig() + getModulePath() 归一出面板菜单项 {id,label,group,icon,role,order}：主题类自动加 extra/ 前缀
+	 * （对齐 Router 的 /api/extra/module/...）。菜单只需 $menu[] = 模块::getMenuItem()，
+	 * label/group/icon/role/order 全部来自模块自身的 getMenuConfig()，不在菜单声明处二次手抄。
 	 *
 	 * @return array{id: string, label: string, group: string, icon: string, role: string, order: int}
 	 */
-	public static function menuItem(): array {
-		$config = static::menuConfig();
+	public static function getMenuItem(): array {
+		$config = static::getMenuConfig();
 		$theme  = str_starts_with( static::class, 'App\\Theme\\' );
 		$domain = $config['domain'] ?? 'wkr';
 
 		return array(
-			'id'    => ( $theme ? 'extra/' : '' ) . ( $config['id'] ?? static::slug() ),
-			'label' => __( $config['label'] ?? static::slug(), $domain ),
+			'id'    => ( $theme ? 'extra/' : '' ) . ( $config['id'] ?? static::getModulePath() ),
+			'label' => __( $config['label'] ?? static::getModulePath(), $domain ),
 			'group' => __( $config['group'] ?? '', $domain ),
 			'icon'  => $config['icon'] ?? '',
 			'role'  => $config['role'] ?? 'user',

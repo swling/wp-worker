@@ -16,7 +16,7 @@ use App\Http\HttpException;
  * - build() 为 final：子类一律不在 PHP 里写 HTML，只覆盖 parseData() 提供 module_data。
  *   （插件原话：.vue 其实是「披着 .vue 后缀的 HTML 文件」，仅为避免 .html 的浏览器图标难看。）
  * - 模板路径默认由类名反射推导，落在「平行的」ModuleVue 目录、以类名的 kebab 形式命名；
- *   同形模块可覆盖 templateRelPath() 直接指定另一份 .vue，与插件 get_file_path() 可覆盖同形。
+ *   同形模块可覆盖 getTemplateRelPath() 直接指定另一份 .vue，与插件 get_file_path() 可覆盖同形。
  *   绝不建「同名子目录 + view.php」那种在编辑器里多个 view.php 无法区分的设计：
  *     App\Api\Module\Overview            → src/Api/ModuleVue/overview.vue
  *     App\Theme\Api\Module\Demo          → themes/{当前主题}/Api/ModuleVue/demo.vue
@@ -71,8 +71,8 @@ abstract class ModuleApiVue extends ModuleApi {
 	 * 按类名反射定位模板绝对路径：主题目录优先，其次核心目录。
 	 * @return string 命中的模板绝对路径
 	 */
-	final protected function templateFile(): string {
-		$rel = $this->templateRelPath();
+	final protected function getTemplateFile(): string {
+		$rel = $this->getTemplateRelPath();
 
 		$root       = dirname( __DIR__, 2 );
 		$theme      = Theme::getName();
@@ -98,7 +98,7 @@ abstract class ModuleApiVue extends ModuleApi {
 	 * @return string 模板原文
 	 */
 	final protected function readTemplate(): string {
-		$file = $this->templateFile();
+		$file = $this->getTemplateFile();
 		$html = file_get_contents( $file );
 
 		if ( $html === false ) {
@@ -109,12 +109,12 @@ abstract class ModuleApiVue extends ModuleApi {
 	}
 
 	/**
-	 * 模板相对路径（相对 ModuleVue 目录）。默认由 slug() 派生，保证模板路径与路由 id 同一口径；
+	 * 模板相对路径（相对 ModuleVue 目录）。默认由 getModulePath() 派生，保证模板路径与路由 id 同一口径；
 	 * 子类可覆盖以明确指定任意模板文件——对齐插件 Wnd_Module_Vue::get_file_path() 可覆盖的语义：
 	 * 同形的多个模块复用同一份 .vue 时，直接返回那份模板的相对路径，不必复制模板或借道别的类名。
 	 * @return string 形如 "overview.vue" / "common/nested.vue"
 	 */
-	protected function templateRelPath(): string {
-		return static::slug() . '.vue';
+	protected function getTemplateRelPath(): string {
+		return static::getModulePath() . '.vue';
 	}
 }

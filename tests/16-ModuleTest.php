@@ -105,7 +105,7 @@ test( 'Login 是游客可访问的独立模块：/api/module/login 返回自挂�
 /**
  * Vue 模块模板缺失分支：覆盖 HttpException::internal。
  * 动态造一个「有模块类、无对应 .vue 模板」的临时主题模块，走 Router 拿结构化 500。
- * 守护点：若哪天把 internal() 工厂删了，templateFile() 会抛 Call to undefined method 的 \Error
+ * 守护点：若哪天把 internal() 工厂删了，getTemplateFile() 会抛 Call to undefined method 的 \Error
  * （非 HttpException，Router 不接），本用例即 FAIL——正是这条潜伏分支不该裸奔的理由。
  */
 test( 'Vue 模块模板缺失：Router 返回结构化 500（覆盖 HttpException::internal）', function (): void {

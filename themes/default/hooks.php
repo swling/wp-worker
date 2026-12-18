@@ -29,13 +29,13 @@ add_filter( 'wkr_posts_pre_query', static function ( array $args ): array {
 	return $args;
 } );
 
-// 主题把自己的模块加进面板菜单：走既有的 wkr_admin_menu 钩子，只追加 $模块::menuItem()——
-// id/label/group/icon 全部来自模块 menuConfig()（Demo::menuConfig()），主题类名带 App\Theme 前缀，
-// menuItem 会自动加 extra/ 前缀（Demo → extra/demo → /api/extra/module/demo），无需在此手抄字段。
+// 主题把自己的模块加进面板菜单：走既有的 wkr_admin_menu 钩子，只追加 $模块::getMenuItem()——
+// id/label/group/icon 全部来自模块 getMenuConfig()（Demo::getMenuConfig()），主题类名带 App\Theme 前缀，
+// getMenuItem 会自动加 extra/ 前缀（Demo → extra/demo → /api/extra/module/demo），无需在此手抄字段。
 add_filter(
 	'wkr_admin_menu',
 	static function ( array $menu ): array {
-		$menu[] = \App\Theme\Api\Module\Demo::menuItem();
+		$menu[] = \App\Theme\Api\Module\Demo::getMenuItem();
 
 		return $menu;
 	}

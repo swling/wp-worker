@@ -55,7 +55,7 @@ test( 'AdminPosts 继承 Posts，只覆盖菜单/鉴权/模板路径/作者范�
 	$own = array_values( array_filter( $own, static fn ( string $name ): bool => ( new ReflectionMethod( AdminPosts::class, $name ) )->getDeclaringClass()->getName() === AdminPosts::class ) );
 
 	assertContains( 'checkAccess', $own );
-	assertContains( 'templateRelPath', $own );
+	assertContains( 'getTemplateRelPath', $own );
 	assertContains( 'authorScope', $own );
 	assertFalse( in_array( 'parseData', $own, true ), 'parseData 应继承 Posts，不复制' );
 } );
@@ -128,12 +128,12 @@ test( 'AdminPosts 透传 hash 筛选参数，覆盖缺省排序', function (): v
 } );
 
 test( 'AdminPosts 已进入菜单且 role=admin，仅管理员可见', function (): void {
-	assertSame( 'admin/admin-posts', AdminPosts::slug() );
+	assertSame( 'admin/admin-posts', AdminPosts::getModulePath() );
 
 	$classes = DashboardMenu::coreClasses();
 	assertTrue( in_array( AdminPosts::class, $classes, true ) );
 
-	$item = AdminPosts::menuItem();
+	$item = AdminPosts::getMenuItem();
 	assertSame( 'admin/admin-posts', $item['id'] );
 	assertSame( 'admin', $item['role'] );
 

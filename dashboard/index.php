@@ -8,8 +8,8 @@ declare( strict_types=1 );
  * 与历史版一致：
  * - PageRouter::ADMIN_PATH 一处定义面板路径，全域名共用，不套主题 header/footer。
  * - 菜单由 App\Frontend\DashboardMenu 生成：核心模块显式列在菜单类里，主题经 wkr_admin_menu 追加
- *   自己的模块项（$主题模块::menuItem()），再按 has_role_or_higher() 过滤可见性。
- *   每个模块的 label/group/icon/role 写在其 menuConfig() 里，与实现同处一地。
+ *   自己的模块项（$主题模块::getMenuItem()），再按 has_role_or_higher() 过滤可见性。
+ *   每个模块的 label/group/icon/role 写在其 getMenuConfig() 里，与实现同处一地。
  * - 顶栏、抽屉、语言切换与内容区结构与样式沿用历史 dashboard.css；登录作为独立模块挂载（可弹窗复用）。
  * - 前端参数走单一 dashboard_data 对象（对齐插件 build() 的 const dashboard_data）：base / loggedIn /
  *   menus / locale / locales / route / module / query，其中 module + query 承载 GET ?module 深链入口。
@@ -41,7 +41,7 @@ if ( ! isset( $view ) ) {
  */
 
 // 菜单来自面板菜单类：核心模块显式列在 App\Frontend\DashboardMenu::coreClasses()，
-// 主题用既有 wkr_admin_menu 钩子追加 $主题模块::menuItem()（字段来自模块 menuConfig()，不手抄）。
+// 主题用既有 wkr_admin_menu 钩子追加 $主题模块::getMenuItem()（字段来自模块 getMenuConfig()，不手抄）。
 // 这里不再手写菜单数组；wkr_admin_menu 追加与 has_role_or_higher 过滤都在菜单类内完成。
 $menu = \App\Frontend\DashboardMenu::menu();
 

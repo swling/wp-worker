@@ -27,7 +27,7 @@ class Posts extends ModuleApiVue {
 	 * 菜单声明：id 由类名约定为 posts（Router 拼 /api/module/posts）。
 	 * @return array<string, mixed>
 	 */
-	public static function menuConfig(): array {
+	public static function getMenuConfig(): array {
 		return array(
 			'label' => 'Posts',
 			'group' => 'Manage',

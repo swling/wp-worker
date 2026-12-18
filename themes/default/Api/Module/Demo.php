@@ -15,10 +15,10 @@ use App\Frontend\Theme;
  */
 final class Demo extends ModuleApiVue {
 	/**
-	 * 菜单声明：主题模块，menuItem() 会给 slug（demo）加 extra/ 前缀 → id extra/demo。
+	 * 菜单声明：主题模块，getMenuItem() 会给模块路径（demo）加 extra/ 前缀 → id extra/demo。
 	 * @return array<string, mixed>
 	 */
-	public static function menuConfig(): array {
+	public static function getMenuConfig(): array {
 		return array(
 			'label' => 'Theme demo',
 			'group' => 'Test',

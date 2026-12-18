@@ -76,12 +76,12 @@ test( 'Posts 透传外壳 hash 参数到 module_data.param，刷新页面恢复�
 } );
 
 test( 'Posts 已进入面板菜单，id 由类名约定为 posts', function (): void {
-	assertSame( 'posts', Posts::slug() );
+	assertSame( 'posts', Posts::getModulePath() );
 
 	$classes = DashboardMenu::coreClasses();
 	assertTrue( in_array( Posts::class, $classes, true ) );
 
-	$item = Posts::menuItem();
+	$item = Posts::getMenuItem();
 	assertSame( 'posts', $item['id'] );
 	assertTrue( is_string( $item['group'] ) && $item['group'] !== '' );
 	assertSame( 'file-lines', $item['icon'] );
