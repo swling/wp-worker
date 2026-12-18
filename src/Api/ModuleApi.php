@@ -13,7 +13,7 @@ use App\Http\Request;
  * - get_structure() 返回 {type, structure, request_url} 三元组；
  *   html 模块 structure 为字符串，非 html 模块 structure 为数组。
  * - 鉴权沿用框架钩子 BaseApi::checkAccess( Request )（见下），本类不再另设 check()。
- * - abstract structure()：非 HTML 模块必须实现，HTML 模块直接返回空数组。
+ * - structure()：默认空数组，非 HTML 模块按需覆盖。
  * - abstract build()：HTML 模块必须实现，非 HTML 模块可返回空串。
  * - render()：前端模板里常规输出 HTML 的入口（主题/页面模板直接调用拿一段 HTML），与走 HTTP 的 API 挂载并列。
  *
@@ -32,12 +32,9 @@ use App\Http\Request;
  *
  * 本类是「HTML 模块」基类（对应插件 Wnd_Module_Html）：子类在 build() 里直接拼 HTML 字符串。
  * 「Vue 模块」请继承 ModuleApiVue（对应插件 Wnd_Module_Vue）：不在 PHP 里写 HTML，
- * 只覆盖 parse_data()，模板从平行的 ModuleVue 目录按类名读取——绝不建同名 view.php 子目录。
+ * 只覆盖 parseData()，模板从平行的 ModuleVue 目录按类名读取——绝不建同名 view.php 子目录。
  */
 abstract class ModuleApi extends BaseApi {
-	/** @var array<int, string> 模块是只读 UI，只允许 GET。 */
-	protected array $methods = array( 'GET' );
-
 	/** @var string 渲染器类型：html / form；由具体模块覆盖。 */
 	protected string $type = 'html';
 
@@ -45,10 +42,13 @@ abstract class ModuleApi extends BaseApi {
 	protected array $args = array();
 
 	/**
-	 * 非 HTML 模块结构输出：返回前端消费的数组。HTML 模块直接返回空数组。读 $this->args。
+	 * 非 HTML 模块结构输出：默认空数组（当前模块均为 html，getStructure 不会走此分支），
+	 * 需要结构数组的子类再覆盖。读 $this->args。
 	 * @return array<mixed> 结构数据
 	 */
-	abstract protected function structure(): array;
+	protected function structure(): array {
+		return array();
+	}
 
 	/**
 	 * HTML 模块字符串输出：返回可直接塞入容器的 HTML 片段（含内联 `<script>` 初始化数据）。
@@ -161,8 +161,8 @@ abstract class ModuleApi extends BaseApi {
 	/**
 	 * 由类名推导模块短路径 id，口径与 Router 的 path→class 完全镜像（同一 kebab 规则）：
 	 *   App\Api\Module\Overview            → overview            （核心，Router 拼 /api/module/overview）
- *   App\Theme\Api\Module\Common\Nested → common/nested       （主题，Router 拼 /api/extra/module/common/nested）
- * menuItem() 会给主题 id 再加 extra/ 前缀，故此处只产出命名空间 Module\ 之后的相对段。
+	 *   App\Theme\Api\Module\Common\Nested → common/nested       （主题，Router 拼 /api/extra/module/common/nested）
+	 * menuItem() 会给主题 id 再加 extra/ 前缀，故此处只产出命名空间 Module\ 之后的相对段。
 	 *
 	 * @return string 相对模块 id
 	 */
@@ -172,7 +172,10 @@ abstract class ModuleApi extends BaseApi {
 		$offset = strpos( $class, $marker );
 
 		if ( $offset === false ) {
-			return strtolower( strrchr( $class, '\\' ) !== false ? substr( strrchr( $class, '\\' ), 1 ) : $class );
+			$last      = strrchr( $class, '\\' );
+			$shortName = $last === false ? $class : substr( $last, 1 );
+
+			return strtolower( $shortName );
 		}
 
 		$segments = array();
@@ -194,7 +197,7 @@ abstract class ModuleApi extends BaseApi {
 	 */
 	public static function menuItem(): array {
 		$config = static::menuConfig();
-		$theme  = strncmp( static::class, 'App\\Theme\\', 10 ) === 0;
+		$theme  = str_starts_with( static::class, 'App\\Theme\\' );
 		$domain = $config['domain'] ?? 'wkr';
 
 		return array(

@@ -13,9 +13,10 @@ use App\Http\HttpException;
  * - $type 仍是 'html'：插件里 Vue 模块并不是一种新的传输类型，前端 wnd_ajax_embed 走的就是
  *   type=html 分支，把 structure 字符串塞进容器、重建内联 <script> 让模块自携的 Vue 实例挂载。
  *   「Vue 模块」只是后端组织模板的方式，不是前端分支。
- * - build() 为 final：子类一律不在 PHP 里写 HTML，只覆盖 parse_data() 提供 module_data。
+ * - build() 为 final：子类一律不在 PHP 里写 HTML，只覆盖 parseData() 提供 module_data。
  *   （插件原话：.vue 其实是「披着 .vue 后缀的 HTML 文件」，仅为避免 .html 的浏览器图标难看。）
- * - 模板路径由类名反射推导，落在「平行的」ModuleVue 目录、以类名的 kebab 形式命名，
+ * - 模板路径默认由类名反射推导，落在「平行的」ModuleVue 目录、以类名的 kebab 形式命名；
+ *   同形模块可覆盖 templateRelPath() 直接指定另一份 .vue，与插件 get_file_path() 可覆盖同形。
  *   绝不建「同名子目录 + view.php」那种在编辑器里多个 view.php 无法区分的设计：
  *     App\Api\Module\Overview            → src/Api/ModuleVue/overview.vue
  *     App\Theme\Api\Module\Demo          → themes/{当前主题}/Api/ModuleVue/demo.vue
@@ -42,14 +43,6 @@ use App\Http\HttpException;
 abstract class ModuleApiVue extends ModuleApi {
 	/** @var string 与插件同形：Vue 模块对外仍是 html，前端无需区分。 */
 	protected string $type = 'html';
-
-	/**
-	 * Vue 模块无数组结构输出，与插件 Wnd_Module_Html / Wnd_Module_Vue 一致返回空数组。
-	 * @return array<mixed> 空结构
-	 */
-	protected function structure(): array {
-		return array();
-	}
 
 	/**
 	 * 生成模块 HTML：先内联 module_data（来自 parseData），再追加模板正文。
@@ -108,41 +101,20 @@ abstract class ModuleApiVue extends ModuleApi {
 		$file = $this->templateFile();
 		$html = file_get_contents( $file );
 
-		return $html === false ? '' : $html;
+		if ( $html === false ) {
+			throw HttpException::internal( 'module_template_unreadable', 'Vue module template not readable: ' . $file );
+		}
+
+		return $html;
 	}
 
 	/**
-	 * 类名 → 模板相对路径（kebab 文件名 + 保留的多级子目录）。
-	 * App\Api\Module\Overview → overview.vue；App\Theme\Api\Module\Common\Nested → common/nested.vue。
+	 * 模板相对路径（相对 ModuleVue 目录）。默认由 slug() 派生，保证模板路径与路由 id 同一口径；
+	 * 子类可覆盖以明确指定任意模板文件——对齐插件 Wnd_Module_Vue::get_file_path() 可覆盖的语义：
+	 * 同形的多个模块复用同一份 .vue 时，直接返回那份模板的相对路径，不必复制模板或借道别的类名。
 	 * @return string 形如 "overview.vue" / "common/nested.vue"
 	 */
-	final protected function templateRelPath(): string {
-		$class  = static::class;
-		$marker = '\\Api\\Module\\';
-		$offset = strpos( $class, $marker );
-
-		if ( $offset === false ) {
-			throw HttpException::internal( 'module_class_invalid', static::class . ' is not under the \\Api\\Module\\ namespace' );
-		}
-
-		$segments = explode( '\\', substr( $class, $offset + strlen( $marker ) ) );
-
-		foreach ( $segments as $index => $segment ) {
-			$segments[ $index ] = $this->kebab( $segment );
-		}
-
-		return implode( '/', $segments ) . '.vue';
-	}
-
-	/**
-	 * PascalCase / snake_case → kebab-case：Overview→overview，PostEditor→post-editor。
-	 * @param string $value 单个命名空间片段（类名或子目录名）
-	 * @return string kebab 形式
-	 */
-	private function kebab( string $value ): string {
-		$kebab = preg_replace( '/(?<!^)[A-Z]/', '-$0', $value ) ?? $value;
-		$kebab = str_replace( '_', '-', $kebab );
-
-		return strtolower( $kebab );
+	protected function templateRelPath(): string {
+		return static::slug() . '.vue';
 	}
 }

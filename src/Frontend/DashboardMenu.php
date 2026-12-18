@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Frontend;
 
+use App\Api\Module\Admin\AdminPosts;
 use App\Api\Module\Overview;
 use App\Api\Module\Permissions;
 use App\Api\Module\Posts;
@@ -29,6 +30,7 @@ final class DashboardMenu {
 		return array(
 			Overview::class,
 			Posts::class,
+			AdminPosts::class,
 			Permissions::class,
 		);
 	}
