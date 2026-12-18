@@ -34,7 +34,7 @@ final class Theme {
 	 * @return string themes/{主题} 的绝对路径
 	 */
 	public static function getRootPath(): string {
-		return dirname( __DIR__, 2 ) . '/themes/' . static::getName();
+		return WKR_ROOT . '/themes/' . static::getName();
 	}
 
 	/**

@@ -74,7 +74,7 @@ abstract class ModuleApiVue extends ModuleApi {
 	final protected function getTemplateFile(): string {
 		$rel = $this->getTemplateRelPath();
 
-		$root       = dirname( __DIR__, 2 );
+		$root       = WKR_ROOT;
 		$theme      = Theme::getName();
 		$candidates = array();
 

@@ -50,12 +50,12 @@ final class AdminPosts extends Posts {
 	}
 
 	/**
-	 * 模板复用 Posts 的 posts.vue：对齐插件可覆盖模板路径的语义，避免维护两份同形 .vue。
+	 * 模板复用 Posts：路径由 Posts 的模块路径推导，明确指向同一份 .vue，不写裸文件名。
 	 * @return string 模板相对路径
 	 */
 	#[\Override]
 	protected function getTemplateRelPath(): string {
-		return 'posts.vue';
+		return Posts::getModulePath() . '.vue';
 	}
 
 	/**

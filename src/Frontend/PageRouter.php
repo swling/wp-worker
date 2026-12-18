@@ -231,7 +231,7 @@ final class PageRouter {
 		$vars['adminPath'] = static::ADMIN_PATH;
 		$vars['loggedIn']  = is_user_logged_in();
 
-		return PageRenderer::render( dirname( __DIR__, 2 ) . static::ADMIN_PATH . '/index.php', $vars );
+		return PageRenderer::render( WKR_ROOT . static::ADMIN_PATH . '/index.php', $vars );
 	}
 
 	/**
@@ -253,7 +253,7 @@ final class PageRouter {
 		);
 		$vars['settingsPath'] = static::SETTINGS_PATH;
 
-		return PageRenderer::render( dirname( __DIR__, 2 ) . static::SETTINGS_PATH . '/index.php', $vars );
+		return PageRenderer::render( WKR_ROOT . static::SETTINGS_PATH . '/index.php', $vars );
 	}
 
 	/**

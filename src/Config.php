@@ -102,7 +102,7 @@ final class Config {
 	 * @throws Exception 配置文件缺失时中断启动。
 	 */
 	public static function fromFile(): static {
-		$path = dirname( __DIR__ ) . '/config.php';
+		$path = WKR_ROOT . '/config.php';
 
 		if ( ! is_file( $path ) ) {
 			throw new Exception(

@@ -193,7 +193,7 @@ function wkr_strings( string $domain = 'default' ): array {
 		return $cache[ $key ];
 	}
 
-	$root  = dirname( __DIR__, 2 );
+	$root  = WKR_ROOT;
 	$file  = $domain === 'wkr'
 		? $root . '/languages/' . $locale . '.php'
 		: $root . '/themes/' . $domain . '/languages/' . $locale . '.php';

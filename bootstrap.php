@@ -6,6 +6,8 @@ declare( strict_types=1 );
  *
  * 引入第三方 Medoo，并注册 App\ 命名空间的自动加载；不读取配置，也不承载业务逻辑。
  */
+define( 'WKR_ROOT', __DIR__ );
+
 require_once __DIR__ . '/src/Medoo/Medoo.php';
 
 spl_autoload_register(

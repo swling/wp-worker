@@ -171,7 +171,7 @@ final class Installer {
 	 * @return void 无返回值，读取模板或写入失败抛 RuntimeException
 	 */
 	public static function writeConfig( array $values, string $target ): void {
-		$configSample = file_get_contents( dirname( __DIR__, 2 ) . '/config-simple.php' );
+		$configSample = file_get_contents( WKR_ROOT . '/config-simple.php' );
 
 		if ( ! is_string( $configSample ) ) {
 			throw new RuntimeException( 'Missing config-simple.php template for install.' );

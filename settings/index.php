@@ -70,10 +70,10 @@ if ( ! isset( $groups[ $group ] ) ) {
 	$group = array_key_first( $groups );
 }
 
-$formFile = dirname( __DIR__ ) . $settingsPath . '/forms/' . $group . '.php';
+$formFile = WKR_ROOT . $settingsPath . '/forms/' . $group . '.php';
 
 if ( ! is_file( $formFile ) ) {
-	$formFile = dirname( __DIR__ ) . $settingsPath . '/forms/general.php';
+	$formFile = WKR_ROOT . $settingsPath . '/forms/general.php';
 }
 
 $jsonEncode = static function ( mixed $value ): string {
@@ -133,7 +133,7 @@ $jsonEncode = static function ( mixed $value ): string {
 const settings_data = <?= $jsonEncode( array( 'group' => $group, 'optionName' => 'wnd', 'savedText' => __( 'Saved', 'wkr' ), 'locale' => wkr_locale(), 'dashboardPath' => \App\Frontend\PageRouter::ADMIN_PATH ) ) ?>;
 </script>
 <script src="https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.global.prod.js"></script>
-<script src="/assets/wkr.js?v=<?= (string) filemtime( dirname( __DIR__ ) . '/assets/wkr.js' ) ?>"></script>
+<script src="/assets/wkr.js?v=<?= (string) filemtime( WKR_ROOT . '/assets/wkr.js' ) ?>"></script>
 <script src="<?= htmlspecialchars( $settingsPath, ENT_QUOTES, 'UTF-8' ) ?>/settings.js"></script>
 </body>
 </html>

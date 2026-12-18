@@ -171,8 +171,8 @@ const dashboard_data = <?= $jsonEncode( array(
 ) ) ?>;
 </script>
 <script src="https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.global.prod.js"></script>
-<script src="/assets/wkr.js?v=<?= (string) (filemtime( dirname( __DIR__ ) . '/assets/wkr.js' ) ?: 0) ?>"></script>
-<script src="/assets/filter.js?v=<?= (string) (filemtime( dirname( __DIR__ ) . '/assets/filter.js' ) ?: 0) ?>"></script>
-<script src="<?= $adminPathAttr ?>/dashboard.js?v=<?= (string) (filemtime( dirname( __DIR__ ) . '/dashboard/dashboard.js' ) ?: 0) ?>"></script>
+<script src="/assets/wkr.js?v=<?= (string) (filemtime( WKR_ROOT . '/assets/wkr.js' ) ?: 0) ?>"></script>
+<script src="/assets/filter.js?v=<?= (string) (filemtime( WKR_ROOT . '/assets/filter.js' ) ?: 0) ?>"></script>
+<script src="<?= $adminPathAttr ?>/dashboard.js?v=<?= (string) (filemtime( WKR_ROOT . '/dashboard/dashboard.js' ) ?: 0) ?>"></script>
 </body>
 </html>

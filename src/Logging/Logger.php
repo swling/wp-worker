@@ -140,11 +140,11 @@ final class Logger {
 		$dir = static::DIR;
 
 		if ( ! str_starts_with( $dir, '/' ) ) {
-			$dir = dirname( __DIR__, 2 ) . DIRECTORY_SEPARATOR . $dir;
+			$dir = WKR_ROOT . DIRECTORY_SEPARATOR . $dir;
 		}
 
 		if ( ! is_dir( $dir ) && @mkdir( $dir, 0775, true ) === false ) {
-			$dir = dirname( __DIR__, 2 );
+			$dir = WKR_ROOT;
 		}
 
 		return $dir . DIRECTORY_SEPARATOR . $category . '.log';

@@ -102,6 +102,20 @@ test( 'Login 是游客可访问的独立模块：/api/module/login 返回自挂�
 	assertTrue( str_contains( $body, 'auth/login' ) );
 } );
 
+test( 'WKR_ROOT 常量指向项目根，模板定位据此展开', function (): void {
+	$root = dirname( __DIR__ );
+
+	assertTrue( defined( 'WKR_ROOT' ) );
+	assertSame( $root, WKR_ROOT );
+	assertTrue( is_file( WKR_ROOT . '/bootstrap.php' ) );
+	assertTrue( is_file( WKR_ROOT . '/src/Api/ModuleVue/overview.vue' ) );
+
+	// Overview 的 .vue 能被定位并读取，说明 ModuleApiVue 用的正是这个根。
+	$body = moduleDispatch( '/api/module/overview' );
+	assertTrue( str_contains( $body, '"status":200' ) );
+	assertTrue( str_contains( $body, 'overview-app' ) );
+} );
+
 /**
  * Vue 模块模板缺失分支：覆盖 HttpException::internal。
  * 动态造一个「有模块类、无对应 .vue 模板」的临时主题模块，走 Router 拿结构化 500。
