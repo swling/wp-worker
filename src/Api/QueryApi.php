@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Api;
 
 use App\Cache\QueryCache;
+use App\Http\Request;
 
 /**
  * 查询类 API 基类：只读，GET。
@@ -22,6 +23,13 @@ abstract class QueryApi extends BaseApi {
 	private ?QueryCache $queryCache = null;
 
 	/**
+	 * 本次请求解析后的查询参数，由 parseData() 写入，query() 只读本属性。
+	 * 取长补短：保留本项目实例形态与缓存层，只把原先的数组传参改为属性承载。
+	 * @var array<string, mixed>
+	 */
+	protected array $queryArgs = array();
+
+	/**
 	 * 本次请求跑完 pre_query 的最终查询参数，由 resolveQueryArgs() 写入。
 	 *
 	 * 存字段而非透传参数，是为了不改 query() 的抽象签名——主题等外部子类
@@ -32,30 +40,44 @@ abstract class QueryApi extends BaseApi {
 	private ?array $resolvedArgs = null;
 
 	/**
-	 * 查询类只做读取，execute() 在缓存层包装后转交 query()。
-	 *
+	 * 编排解析与查询：parseData() 写 $this->queryArgs，query() 无参读属性。
 	 * 走缓存时先把参数交给 resolveQueryArgs() 跑完 pre_query，用最终参数算键；
 	 * loader 拿到同一份最终参数执行，钩子改写（含读取请求状态的改写）因此进键。
 	 *
-	 * @param array<string, mixed> $queryArgs
-	 * @return array<string, mixed>
+	 * @param Request $request 当前请求
+	 * @return mixed 查询结果
 	 */
 	#[\Override]
-	final protected function execute( array $queryArgs ): array {
+	final protected function process( Request $request ): mixed {
+		$this->parseData( $request );
+
 		if ( ! $this->cacheEnabled ) {
-			return $this->query( $queryArgs );
+			return $this->query();
 		}
 
-		$this->resolvedArgs = $this->resolveQueryArgs( $queryArgs );
+		$this->resolvedArgs = $this->resolveQueryArgs( $this->queryArgs );
 
 		return $this->queryCache()->getOrLoad(
 			$this->cacheTables(),
 			static::class,
 			$this->resolvedArgs,
 			$this->cacheTtl(),
-			fn (): array => $this->query( $queryArgs )
+			fn (): array => $this->query()
 		);
 	}
+
+	/**
+	 * 解析请求参数写入 $this->queryArgs，只校验赋值不查库。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值
+	 */
+	abstract protected function parseData( Request $request ): void;
+
+	/**
+	 * 执行查询，读 $this->queryArgs / resolvedArgs()，不接收传参。
+	 * @return array<string, mixed> 查询结果
+	 */
+	abstract protected function query(): array;
 
 	/**
 	 * 本次请求跑完 pre_query 的最终参数；未覆盖 resolveQueryArgs() 时返回 null。
@@ -71,7 +93,7 @@ abstract class QueryApi extends BaseApi {
 	 *
 	 * 默认原样返回：单条查询不跑 pre_query、不缓存。列表接口覆盖本方法，
 	 * 拼出查询参数后调用查询类的 resolveArgs()，让钩子改写进入缓存键。
-	 * 返回值由 execute() 存入 resolvedArgs()，query() 执行时取用，与缓存键同源。
+	 * 返回值由 process() 存入 resolvedArgs()，query() 执行时取用，与缓存键同源。
 	 *
 	 * @param array<string, mixed> $queryArgs API 校验后的输入
 	 * @return array<string, mixed> 查询类的最终参数
@@ -111,14 +133,4 @@ abstract class QueryApi extends BaseApi {
 	protected function cacheTtl(): ?int {
 		return null;
 	}
-
-	/**
-	 * 子类实现具体查询；查不到资源时抛 HttpException。
-	 *
-	 * 列表接口执行查询时用 resolvedArgs() 取最终参数，保证与缓存键同源。
-	 *
-	 * @param array<string, mixed> $queryArgs
-	 * @return array<string, mixed>
-	 */
-	abstract protected function query( array $queryArgs ): array;
 }

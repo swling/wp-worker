@@ -19,11 +19,16 @@ final class Insert extends ActionApiUserAdmin {
 	/** @var array<int, string> 可选核心列与凭据字段，登录名与角色单独处理 */
 	private const WRITABLE_FIELDS = array( 'user_email', 'user_url', 'display_name', 'user_nicename', 'user_status', 'password', 'meta' );
 
+	/** @var array<string, mixed> 待创建用户字段，交 UserService */
+	private array $data = array();
+
 	/**
-	 * @return array<string, mixed>
+	 * 解析并校验用户字段，写入属性。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，字段不合法抛 400 / 422
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		$fields = $this->getUserFields( $request );
 		$login  = $this->getTextField( $fields, 'user_login' );
 		if ( $login === '' ) {
@@ -41,17 +46,17 @@ final class Insert extends ActionApiUserAdmin {
 			}
 		}
 
-		return array( 'data' => $data );
+		$this->data = $data;
 	}
 
 	/**
-	 * @param array<string, mixed> $input
-	 * @return array<string, mixed>
+	 * 创建用户。
+	 * @return array<string, mixed> 新用户 ID
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
+	protected function execute(): array {
 		try {
-			$id = ( new UserService() )->create( (array) $input['data'] );
+			$id = ( new UserService() )->create( $this->data );
 		} catch ( ServiceException $e ) {
 			throw HttpException::badRequest( $e->errorCode, $e->getMessage() );
 		}

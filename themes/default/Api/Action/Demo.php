@@ -11,23 +11,28 @@ use App\Http\Request;
  * 主题新增 action 示例：路径中的 extra 段决定主题来源，继承核心 ActionApi。
  */
 final class Demo extends ActionApi {
+	/** @var string 请求消息 */
+	private string $message = '';
+
 	/**
-	 * @return array<string, mixed>
+	 * 解析消息字段，写入属性。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
-		return array( 'message' => $request->body( 'message', '' ) ?? '' );
+	protected function parseData( Request $request ): void {
+		$this->message = (string) ( $request->body( 'message', '' ) ?? '' );
 	}
 
 	/**
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
+	protected function execute(): array {
 		return array(
 			'source'  => 'theme-action',
 			'theme'   => Theme::getName(),
-			'message' => $input['message'],
+			'message' => $this->message,
 		);
 	}
 }

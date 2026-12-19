@@ -29,19 +29,21 @@ final class Logout extends ActionApi {
 	}
 
 	/**
-	 * @return array<string, mixed>
+	 * 登出无业务字段，无需解析。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
-		return array();
+	protected function parseData( Request $request ): void {
+		unset( $request );
 	}
 
 	/**
-	 * @param array<string, mixed> $input
-	 * @return array<string, mixed>
+	 * 清除会话 cookie。
+	 * @return array<string, mixed> 登出结果
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
+	protected function execute(): array {
 		Token::clearCookie();
 
 		return array( 'loggedOut' => true );

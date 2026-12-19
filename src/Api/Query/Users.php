@@ -38,17 +38,18 @@ final class Users extends QueryApi {
 	/**
 	 * 参数转换与校验由 UsersQueryParamsParser 完成，这里只把非法形态转成 400。
 	 *
-	 * @return array<string, mixed>
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，参数非法抛 400
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		try {
 			$args = UsersQueryParamsParser::parse( $request->query() );
 		} catch ( InvalidArgumentException $e ) {
 			throw HttpException::badRequest( 'invalid_query', $e->getMessage() );
 		}
 
-		return array(
+		$this->queryArgs = array(
 			'args'     => $args,
 			'page'     => $args['paged'],
 			'per_page' => $args['posts_per_page'],
@@ -83,8 +84,9 @@ final class Users extends QueryApi {
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
-	protected function query( array $queryArgs ): array {
-		$resolved = $this->resolvedArgs() ?? $this->resolveQueryArgs( $queryArgs );
+	protected function query(): array {
+		$queryArgs = $this->queryArgs;
+		$resolved  = $this->resolvedArgs() ?? $this->resolveQueryArgs( $queryArgs );
 
 		try {
 			$query = new UsersQuery();

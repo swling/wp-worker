@@ -64,13 +64,11 @@ final class SignDirect extends ActionApi {
 	/**
 	 * 解析公共字段，再按方法分派到 PUT / DELETE 各自的解析。
 	 *
-	 * 字段落在属性上，返回空数组仅为满足基类契约，execute() 不读该返回值。
-	 *
 	 * @param Request $request 当前请求
-	 * @return array<string, mixed> 空数组
+	 * @return void 无返回值，字段已落在属性上
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		$this->method = strtoupper( (string) $request->body( 'method', 'PUT' ) );
 		if ( ! in_array( $this->method, array( 'PUT', 'DELETE' ), true ) ) {
 			throw HttpException::validationError( array( 'method' => 'Unsupported method' ) );
@@ -97,8 +95,6 @@ final class SignDirect extends ActionApi {
 		} else {
 			$this->parsePutData( $request );
 		}
-
-		return array();
 	}
 
 	/**
@@ -139,13 +135,10 @@ final class SignDirect extends ActionApi {
 	/**
 	 * 按方法分派到 PUT / DELETE 签名；配置限制与服务商错误转成 400。
 	 *
-	 * @param array<string, mixed> $input 基类契约占位，字段已解析到类属性
 	 * @return array<string, mixed> 直传或删除所需的 URL 与 headers
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
-		unset( $input );
-
+	protected function execute(): array {
 		try {
 			return $this->method === 'DELETE' ? $this->signDelete() : $this->signPut();
 		} catch ( InvalidArgumentException $e ) {

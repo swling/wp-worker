@@ -15,32 +15,36 @@ use App\Service\UserService;
  * 目标存在性由 UserService 写入时裁决，execute 只转交并转换错误码。
  */
 final class Delete extends ActionApiUserAdmin {
+	/** @var int 目标用户 ID */
+	private int $id = 0;
+
 	/**
-	 * @return array<string, mixed>
+	 * 解析并校验用户 ID，写入属性。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，ID 非法抛 422
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		$id = $this->getUserId( $this->getUserFields( $request ) );
 		if ( $id <= 0 ) {
 			throw HttpException::validationError( array( 'user' => 'user.ID is required' ) );
 		}
 
-		return array( 'ID' => $id );
+		$this->id = $id;
 	}
 
 	/**
-	 * @param array<string, mixed> $input
-	 * @return array<string, mixed>
+	 * 删除用户。
+	 * @return array<string, mixed> 用户 ID
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
-		$id = (int) $input['ID'];
+	protected function execute(): array {
 		try {
-			( new UserService() )->delete( $id );
+			( new UserService() )->delete( $this->id );
 		} catch ( ServiceException $e ) {
 			throw HttpException::badRequest( $e->errorCode, $e->getMessage() );
 		}
 
-		return array( 'ID' => $id );
+		return array( 'ID' => $this->id );
 	}
 }

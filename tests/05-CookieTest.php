@@ -15,15 +15,14 @@ final class CookieTestActionApi extends ActionApi {
 	#[\Override]
 	protected array $methods = array( 'GET', 'POST' );
 
-	/** @return array<string, mixed> */
 	#[\Override]
-	protected function validate( Request $request ): array {
-		return array();
+	protected function parseData( Request $request ): void {
+		unset( $request );
 	}
 
 	/** @return array<string, mixed> */
 	#[\Override]
-	protected function execute( array $input ): mixed {
+	protected function execute(): mixed {
 		return array( 'ok' => true );
 	}
 }

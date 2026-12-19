@@ -44,10 +44,12 @@ final class Edit extends QueryApi {
 	protected bool $cacheEnabled = false;
 
 	/**
-	 * @return array<string, mixed>
+	 * 解析 ID 或内容类型，写入属性。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，参数非法抛 400
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		Auth::requireUser( $request, $this->database );
 
 		$id = $request->queryString( 'id' );
@@ -57,7 +59,8 @@ final class Edit extends QueryApi {
 				throw HttpException::badRequest( 'invalid_post_id', __( 'post id must be a positive integer', 'wkr' ) );
 			}
 
-			return array( 'id' => (int) $id );
+			$this->queryArgs = array( 'id' => (int) $id );
+			return;
 		}
 
 		$type = (string) ( $request->queryString( 'post_type' ) ?? '' );
@@ -66,20 +69,19 @@ final class Edit extends QueryApi {
 			$type = 'post';
 		}
 
-		return array( 'id' => 0, 'post_type' => $type );
+		$this->queryArgs = array( 'id' => 0, 'post_type' => $type );
 	}
 
 	/**
 	 * 装载入口：带 id 走对象级可编辑校验；不带 id 经门禁发放当前用户的 auto-draft。
-	 * @param array<string, mixed> $queryArgs
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
-	protected function query( array $queryArgs ): array {
-		$id = (int) $queryArgs['id'];
+	protected function query(): array {
+		$id = (int) $this->queryArgs['id'];
 
 		if ( $id <= 0 ) {
-			$id = $this->loadDraft( (string) $queryArgs['post_type'] );
+			$id = $this->loadDraft( (string) $this->queryArgs['post_type'] );
 		} else {
 			$this->guardEditable( $id );
 		}

@@ -33,26 +33,28 @@ final class Option extends QueryApi {
 	}
 
 	/**
-	 * @return array<string, mixed>
+	 * 解析并校验选项名，写入属性。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，选项名非法抛 400
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		$name = $request->queryString( 'name' );
 		if ( $name === null || trim( $name ) === '' ) {
 			throw HttpException::badRequest( 'invalid_option_name', 'option.name is required' );
 		}
 
-		return array( 'name' => trim( $name ) );
+		$this->queryArgs = array( 'name' => trim( $name ) );
 	}
 
 	/**
-	 * @param array<string, mixed> $queryArgs
-	 * @return array<string, mixed>
+	 * 读取选项行。
+	 * @return array<string, mixed> 选项数据
 	 */
 	#[\Override]
-	protected function query( array $queryArgs ): array {
+	protected function query(): array {
 		$row = ( new Options() )->find(
-			array( 'option_name' => $queryArgs['name'] ),
+			array( 'option_name' => $this->queryArgs['name'] ),
 			array( 'option_name', 'option_value', 'autoload' )
 		);
 		if ( $row === null ) {

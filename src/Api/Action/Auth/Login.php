@@ -20,11 +20,19 @@ final class Login extends ActionApi {
 	protected int $rateLimitMax    = 10;
 	protected int $rateLimitWindow = 60;
 
+	/** @var string 登录名：用户名、邮箱或手机号 */
+	private string $username = '';
+
+	/** @var string 明文密码，仅用于本次校验 */
+	private string $password = '';
+
 	/**
-	 * @return array<string, mixed>
+	 * 解析登录凭据并校验非空，写入属性。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，凭据缺失抛 400
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		$login    = $request->body( 'username' );
 		$password = $request->body( 'password' );
 
@@ -32,22 +40,17 @@ final class Login extends ActionApi {
 			throw HttpException::badRequest( 'invalid_credentials_input', 'username 与 password 不能为空' );
 		}
 
-		return array(
-			'username' => $login,
-			'password' => $password,
-		);
+		$this->username = (string) $login;
+		$this->password = (string) $password;
 	}
 
 	/**
-	 * @param array<string, mixed> $input
-	 * @return array<string, mixed>
+	 * 用属性中的凭据换取令牌。
+	 * @return array<string, mixed> 令牌
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
-		$token = Auth::login(
-			(string) $input['username'],
-			(string) $input['password']
-		);
+	protected function execute(): array {
+		$token = Auth::login( $this->username, $this->password );
 
 		if ( $token === null ) {
 			throw HttpException::unauthorized( 'invalid_credentials', '用户名或密码错误' );

@@ -63,13 +63,11 @@ final class SignUpload extends ActionApiUser {
 	/**
 	 * 解析并校验文件字段，写入类属性。
 	 *
-	 * 字段落在属性上，返回空数组仅为满足基类契约，execute() 不读该返回值。
-	 *
 	 * @param Request $request 当前请求
-	 * @return array<string, mixed> 空数组
+	 * @return void 无返回值，字段已落在属性上
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		$this->extension = strtolower( (string) $request->body( 'extension', '' ) );
 		if ( preg_match( '/^[a-z0-9]{1,10}$/', $this->extension ) !== 1 ) {
 			throw HttpException::validationError( array( 'extension' => 'Invalid file extension' ) );
@@ -92,20 +90,15 @@ final class SignUpload extends ActionApiUser {
 		$postParent       = (string) $request->body( 'post_parent', '0' );
 		$this->postParent = ctype_digit( $postParent ) ? (int) $postParent : 0;
 		$this->isPrivate  = in_array( $request->body( 'is_private', '' ), array( '1', 'true', 'yes' ), true );
-
-		return array();
 	}
 
 	/**
 	 * 取签名票据、创建附件记录；无可用驱动或服务层预期错误转成 400。
 	 *
-	 * @param array<string, mixed> $input 基类契约占位，字段已解析到类属性
 	 * @return array<string, mixed> 上传票据与附件 ID
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
-		unset( $input );
-
+	protected function execute(): array {
 		$attachments = new AttachmentService();
 		$filePath    = $attachments->generateFilePath( $this->extension, $this->currentUser->id );
 

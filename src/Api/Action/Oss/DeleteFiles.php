@@ -48,10 +48,10 @@ final class DeleteFiles extends ActionApi {
 	 * 解析服务商、节点与待删文件 URL，写入类属性。
 	 *
 	 * @param Request $request 当前请求
-	 * @return array<string, mixed> 空数组，字段已解析到类属性
+	 * @return void 无返回值，字段已解析到类属性
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		$this->provider = (string) ( $request->body( 'provider', '' ) ?? $request->body( 'oss_sp', '' ) );
 		$this->endpoint = (string) $request->body( 'endpoint', '' );
 		if ( $this->provider === '' || filter_var( $this->endpoint, FILTER_VALIDATE_URL ) === false ) {
@@ -74,20 +74,15 @@ final class DeleteFiles extends ActionApi {
 			}
 			$this->objectKeys[] = ltrim( $path, '/' );
 		}
-
-		return array();
 	}
 
 	/**
 	 * 批量删除远端文件：节点白名单与服务商错误转成 400。
 	 *
-	 * @param array<string, mixed> $input 基类契约占位，字段已解析到类属性
 	 * @return array<string, mixed> 成功删除的对象数
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
-		unset( $input );
-
+	protected function execute(): array {
 		try {
 			$count = ( new OssService() )->deleteDirectFiles( $this->provider, $this->endpoint, $this->objectKeys );
 		} catch ( InvalidArgumentException $e ) {

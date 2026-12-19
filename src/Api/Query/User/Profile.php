@@ -27,27 +27,29 @@ final class Profile extends QueryApi {
 	);
 
 	/**
-	 * @return array<string, mixed>
+	 * 解析并校验用户 ID，写入属性。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，ID 非法抛 400
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		$id = $request->queryString( 'id' );
 
 		if ( $id === null || $id === '' || ! ctype_digit( $id ) || (int) $id < 1 ) {
 			throw HttpException::badRequest( 'invalid_user_id', '用户 ID 必须为正整数' );
 		}
 
-		return array( 'id' => (int) $id );
+		$this->queryArgs = array( 'id' => (int) $id );
 	}
 
 	/**
-	 * @param array<string, mixed> $queryArgs
-	 * @return array<string, mixed>
+	 * 读取用户行。
+	 * @return array<string, mixed> 用户数据
 	 */
 	#[\Override]
-	protected function query( array $queryArgs ): array {
+	protected function query(): array {
 		$users = new Users();
-		$user  = $users->find( array( 'ID' => (int) $queryArgs['id'] ), static::COLUMNS );
+		$user  = $users->find( array( 'ID' => (int) $this->queryArgs['id'] ), static::COLUMNS );
 
 		if ( ! is_array( $user ) || $user === array() ) {
 			throw HttpException::notFound( 'user_not_found', '指定的用户不存在' );

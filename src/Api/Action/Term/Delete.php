@@ -15,32 +15,36 @@ use InvalidArgumentException;
  * 权限由管理员动作基类裁决，目标存在性由 TermService 写入时裁决；execute 只转交清理。
  */
 final class Delete extends ActionApiTermAdmin {
+	/** @var int 目标 term 关联行 ID */
+	private int $id = 0;
+
 	/**
-	 * @return array<string, mixed>
+	 * 解析并校验 term ID，写入属性。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，ID 非法抛 422
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		$id = $this->getTermTaxonomyId( $this->getTermFields( $request ) );
 		if ( $id <= 0 ) {
 			throw HttpException::validationError( array( 'term' => 'term.term_taxonomy_id is required' ) );
 		}
 
-		return array( 'id' => $id );
+		$this->id = $id;
 	}
 
 	/**
-	 * @param array<string, mixed> $input
-	 * @return array<string, mixed>
+	 * 删除分类项。
+	 * @return array<string, mixed> term 关联行 ID
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
-		$id = (int) $input['id'];
+	protected function execute(): array {
 		try {
-			( new TermService() )->delete( $id );
+			( new TermService() )->delete( $this->id );
 		} catch ( InvalidArgumentException $e ) {
 			throw HttpException::badRequest( 'term_not_found', 'Term taxonomy not found' );
 		}
 
-		return array( 'term_taxonomy_id' => $id );
+		return array( 'term_taxonomy_id' => $this->id );
 	}
 }

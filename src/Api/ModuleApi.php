@@ -10,7 +10,7 @@ use App\Http\Request;
  *
  * 与插件对齐：
  * - $type 决定渲染方式（html / form）；非空即可实例化。
- * - 插件 get_structure() 返回 {type, structure, request_url} 三元组，本项目由 execute() 组装；
+ * - 插件 get_structure() 返回 {type, structure, request_url} 三元组，本项目由 process() 组装；
  *   html 模块 structure 为字符串，非 html 模块 structure 为数组。
  * - 鉴权沿用框架钩子 BaseApi::checkAccess( Request )（见下），本类不再另设 check()。
  * - getStructure()：默认空数组，非 HTML 模块按需覆盖。
@@ -19,8 +19,8 @@ use App\Http\Request;
  *
  * 静态 / 实例的分工（按实际需要，非一刀切）：
  * - 请求链路方法 build / getStructure / parseData / 模板读取一律「实例方法」：
- *   参数在 validate 阶段缓存到 $this->args，子类直接读属性，不再层层传参。
- * - 鉴权复用框架钩子 BaseApi::checkAccess( Request )（handle 在 validate 之前调用，
+ *   参数在 process 阶段缓存到 $this->args，子类直接读属性，不再层层传参。
+ * - 鉴权复用框架钩子 BaseApi::checkAccess( Request )（handle 在 process 之前调用，
  *   且已先把 $this->currentUser 填好），本类不再自定义 check()，避免与既有入口重复。
  * - 仅菜单相关的 getMenuConfig / getModulePath / getMenuItem 保持「静态」：拼菜单发生在网页渲染路径，
  *   那里既无 Database 也无 Request，而 BaseApi 构造需要 Database——不应为取个标签去实例化。
@@ -75,28 +75,20 @@ abstract class ModuleApi extends BaseApi {
 	}
 
 	/**
-	 * 校验阶段：把请求 query 缓存到 $this->args，供 build / getStructure / parseData 直接读属性。
-	 * 鉴权不在此处——由框架钩子 BaseApi::checkAccess 在 handle 中先于 validate 完成；
-	 * execute 只做「组装结构三元组」一件事。
+	 * 组装 {type, structure, request_url} 三元组，形状与插件 Wnd_Module::get_structure 一致；
+	 * BaseApi::respond 再把 data 塞进 {status,data,msg} 信封。
+	 *
+	 * 与插件对齐：模块没有 execute()，只有 get_structure() 的组装语义。这里把请求 query
+	 * 落到 $this->args 后直接组装供 build / getStructure / parseData 读属性，不再走数组传参。
+	 * 鉴权不在此处——由框架钩子 BaseApi::checkAccess 在 handle 中先于本方法完成。
 	 *
 	 * @param Request $request 当前请求
-	 * @return array<string, mixed> 已缓存参数
-	 */
-	#[\Override]
-	final protected function validate( Request $request ): array {
-		$this->args = $request->query();
-
-		return $this->args;
-	}
-
-	/**
-	 * 执行：组装 {type, structure, request_url} 三元组，形状与插件 Wnd_Module::get_structure 一致；
-	 * BaseApi::respond 再把 data 塞进 {status,data,msg} 信封。
-	 * @param array<string, mixed> $input 校验阶段已合并的参数（这里从 $this->args 读，忽略形参）
 	 * @return array{type: string, structure: string|array<mixed>, request_url: string}
 	 */
 	#[\Override]
-	final protected function execute( array $input ): mixed {
+	final protected function process( Request $request ): mixed {
+		$this->args = $request->query();
+
 		return array(
 			'type'        => $this->type,
 			'structure'   => $this->type === 'html' ? $this->build() : $this->getStructure(),

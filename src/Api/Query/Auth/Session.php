@@ -22,22 +22,21 @@ final class Session extends QueryApi {
 	protected Request $request;
 
 	/**
+	 * 保存当前请求供 query 读取令牌。
 	 * @param Request $request 当前请求
-	 * @return array<string, mixed> 本类不传参数，请求保存在属性中
+	 * @return void 无返回值
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		$this->request = $request;
-
-		return array();
 	}
 
 	/**
-	 * @param array<string, mixed> $queryArgs 未使用
+	 * 解析令牌对应的用户与能力。
 	 * @return array<string, mixed> logged_in / user / capabilities
 	 */
 	#[\Override]
-	protected function query( array $queryArgs ): array {
+	protected function query(): array {
 		$user = Auth::resolveUser( $this->request, $this->database );
 
 		if ( $user === null ) {

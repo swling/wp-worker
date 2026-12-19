@@ -40,10 +40,11 @@ final class Posts extends QueryApi {
 	 * 参数转换由 PostsQueryParamsParser 完成，状态（含 any 哨兵）与作者范围由
 	 * PostQueryPermission 收窄；非法形态统一转成 400。
 	 *
-	 * @return array<string, mixed>
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，参数非法抛 400
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		try {
 			$query   = $request->query();
 			$context = (string) ( $query['context'] ?? '' );
@@ -53,7 +54,7 @@ final class Posts extends QueryApi {
 			throw HttpException::badRequest( 'invalid_query', $e->getMessage() );
 		}
 
-		return array(
+		$this->queryArgs = array(
 			'args'     => $args,
 			'page'     => $args['paged'],
 			'per_page' => $args['posts_per_page'],
@@ -84,12 +85,12 @@ final class Posts extends QueryApi {
 	/**
 	 * 用 resolveQueryArgs() 给出的最终参数执行一次 PostsQuery。
 	 *
-	 * @param array<string, mixed> $queryArgs
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
-	protected function query( array $queryArgs ): array {
-		$resolved = $this->resolvedArgs() ?? $this->resolveQueryArgs( $queryArgs );
+	protected function query(): array {
+		$queryArgs = $this->queryArgs;
+		$resolved  = $this->resolvedArgs() ?? $this->resolveQueryArgs( $queryArgs );
 
 		try {
 			$query = new PostsQuery();

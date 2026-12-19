@@ -21,25 +21,27 @@ final class Health extends QueryApi {
 	protected bool $cacheEnabled = false;
 
 	/**
-	 * @return array<string, mixed>
+	 * 解析 name 参数，写入属性。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
-		return array( 'name' => $request->queryString( 'name', 'anonymous' ) );
+	protected function parseData( Request $request ): void {
+		$this->queryArgs = array( 'name' => $request->queryString( 'name', 'anonymous' ) );
 	}
 
 	/**
-	 * @param array<string, mixed> $queryArgs
-	 * @return array<string, mixed>
+	 * 探测数据库与缓存状态。
+	 * @return array<string, mixed> 健康结论
 	 */
 	#[\Override]
-	protected function query( array $queryArgs ): array {
+	protected function query(): array {
 		$db    = $this->probeDatabase();
 		$redis = $this->probeCache();
 
 		return array(
 			'pong'     => true,
-			'name'     => (string) $queryArgs['name'],
+			'name'     => (string) $this->queryArgs['name'],
 			'status'   => $db === 'ok' && $redis !== 'error' ? 'ok' : 'degraded',
 			'requests' => Application::requestCount(),
 			'checks'   => array(

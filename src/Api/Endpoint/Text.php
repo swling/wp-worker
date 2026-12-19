@@ -14,13 +14,16 @@ use App\Http\Request;
 final class Text extends EndpointApi {
 	protected string $contentType = 'text';
 
+	/** @var string 问候对象 */
+	private string $name = 'worker';
+
 	#[\Override]
-	protected function validate( Request $request ): array {
-		return array( 'name' => $request->queryString( 'name' ) ?? 'worker' );
+	protected function parseData( Request $request ): void {
+		$this->name = (string) ( $request->queryString( 'name' ) ?? 'worker' );
 	}
 
 	#[\Override]
-	protected function execute( array $input ): string {
-		return 'Hello, ' . (string) $input['name'] . '!' . PHP_EOL;
+	protected function do(): string {
+		return 'Hello, ' . $this->name . '!' . PHP_EOL;
 	}
 }

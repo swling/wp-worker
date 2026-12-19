@@ -14,19 +14,21 @@ use App\Http\Request;
  */
 final class Ping extends ActionApiUser {
 	/**
-	 * @return array<string, mixed>
+	 * 无业务字段，无需解析。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
-		return array();
+	protected function parseData( Request $request ): void {
+		unset( $request );
 	}
 
 	/**
-	 * @param array<string, mixed> $input
-	 * @return array<string, mixed>
+	 * 返回当前用户身份。
+	 * @return array<string, mixed> 用户身份
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
+	protected function execute(): array {
 		// 权限钩子已校验登录态，这里只读取已解析的身份，不重复鉴权。
 		$user = Auth::getCurrentUser();
 

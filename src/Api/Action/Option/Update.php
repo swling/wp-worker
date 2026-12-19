@@ -16,36 +16,45 @@ use InvalidArgumentException;
  * 存在性由 Service 裁决，本类只转换错误码。
  */
 final class Update extends ActionApiOptionAdmin {
+	/** @var string 选项名 */
+	private string $name = '';
+
+	/** @var mixed 选项值，保留原始类型交给 Service */
+	private mixed $value = null;
+
+	/** @var ?string 未提供时为 null，表示保留原 autoload */
+	private ?string $autoload = null;
+
 	/**
-	 * @return array<string, mixed>
+	 * 解析并校验选项字段，写入属性。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，字段不合法抛 422
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		$fields = $this->getOptionFields( $request );
 		$name   = $this->requireName( $fields );
 		if ( ! array_key_exists( 'value', $fields ) ) {
 			throw HttpException::validationError( array( 'value' => 'option.value is required' ) );
 		}
 
-		return array( 'name' => $name, 'value' => $fields['value'], 'autoload' => $this->getAutoloadValue( $fields ) );
+		$this->name     = $name;
+		$this->value    = $fields['value'];
+		$this->autoload = $this->getAutoloadValue( $fields );
 	}
 
 	/**
-	 * @param array<string, mixed> $input
-	 * @return array<string, mixed>
+	 * 更新选项。
+	 * @return array<string, mixed> 选项名
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
-		$autoload = $input['autoload'];
-		if ( $autoload !== null ) {
-			$autoload = (string) $autoload;
-		}
+	protected function execute(): array {
 		try {
-			( new OptionService() )->update( (string) $input['name'], $input['value'], $autoload );
+			( new OptionService() )->update( $this->name, $this->value, $this->autoload );
 		} catch ( InvalidArgumentException $e ) {
 			throw HttpException::badRequest( 'option_not_found', 'Option not found' );
 		}
 
-		return array( 'name' => $input['name'] );
+		return array( 'name' => $this->name );
 	}
 }

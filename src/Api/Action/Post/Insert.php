@@ -33,6 +33,21 @@ final class Insert extends ActionApiPost {
 	protected int $rateLimitMax    = 10;
 	protected int $rateLimitWindow = 60;
 
+	/** @var int 目标文章 ID，0 表示新建 */
+	private int $id = 0;
+
+	/** @var array<string, mixed> 已裁决的可写 post 字段 */
+	private array $postData = array();
+
+	/** @var ?array<string, mixed> meta 分区：null 表示未提交、空数组表示清空 */
+	private ?array $meta = null;
+
+	/** @var ?array<string, mixed> term 分区：null 表示未提交、空数组表示清空 */
+	private ?array $term = null;
+
+	/** @var bool 更新时是否延迟生成修订版本 */
+	private bool $deferRevision = false;
+
 	/**
 	 * 权限在框架的权限阶段裁决：新建走部署写入门禁，更新先挡匿名再判对象级编辑权。
 	 * 目标文章在这里装载一次并记为属性，validate / execute 复用同一份行。
@@ -62,10 +77,12 @@ final class Insert extends ActionApiPost {
 	}
 
 	/**
-	 * @return array<string, mixed>
+	 * 解析文章分区并裁决写入字段，写入属性。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，字段不合法抛 422
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		$partitions = $this->parsePartitions( $request );
 		$post       = $partitions['post'];
 		$id         = $this->getPostId( $post );
@@ -73,39 +90,39 @@ final class Insert extends ActionApiPost {
 		$ppc        = $this->getPermissionController( $type );
 
 		$result = $id <= 0 ? $this->validateCreate( $post, $ppc ) : $this->validateUpdate( $post, $id, $ppc );
-		$result['meta']           = $partitions['meta'];
-		$result['term']           = $partitions['term'];
-		$result['defer_revision'] = $id > 0 && $ppc->shouldDeferRevision( $this->post, (array) $result['post'] );
+
+		$this->id             = $id;
+		$this->postData       = (array) $result['post'];
+		$this->meta           = $partitions['meta'];
+		$this->term           = $partitions['term'];
+		$this->deferRevision  = $id > 0 && $ppc->shouldDeferRevision( $this->post, $this->postData );
 
 		// 更新 revision 自身时守卫 future：defer 已排除 revision，此处只拦直接写副本的情况。
 		if ( $id > 0 ) {
-			$ppc->guardRevisionFuture( $this->post, (string) $result['post']['post_status'] );
+			$ppc->guardRevisionFuture( $this->post, (string) $this->postData['post_status'] );
 		}
-
-		return $result;
 	}
 
 	/**
-	 * @param array<string, mixed> $input
-	 * @return array<string, mixed>
+	 * 按属性中的分区写入文章。
+	 * @return array<string, mixed> 文章 ID
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
-		$id          = (int) $input['id'];
-		$serviceData = $this->toServiceInput( $input );
+	protected function execute(): array {
+		$serviceData = $this->toServiceInput();
 		$service     = new PostService();
 
-		if ( $id <= 0 ) {
+		if ( $this->id <= 0 ) {
 			return array( 'ID' => $service->create( $serviceData ) );
 		}
 
-		if ( $input['defer_revision'] ) {
-			return array( 'ID' => $service->saveRevision( $id, $serviceData, $this->post ) );
+		if ( $this->deferRevision ) {
+			return array( 'ID' => $service->saveRevision( $this->id, $serviceData, $this->post ) );
 		}
 
-		$service->update( $id, $serviceData, $this->post );
+		$service->update( $this->id, $serviceData, $this->post );
 
-		return array( 'ID' => $id );
+		return array( 'ID' => $this->id );
 	}
 
 	/**
@@ -163,19 +180,18 @@ final class Insert extends ActionApiPost {
 	}
 
 	/**
-	 * 把分区拼成 Service 的值对象：post 字段平铺，meta 原样、term 改名为 terms。
-	 * @param array<string, mixed> $input
+	 * 把属性中的分区拼成 Service 的值对象：post 字段平铺，meta 原样、term 改名为 terms。
 	 * @return PostWriteData
 	 */
-	private function toServiceInput( array $input ): PostWriteData {
-		$data = (array) $input['post'];
+	private function toServiceInput(): PostWriteData {
+		$data = $this->postData;
 
 		// 分区为 null 表示请求未提交、保持不动；空数组表示显式清空，需透传给 Service。
-		if ( is_array( $input['meta'] ) ) {
-			$data['meta'] = $input['meta'];
+		if ( is_array( $this->meta ) ) {
+			$data['meta'] = $this->meta;
 		}
-		if ( is_array( $input['term'] ) ) {
-			$data['terms'] = $input['term'];
+		if ( is_array( $this->term ) ) {
+			$data['terms'] = $this->term;
 		}
 
 		return PostWriteData::createFromFields( $data );

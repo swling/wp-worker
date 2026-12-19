@@ -38,7 +38,7 @@ use App\Http\HttpException;
  * - 因为 hash 里 module 段没变，外壳 syncRoute 命中「模块未变」守卫直接 return、不重挂，
  *   于是「改一次筛选就整体重挂 / 自触发循环」被天然消除——这正是插件 dashboard.vue 的解法。
  * - 服务端侧无需为此加参数：外壳切换模块时会把 hash 的非 module 参数随 wkr_ajax_embed 的 query 带上，
- *   validate 阶段缓存进 $this->args，parseData() 直接读属性即可；模块若要初值也能从 module_data 取。
+ *   process 阶段缓存进 $this->args，parseData() 直接读属性即可；模块若要初值也能从 module_data 取。
  */
 abstract class ModuleApiVue extends ModuleApi {
 	/** @var string 与插件同形：Vue 模块对外仍是 html，前端无需区分。 */

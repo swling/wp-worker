@@ -38,27 +38,29 @@ final class Post extends QueryApi {
 	);
 
 	/**
-	 * @return array<string, mixed>
+	 * 解析并校验文章 ID，写入属性。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，ID 非法抛 400
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		$id = $request->queryString( 'id' );
 
 		if ( $id === null || $id === '' || ! ctype_digit( $id ) || (int) $id < 1 ) {
 			throw HttpException::badRequest( 'invalid_post_id', 'post id 必须为正整数' );
 		}
 
-		return array( 'id' => (int) $id );
+		$this->queryArgs = array( 'id' => (int) $id );
 	}
 
 	/**
-	 * @param array<string, mixed> $queryArgs
-	 * @return array<string, mixed>
+	 * 读取文章行。
+	 * @return array<string, mixed> 文章数据
 	 */
 	#[\Override]
-	protected function query( array $queryArgs ): array {
+	protected function query(): array {
 		$posts = new Posts();
-		$post  = $posts->find( array( 'ID' => (int) $queryArgs['id'] ), static::COLUMNS );
+		$post  = $posts->find( array( 'ID' => (int) $this->queryArgs['id'] ), static::COLUMNS );
 
 		if ( ! is_array( $post ) || $post === array() ) {
 			throw HttpException::notFound( 'post_not_found', 'Post not found' );

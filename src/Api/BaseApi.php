@@ -57,8 +57,9 @@ abstract class BaseApi {
 		$this->currentUser = Auth::getCurrentUser();
 		$this->checkAccess( $request );
 
-		$input = $this->validate( $request );
-		$response = $this->respond( $this->execute( $input ) );
+		// 解析与执行由各体系基类编排（Action/Query/Module/Endpoint 各自的语义方法），
+		// 统一入口只有 process()：字段落到属性，执行方法无参读属性。
+		$response = $this->respond( $this->process( $request ) );
 
 		// 浏览器令牌走 httpOnly cookie；只有 Bearer 客户端才回读续签头，
 		// 避免同源脚本借普通 API 响应拿到可长期使用的令牌。
@@ -115,21 +116,14 @@ abstract class BaseApi {
 	}
 
 	/**
-	 * 数据校验：只校验查询串与请求体参数，不查数据库。
+	 * 统一业务处理入口：由各体系基类实现，编排「解析请求到属性 -> 无参执行」两步。
 	 *
-	 * 所有业务参数都通过 $request 读取，校验后合并为规范化 $input 交给业务层；
-	 * 参数不合法时直接抛 HttpException。
+	 * 插件的 Action / Query / Module / Endpoint 各有独立基类与语义方法，本项目用
+	 * 一个 handle 模板统一编排，但把这一步收口成单一 process()，各体系在 process() 内
+	 * 调用自己的 parseData() 与 execute()/query()/do()，执行方法一律无参读属性。
 	 *
-	 * @return array<string, mixed>
+	 * @param Request $request 当前请求
+	 * @return mixed 交给 respond() 组装响应
 	 */
-	abstract protected function validate( Request $request ): array;
-
-	/**
-	 * 业务执行：查询类做读取，动作类做写入或其它处理。
-	 *
-	 * 资源不存在等预期错误直接抛 HttpException。
-	 *
-	 * @param array<string, mixed> $input
-	 */
-	abstract protected function execute( array $input ): mixed;
+	abstract protected function process( Request $request ): mixed;
 }

@@ -40,29 +40,33 @@ final class Delete extends ActionApiPost {
 		$ppc->checkDelete( $this->post );
 	}
 
+	/** @var int 目标文章 ID */
+	private int $id = 0;
+
 	/**
-	 * @return array<string, mixed>
+	 * 解析并校验文章 ID，写入属性。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，ID 非法抛 422
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		$id = $this->getPostId( $this->parsePartitions( $request )['post'] );
 
 		if ( $id <= 0 ) {
 			throw HttpException::validationError( array( 'post' => __( 'post.ID is required', 'wkr' ) ) );
 		}
 
-		return array( 'id' => $id );
+		$this->id = $id;
 	}
 
 	/**
-	 * @param array<string, mixed> $input
-	 * @return array<string, mixed>
+	 * 删除文章。
+	 * @return array<string, mixed> 文章 ID
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
-		$id = (int) $input['id'];
-		( new PostService() )->delete( $id );
+	protected function execute(): array {
+		( new PostService() )->delete( $this->id );
 
-		return array( 'ID' => $id );
+		return array( 'ID' => $this->id );
 	}
 }

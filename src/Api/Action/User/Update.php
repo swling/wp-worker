@@ -20,17 +20,26 @@ final class Update extends ActionApiUserAdmin {
 	/** @var array<int, string> 可更新的用户列，登录名不在其中 */
 	private const WRITABLE_FIELDS = array( 'user_url', 'display_name', 'user_nicename', 'user_status', 'password', 'meta' );
 
+	/** @var int 目标用户 ID */
+	private int $id = 0;
+
+	/** @var array<string, mixed> 待更新字段，交 UserService */
+	private array $data = array();
+
 	/**
-	 * @return array<string, mixed>
+	 * 解析并校验用户字段，写入属性。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，字段不合法抛 400 / 422
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		$fields = $this->getUserFields( $request );
 		$id     = $this->getUserId( $fields );
 		if ( $id <= 0 ) {
 			throw HttpException::validationError( array( 'user' => 'user.ID is required' ) );
 		}
 
+		$this->id = $id;
 		$data = array();
 		if ( array_key_exists( 'user_email', $fields ) ) {
 			$data['user_email'] = $this->getEmailField( $fields );
@@ -44,22 +53,21 @@ final class Update extends ActionApiUserAdmin {
 			}
 		}
 
-		return array( 'id' => $id, 'data' => $data );
+		$this->data = $data;
 	}
 
 	/**
-	 * @param array<string, mixed> $input
-	 * @return array<string, mixed>
+	 * 更新用户。
+	 * @return array<string, mixed> 用户 ID
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
-		$id = (int) $input['id'];
+	protected function execute(): array {
 		try {
-			( new UserService() )->update( $id, (array) $input['data'] );
+			( new UserService() )->update( $this->id, $this->data );
 		} catch ( ServiceException $e ) {
 			throw HttpException::badRequest( $e->errorCode, $e->getMessage() );
 		}
 
-		return array( 'ID' => $id );
+		return array( 'ID' => $this->id );
 	}
 }

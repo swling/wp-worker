@@ -145,12 +145,14 @@ test( '上传动作用带类型属性解析字段，不在方法间传递无结�
 	$direct = (string) file_get_contents( $root . '/src/Api/Action/Oss/SignDirect.php' );
 
 	// 请求字段解析成带类型属性，动作内部不再 array_merge 拼字段、不再读 $input['xxx']。
+	// parseData() 写属性返回 void，execute() 无参读属性，不再返回空数组占位。
 	foreach ( array( $upload, $direct ) as $source ) {
 		assertTrue( str_contains( $source, 'private string $extension' ) );
-		assertTrue( str_contains( $source, 'protected function validate(' ) );
-		assertTrue( str_contains( $source, 'protected function execute(' ) );
+		assertTrue( str_contains( $source, 'protected function parseData( Request $request ): void' ) );
+		assertTrue( str_contains( $source, 'protected function execute(): array' ) );
 		assertFalse( str_contains( $source, 'array_merge(' ) );
 		assertFalse( str_contains( $source, '$input[\'' ) );
+		assertFalse( str_contains( $source, 'return array();' ) );
 	}
 
 	assertFalse( is_file( $root . '/src/Api/Action/SignActionTrait.php' ) );

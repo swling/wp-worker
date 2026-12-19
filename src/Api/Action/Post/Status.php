@@ -40,12 +40,22 @@ final class Status extends ActionApiPost {
 		$ppc->checkStatusUpdate( $this->post, $input['post_status'] );
 	}
 
+	/** @var int 目标文章 ID */
+	private int $id = 0;
+
+	/** @var string 目标状态 */
+	private string $status = '';
+
 	/**
-	 * @return array<string, mixed>
+	 * 解析并校验 ID 与状态，写入属性。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，字段不合法抛 422
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
-		return $this->readInput( $request );
+	protected function parseData( Request $request ): void {
+		$input        = $this->readInput( $request );
+		$this->id     = $input['id'];
+		$this->status = $input['post_status'];
 	}
 
 	/**
@@ -71,22 +81,20 @@ final class Status extends ActionApiPost {
 	}
 
 	/**
-	 * @param array<string, mixed> $input
-	 * @return array<string, mixed>
+	 * 更新文章状态。
+	 * @return array<string, mixed> 文章 ID 与状态
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
-		$id      = (int) $input['id'];
-		$status  = (string) $input['post_status'];
+	protected function execute(): array {
 		$service = new PostService();
-		if ( in_array( $status, PostStatuses::getPublicationNames(), true ) && (string) $this->post['post_type'] === 'revision' ) {
-			$sourceId = $service->restoreRevision( $id, $status );
+		if ( in_array( $this->status, PostStatuses::getPublicationNames(), true ) && (string) $this->post['post_type'] === 'revision' ) {
+			$sourceId = $service->restoreRevision( $this->id, $this->status );
 
-			return array( 'ID' => $sourceId, 'post_status' => $status );
+			return array( 'ID' => $sourceId, 'post_status' => $this->status );
 		}
 
-		$service->update( $id, PostWriteData::createFromFields( array( 'post_status' => $status ) ), $this->post );
+		$service->update( $this->id, PostWriteData::createFromFields( array( 'post_status' => $this->status ) ), $this->post );
 
-		return array( 'ID' => $id, 'post_status' => $status );
+		return array( 'ID' => $this->id, 'post_status' => $this->status );
 	}
 }

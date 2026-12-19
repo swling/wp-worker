@@ -56,29 +56,24 @@ final class Delete extends ActionApiUser {
 	 * 解析附件 ID，写入类属性。
 	 *
 	 * @param Request $request 当前请求
-	 * @return array<string, mixed> 空数组，字段已解析到类属性
+	 * @return void 无返回值，字段已解析到类属性
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		$raw = (string) $request->body( 'file_id', '0' );
 		if ( ! ctype_digit( $raw ) || (int) $raw <= 0 ) {
 			throw HttpException::validationError( array( 'file_id' => 'file_id is required' ) );
 		}
 		$this->fileId = (int) $raw;
-
-		return array();
 	}
 
 	/**
 	 * 经门面删除附件：门面负责触发远端删除与清理归属 meta。
 	 *
-	 * @param array<string, mixed> $input 基类契约占位，字段已解析到类属性
 	 * @return array<string, mixed> 已删除的附件 ID
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
-		unset( $input );
-
+	protected function execute(): array {
 		try {
 			( new AttachmentService() )->deleteAttachment( $this->fileId );
 		} catch ( InvalidArgumentException $e ) {

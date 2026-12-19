@@ -58,12 +58,12 @@ final class Ping extends QueryApi {
 	protected bool $cacheEnabled = false;
 
 	#[\Override]
-	protected function validate( Request $request ): array {
-		return array();
+	protected function parseData( Request $request ): void {
+		unset( $request );
 	}
 
 	#[\Override]
-	protected function query( array $input ): array {
+	protected function query(): array {
 		return array( 'source' => 'theme-query' );
 	}
 }
@@ -79,12 +79,12 @@ use App\Http\Request;
 
 final class Ping extends ActionApi {
 	#[\Override]
-	protected function validate( Request $request ): array {
-		return array();
+	protected function parseData( Request $request ): void {
+		unset( $request );
 	}
 
 	#[\Override]
-	protected function execute( array $input ): mixed {
+	protected function execute(): mixed {
 		return array( 'source' => 'theme-action' );
 	}
 }
@@ -112,12 +112,12 @@ use App\Http\Request;
 
 final class Nested extends ActionApi {
 	#[\Override]
-	protected function validate( Request $request ): array {
-		return array();
+	protected function parseData( Request $request ): void {
+		unset( $request );
 	}
 
 	#[\Override]
-	protected function execute( array $input ): mixed {
+	protected function execute(): mixed {
 		return array( 'source' => 'theme-action-nested' );
 	}
 }

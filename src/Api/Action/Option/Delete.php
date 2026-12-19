@@ -16,26 +16,31 @@ use InvalidArgumentException;
  * 存在性由 Service 裁决，本类只转换错误码。
  */
 final class Delete extends ActionApiOptionAdmin {
+	/** @var string 选项名 */
+	private string $name = '';
+
 	/**
-	 * @return array<string, mixed>
+	 * 解析并校验选项名，写入属性。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，缺 name 抛 422
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
-		return array( 'name' => $this->requireName( $this->getOptionFields( $request ) ) );
+	protected function parseData( Request $request ): void {
+		$this->name = $this->requireName( $this->getOptionFields( $request ) );
 	}
 
 	/**
-	 * @param array<string, mixed> $input
-	 * @return array<string, mixed>
+	 * 删除选项。
+	 * @return array<string, mixed> 选项名
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
+	protected function execute(): array {
 		try {
-			( new OptionService() )->delete( (string) $input['name'] );
+			( new OptionService() )->delete( $this->name );
 		} catch ( InvalidArgumentException $e ) {
 			throw HttpException::badRequest( 'option_not_found', 'Option not found' );
 		}
 
-		return array( 'name' => $input['name'] );
+		return array( 'name' => $this->name );
 	}
 }

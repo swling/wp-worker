@@ -17,11 +17,16 @@ use InvalidArgumentException;
  * execute 只转交写入并把业务异常转成 400。
  */
 final class Insert extends ActionApiTermAdmin {
+	/** @var array<string, mixed> 待创建 term 的字段，交 TermService */
+	private array $data = array();
+
 	/**
-	 * @return array<string, mixed>
+	 * 解析并校验 term 字段，写入属性。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，字段不合法抛 400 / 422
 	 */
 	#[\Override]
-	protected function validate( Request $request ): array {
+	protected function parseData( Request $request ): void {
 		$fields   = $this->getTermFields( $request );
 		$taxonomy = $this->getTextField( $fields, 'taxonomy' );
 		$name     = $this->getTextField( $fields, 'name' );
@@ -52,17 +57,17 @@ final class Insert extends ActionApiTermAdmin {
 			$data['parent'] = (int) $fields['parent'];
 		}
 
-		return array( 'data' => $data );
+		$this->data = $data;
 	}
 
 	/**
-	 * @param array<string, mixed> $input
-	 * @return array<string, mixed>
+	 * 创建分类项。
+	 * @return array<string, mixed> 新 term 关联行 ID
 	 */
 	#[\Override]
-	protected function execute( array $input ): array {
+	protected function execute(): array {
 		try {
-			$id = ( new TermService() )->create( (array) $input['data'] );
+			$id = ( new TermService() )->create( $this->data );
 		} catch ( InvalidArgumentException $e ) {
 			throw HttpException::badRequest( 'unknown_taxonomy', 'Unknown taxonomy' );
 		}

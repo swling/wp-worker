@@ -47,24 +47,22 @@ abstract class SocialTokenApi extends EndpointApi {
 	abstract protected function getOpenId(): string;
 
 	/**
+	 * 保存当前请求供子类的 getOpenId() 读取凭据。
 	 * @param Request $request 当前请求
-	 * @return array<string, mixed> 本类不传数据给 execute()，字段已在属性中
+	 * @return void 无返回值
 	 */
 	#[\Override]
-	final protected function validate( Request $request ): array {
+	final protected function parseData( Request $request ): void {
 		$this->request = $request;
-
-		return array();
 	}
 
 	/**
 	 * 签发令牌并输出 JSON 正文，形态与账号登录一致。
 	 *
-	 * @param array<string, mixed> $input 未使用，数据来自基类属性
 	 * @return string JSON 格式的响应正文
 	 */
 	#[\Override]
-	final protected function execute( array $input ): string {
+	final protected function do(): string {
 		$this->openId = $this->getOpenId();
 		$userId       = SocialLogin::login(
 			$this->provider,
