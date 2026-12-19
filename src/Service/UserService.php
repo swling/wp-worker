@@ -32,6 +32,7 @@ final class UserService extends AbstractService {
 	 * @return int 新用户 ID
 	 */
 	public function create( array $data ): int {
+		// 登录名必填且唯一，重复直接拒绝。
 		$login = $this->normalizeText( $data['user_login'] ?? '' );
 		if ( $login === '' ) {
 			throw new InvalidArgumentException( 'user_login is required' );
@@ -42,6 +43,7 @@ final class UserService extends AbstractService {
 			throw new ServiceException( 'user_login_exists', 'User login already exists' );
 		}
 
+		// 收集核心列：校验邮箱，补显示名与别名的缺省值及注册时间。
 		$userData = array( 'user_login' => $login );
 		foreach ( self::USER_COLUMNS as $column ) {
 			if ( ! array_key_exists( $column, $data ) ) {
@@ -60,6 +62,7 @@ final class UserService extends AbstractService {
 		}
 		$userData['user_registered'] = gmdate( 'Y-m-d H:i:s' );
 
+		// 明文密码哈希后写入，主表落库失败即终止。
 		$password = $this->normalizeText( $data['password'] ?? '' );
 		if ( $password !== '' ) {
 			$userData['user_pass'] = password_hash( $password, PASSWORD_BCRYPT );
@@ -70,6 +73,7 @@ final class UserService extends AbstractService {
 			throw new LogicException( 'Failed to insert user' );
 		}
 
+		// 主表成功后再写角色与 meta。
 		if ( array_key_exists( 'role', $data ) ) {
 			$this->writeRole( $userId, $this->normalizeText( $data['role'] ) );
 		}
@@ -86,11 +90,13 @@ final class UserService extends AbstractService {
 	 * @return int users 表受影响行数
 	 */
 	public function update( int $userId, array $data ): int {
+		// 目标用户必须存在。
 		$users = new Users();
 		if ( $users->get( $userId ) === null ) {
 			throw new ServiceException( 'user_not_found', 'User not found' );
 		}
 
+		// 收集核心列：传了邮箱才判重（排除自身），传了密码才改哈希。
 		$userData = array();
 		foreach ( self::USER_COLUMNS as $column ) {
 			if ( ! array_key_exists( $column, $data ) ) {
@@ -110,8 +116,10 @@ final class UserService extends AbstractService {
 			}
 		}
 
+		// 核心列落库，无列变更时不碰主表。
 		$affected = $userData === array() ? 0 : $users->update( $userData, array( 'ID' => $userId ) );
 
+		// 角色与 meta 按是否传入独立处理，本次未传则不动。
 		if ( array_key_exists( 'role', $data ) ) {
 			$this->writeRole( $userId, $this->normalizeText( $data['role'] ) );
 		}
