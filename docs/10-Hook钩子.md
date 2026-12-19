@@ -55,8 +55,7 @@ WordPress 官方把钩子的区别概括为：
 - 要让不同主题跑不同的 worker，在 FrankenPHP 按站点配置独立 worker 池并各自注入 `WKR_THEME`，
   见 `docs/15-多域名绑定配置.md`。
 
-`themes/default/` 是内置主题，对 `wkr_posts_request` 追加 `/* theme:default */`，
-便于在日志里确认当前加载的主题；其他主题在自己的 `themes/{主题}/hooks.php` 里写各自的钩子。
+`themes/default/` 是内置主题：对 `wkr_posts_request` 追加 `/* theme:default */` 便于在日志里确认当前加载的主题，经 `wkr_posts_pre_query` 给未指定排序的 radio 列表设 `total_views`，并经 `wkr_admin_menu` 追加 Demo 菜单。其他主题在自己的 `themes/{主题}/hooks.php` 里写各自的钩子。
 
 ## 4. 函数签名
 
@@ -132,6 +131,7 @@ add_filter( 'wkr_rate_limit_params', static function ( array $params, string $cl
 - 项目级挂载点：项目根目录 `default-hooks.php`
 - 主题级挂载点：`themes/{主题}/hooks.php`，由 `bootstrap.php` 按 `WKR_THEME` 加载
 - 响应就绪 action：`src/Application.php` 的 `handle()`
+- 附件存储扩展点：`src/Service/AttachmentService.php` 的 `buildAttachmentUrl()` / `deleteAttachment()` 触发，装配点在 `default-hooks.php` 顶部的 `OssService::registerHooks()`
 - 限流接入点：`src/Cache/RateLimiter.php` 的 `check()`；`src/Api/BaseApi.php` 传入接口类名
 - 文章状态声明：`src/Schema/PostStatuses.php` 的 `getAll()` 触发 `wkr_post_statuses`，内置状态带 public / private / protected / internal / 展示 / 可写 / 发布态属性，主题可覆盖或新增
 - 公开可查询的 status：`src/Permission/PostQueryPermission.php` 的 `applyQueryScope()` 触发 `wkr_posts_public_statuses`，默认值为 `PostStatuses::getPublicNames()`（即 `array( 'publish' )`）；回调接收并返回状态数组，可追加 `draft` 等状态

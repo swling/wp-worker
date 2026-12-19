@@ -85,7 +85,7 @@ add_filter( 'wkr_posts_clauses', static function ( array $clauses, array $args )
 
 自定义参数不会进入字段条件，但会原样传给钩子，调用方自行决定含义。走接口的查询串若需传入自定义参数，必须先在 `PostsQueryParamsParser` 的白名单里登记，否则会被转换器忽略。
 
-根目录 `default-hooks.php` 有一个真实生效的例子：把 `wkr_posts_clauses` 收到的搜索片段替换为只匹配 `post_title` 的条件，从而让搜索词忽略正文。它按 `args['s']` 用同一套 `esc_like` + `prepare` 重建整段条件再做精确替换，不用正则改已插值的 SQL，避免搜索词含引号或 `OR` 时被误伤。回归用例见 `tests/13-HookSqlTest.php`。
+根目录 `default-hooks.php` 有两个真实生效的查询例子：一是按 `args['s']` 把 `wkr_posts_clauses` 收到的搜索片段替换为只匹配 `post_title` 的条件，让搜索词忽略正文；二是按 `orderby=total_views` JOIN `wnd_analyses` 并改写排序片段。前者按同一套 `esc_like` + `prepare` 重建整段条件再做精确替换，不用正则改已插值的 SQL，避免搜索词含引号或 `OR` 时被误伤；后者配合 `default` 主题的 `wkr_posts_pre_query` 给 radio 列表设排序值。回归用例见 `tests/13-HookSqlTest.php`。
 
 ## 4. tax_query
 

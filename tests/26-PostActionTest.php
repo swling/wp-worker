@@ -19,7 +19,7 @@ use App\Service\TermService;
  * post 写动作端到端：经 Router.dispatch 打通 HTTP -> 权限 -> 校验 -> Service -> 落库。
  *
  * 契约对齐 wnd-frontend 的 Wnd_Insert_Post：新增与更新同一个 insert 动作（带 post.ID 即更新），
- * 请求体按结构化分区 { post, meta, term }；发布与否由 default-hooks.php 的 status filter 决定
+ * 请求体按结构化分区 { post, meta, term }；发布状态由 PPC 默认策略裁决
  * （无发布权限降级 pending），类型建后不可变。新建（投稿）放行匿名，落 pending、作者 0；
  * 更新与删除未登录 401、缺字段 422、未知类型与无效 ID 400、对象级越权 403、发布一并写 meta 与 term。
  */

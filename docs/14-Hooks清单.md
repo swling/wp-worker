@@ -2,13 +2,13 @@
 
 本文列出项目里所有现成的 action 与 filter，供两件事使用：改动前先查有没有现成的钩子可直接挂载，不必改核心代码；开发功能时按第 7 节的方法预想该在哪些点留扩展位。
 
-钩子的机制、注册约束、函数签名见 `docs/10-Hook钩子.md`，本文只列清单与用途。全部定制代码写在根目录 `default-hooks.php`，请求开始后不能再注册。
+钩子的机制、注册约束、函数签名见 `docs/10-Hook钩子.md`，本文只列清单与用途。项目级定制写在根目录 `default-hooks.php`，站点级定制写在 `themes/{主题}/hooks.php`，请求开始后不能再注册。
 
 ## 1. 数据访问层（Row）
 
 `src/DB/Row.php` 的读写方法在固定节点挂钩子，标签里的 `{object}` 由子类的 `$object` 决定。当前取值：
 
-auth、user、option、post、user_meta、post_meta。
+analysis、attachment、auth、comment、comment_meta、link、mail、option、post、post_meta、term、term_meta、term_relationship、term_taxonomy、transaction、user、user_meta、wnd_term、wnd_user。
 
 读取：
 
@@ -41,7 +41,7 @@ users 四个：`wkr_users_pre_query`、`wkr_users_clauses`、`wkr_users_request`
 
 后三个回调的第二个参数是最终查询参数 `array $args`，需 `acceptedArgs=2`。posts 列表内部先取 ID 再按主键回表：`pre_query` 与 `clauses` 只触发一次，`request` 与 `results` 只作用于最终取行查询，也各触发一次。users 仍是一条 SQL。
 
-`default-hooks.php` 已挂载一个实际用例：`wkr_posts_clauses` 把搜索条件从标题加正文改成只匹配标题，做法是按参数重建条件片段做精确替换，不对插值后的 SQL 用正则。
+`default-hooks.php` 当前挂载两个实际用例：`wkr_posts_clauses` 认 `orderby=total_views`，JOIN `wnd_analyses` 并改写排序片段；另一个把搜索条件从标题加正文改成只匹配标题，按参数重建条件片段做精确替换，不对插值后的 SQL 用正则。`themes/default/hooks.php` 再经 `wkr_posts_pre_query` 给未指定排序的 radio 列表设 `total_views`，两者合起来生效。
 
 ## 3. 接口输出层（白名单）
 
@@ -72,6 +72,11 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 - `wkr_rate_limit_params`（filter）：`src/Cache/RateLimiter.php` 调用，值为 `array( max, window )`，`acceptedArgs=2` 再收接口完整类名 `$apiClass`。可按时类名分派放宽或关闭限流，`max<=0` 不限流，`window<1` 按 1 秒。详见 `docs/09-运维横切项.md`。
 - `wkr_redis_connection_params`（filter）：`src/Cache/RedisConnection.php` 每请求配置连接时调用，值为 `array( host, port, password, database )`，`acceptedArgs=2` 再收当前 `Config`。返回数组作为最终连接参数并参与连接标识；返回非数组按类内默认值处理。默认连接参数不进 `config.php`，详见 `docs/07-Redis缓存与失效通知.md`。
 - `wkr_response_ready`（action）：`src/Application.php` 响应已组装、尚未发送时触发，参数 `Request`、`Response`（`acceptedArgs=2`）。适合上报、通知等附加处理；要改响应请直接改接口类。预检请求短路时不触发。详见 `docs/10-Hook钩子.md` 第 5 节。
+
+附件存储另有两条扩展点，与 Row 的 `wkr_before_attachment_delete` 不同，前者面向物理文件，后者面向表记录：
+
+- `wkr_attachment_url`（filter）：`AttachmentService::getAttachmentUrl()` / `buildAttachmentUrl()` 拼出默认相对路径 URL 后触发，第一参数为 URL，`acceptedArgs=2` 再收附件记录数组，返回最终可访问 URL。OSS 驱动在 `default-hooks.php` 顶部由 `OssService::registerHooks()` 注册 `rewriteUrl()`，回调内按当前站点 option 判断是否改写；签名不设钩子。
+- `wkr_before_delete_attachment`（action）：`AttachmentService::deleteAttachment()` 删除记录前触发，参数为附件记录数组，供存储驱动删物理文件。OSS 驱动注册 `deleteFile()`；没有挂载驱动时记录仍会被清掉。
 
 查询缓存另有 `Invalidator` 的对外失效方法，不是钩子，见 `docs/07-Redis缓存与失效通知.md`。
 
@@ -104,9 +109,9 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 
 ## 8. 代码位置
 
-- 清单对应的触发点：`src/DB/Row.php`、`src/DB/Query/AbstractQuery.php`、`src/Cache/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`、`src/Frontend/PageRouter.php`、`src/Permission/PostPermissionController.php`、`src/Api/Query/Post/Edit.php`
-- 翻译 filter 触发点：`src/Function/i18n.php`；面板菜单与每页条数 filter 触发点：`dashboard/index.php`
-- meta 白名单触发点：`src/DB/Query/MetaDataLoader.php` 的 `publicMetaKeys()`，filter 名由 `PostDataLoader` / `UserDataLoader` 构造时以 `filter` 选项传入；状态白名单触发点：`src/Api/Query/PostsQueryParamsParser.php` 的 `allowedStatuses()`。
+- 清单对应的触发点：`src/DB/Row.php`、`src/DB/Query/AbstractQuery.php`、`src/Cache/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`、`src/Permission/PostPermissionController.php`、`src/Permission/PostQueryPermission.php`、`src/Schema/PostStatuses.php`、`src/Api/Query/Post/Edit.php`、`src/Service/AttachmentService.php`、`src/Service/OssService.php`
+- 翻译 filter 触发点：`src/Function/i18n.php`；面板菜单 filter 触发点：`src/Frontend/DashboardMenu.php` 的 `menu()`
+- meta 白名单触发点：`src/DB/Query/MetaDataLoader.php` 的 `publicMetaKeys()`，filter 名由 `PostDataLoader` / `UserDataLoader` 构造时以 `filter` 选项传入；状态白名单触发点：`src/Permission/PostQueryPermission.php` 的 `applyQueryScope()`。
 - 查询层标签声明：`src/DB/Query/PostsQuery.php`、`src/DB/Query/UsersQuery.php` 的 `hooks()`；触发点在 `AbstractQuery::query()`
 - 数据访问层 `{object}` 取值：`src/DB/Table/` 各子类的 `$object`
 - 机制与约束：`docs/10-Hook钩子.md`
