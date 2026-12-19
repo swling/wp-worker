@@ -241,7 +241,7 @@ final class PageRouter {
 	 * @return Response 设置页 HTML 响应，非管理员 403
 	 */
 	private function renderSettings( Request $request ): Response {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! is_administrator() ) {
 			return Response::raw( '<h1>403</h1>', 'text/html; charset=utf-8', 403 );
 		}
 

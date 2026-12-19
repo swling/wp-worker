@@ -7,7 +7,7 @@ use App\Api\Module\Attachments;
 use App\Http\HttpException;
 use App\Http\Request;
 
-use function has_role_or_higher;
+use function is_administrator;
 
 /**
  * 管理员附件列表模块：GET /api/module/admin/admin-attachments。
@@ -43,7 +43,7 @@ final class AdminAttachments extends Attachments {
 	protected function checkAccess( Request $request ): void {
 		parent::checkAccess( $request );
 
-		if ( ! has_role_or_higher( 'admin' ) ) {
+		if ( ! is_administrator() ) {
 			throw HttpException::forbidden( 'forbidden', 'Administrator required' );
 		}
 	}

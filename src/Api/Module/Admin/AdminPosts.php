@@ -7,6 +7,8 @@ use App\Api\Module\Posts;
 use App\Http\HttpException;
 use App\Http\Request;
 
+use function is_administrator;
+
 /**
  * 管理员文章列表模块：GET /api/module/admin/admin-posts。
  *
@@ -44,7 +46,7 @@ final class AdminPosts extends Posts {
 			throw HttpException::unauthorized( 'unauthorized', 'Login required' );
 		}
 
-		if ( ! has_role_or_higher( 'admin' ) ) {
+		if ( ! is_administrator() ) {
 			throw HttpException::forbidden( 'forbidden', 'Administrator required' );
 		}
 	}

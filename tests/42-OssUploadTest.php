@@ -518,7 +518,7 @@ test( 'attachment/delete 删除附件记录、清归属 meta 并触发远端删�
 	assertSame( $id, (int) $deleted[0]['ID'] );
 } );
 
-test( 'attachment/delete 权限：匿名 401、他人附件 403、管理员可删、缺 ID 422', function (): void {
+test( 'attachment/delete 权限：匿名 401、他人附件 403、管理者（编辑/管理员）可删、缺 ID 422', function (): void {
 	$database = ossFixture();
 	$medoo    = $database->connection();
 	$medoo->insert( 'wnd_attachments', array(
@@ -529,8 +529,17 @@ test( 'attachment/delete 权限：匿名 401、他人附件 403、管理员可�
 		'meta_key'  => 'file',
 	) );
 	$fileId = (int) $medoo->id();
+	$medoo->insert( 'wnd_attachments', array(
+		'post_id'   => 42,
+		'user_id'   => 7,
+		'file_path' => '2026/12/19/wkr-2.pdf',
+		'mime_type' => 'application/pdf',
+		'meta_key'  => 'file',
+	) );
+	$editorFileId = (int) $medoo->id();
 	$medoo->insert( 'usermeta', array( 'user_id' => 8, 'meta_key' => 'wp_capabilities', 'meta_value' => serialize( array( 'author' => true ) ) ) );
 	$medoo->insert( 'usermeta', array( 'user_id' => 9, 'meta_key' => 'wp_capabilities', 'meta_value' => serialize( array( 'administrator' => true ) ) ) );
+	$medoo->insert( 'usermeta', array( 'user_id' => 10, 'meta_key' => 'wp_capabilities', 'meta_value' => serialize( array( 'editor' => true ) ) ) );
 
 	$anonymous = postAction( $database, '/api/action/attachment/delete', null, array( 'file_id' => $fileId ) );
 	assertSame( 401, $anonymous['status'] );
@@ -545,12 +554,15 @@ test( 'attachment/delete 权限：匿名 401、他人附件 403、管理员可�
 		assertSame( 403, $denied['status'] );
 
 		$admin = postAction( $database, '/api/action/attachment/delete', 9, array( 'file_id' => $fileId ) );
+		$editor = postAction( $database, '/api/action/attachment/delete', 10, array( 'file_id' => $editorFileId ) );
 	} finally {
 		$restore();
 	}
 
 	assertSame( 200, $admin['status'] );
+	assertSame( 200, $editor['status'] );
 	assertSame( 0, count( $medoo->select( 'wnd_attachments', 'ID', array( 'ID' => $fileId ) ) ) );
+	assertSame( 0, count( $medoo->select( 'wnd_attachments', 'ID', array( 'ID' => $editorFileId ) ) ) );
 } );
 
 test( 'user 归属附件的删除会清 user meta，正文图片无 meta 时不误删', function (): void {

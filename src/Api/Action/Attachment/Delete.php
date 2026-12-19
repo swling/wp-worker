@@ -10,7 +10,7 @@ use App\Http\Request;
 use App\Service\AttachmentService;
 use InvalidArgumentException;
 
-use function current_user_can;
+use function is_manager;
 
 /**
  * POST /api/action/attachment/delete
@@ -24,7 +24,7 @@ final class Delete extends ActionApiUser {
 	private int $fileId = 0;
 
 	/**
-	 * 对象级权限：附件必须存在；管理员可删任意，其他用户只能删自己的附件。
+	 * 对象级权限：附件必须存在；管理者（编辑或超级管理员）可删任意，其他用户只能删自己的附件。
 	 *
 	 * @param Request $request 当前请求
 	 * @return void 无返回值，越权或附件不存在时抛异常
@@ -43,7 +43,7 @@ final class Delete extends ActionApiUser {
 			throw HttpException::badRequest( 'attachment_not_found', 'Attachment not found' );
 		}
 
-		if ( current_user_can( 'manage_others' ) ) {
+		if ( is_manager() ) {
 			return;
 		}
 

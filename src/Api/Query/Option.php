@@ -7,7 +7,7 @@ use App\Api\QueryApi;
 use App\DB\Table\Options;
 use App\Http\HttpException;
 use App\Http\Request;
-use function current_user_can;
+use function is_administrator;
 use function is_user_logged_in;
 use function maybe_unserialize;
 
@@ -15,7 +15,7 @@ use function maybe_unserialize;
  * GET /api/query/option?name=site_title
  *
  * 按选项名读取一个站点选项，供设置页回填。选项可能包含敏感配置，
- * 因此只给持有 manage_options 的管理员读取；单条主键式查询不走缓存。
+ * 因此只给管理员读取；单条主键式查询不走缓存。
  */
 final class Option extends QueryApi {
 	/**
@@ -27,8 +27,8 @@ final class Option extends QueryApi {
 		if ( ! is_user_logged_in() ) {
 			throw HttpException::unauthorized( 'unauthorized', 'Authentication required' );
 		}
-		if ( ! current_user_can( 'manage_options' ) ) {
-			throw HttpException::forbidden( 'forbidden', 'manage_options required' );
+		if ( ! is_administrator() ) {
+			throw HttpException::forbidden( 'forbidden', 'Administrator required' );
 		}
 	}
 

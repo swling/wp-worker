@@ -258,3 +258,32 @@ test( '传入当前用户 ID 时复用请求级身份，不重复读取', functi
 	assertTrue( is_author( 7 ) );
 	assertSame( $queriesBefore, $database->queryCount() );
 } );
+
+test( 'admin-only 判断统一收口到 is_administrator，动态门槛与 post 能力判断保留', function (): void {
+	$root = dirname( __DIR__ );
+
+	$adminOnly = array(
+		'src/Api/Module/Admin/AdminPosts.php',
+		'src/Api/Module/Admin/AdminAttachments.php',
+		'src/Api/Query/Option.php',
+		'src/Frontend/PageRouter.php',
+		'dashboard/index.php',
+	);
+	foreach ( $adminOnly as $rel ) {
+		$source = file_get_contents( $root . '/' . $rel );
+		assertNotSame( false, $source );
+		assertTrue( str_contains( $source, 'is_administrator()' ) );
+		assertTrue( ! str_contains( $source, "has_role_or_higher( 'admin' )" ) );
+		assertTrue( ! str_contains( $source, "current_user_can( 'manage_options' )" ) );
+	}
+
+	// 菜单按各项声明的 role 动态过滤，不是固定 admin 判断，保留 has_role_or_higher。
+	$menu = file_get_contents( $root . '/src/Frontend/DashboardMenu.php' );
+	assertNotSame( false, $menu );
+	assertTrue( str_contains( $menu, 'has_role_or_higher( $row[\'item\'][\'role\'] ?? \'user\' )' ) );
+
+	// post 权限链保留能力判断。
+	$postPermission = file_get_contents( $root . '/src/Permission/PostQueryPermission.php' );
+	assertNotSame( false, $postPermission );
+	assertTrue( str_contains( $postPermission, "current_user_can( 'manage_others' )" ) );
+} );
