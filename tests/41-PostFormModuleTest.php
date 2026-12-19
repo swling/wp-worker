@@ -184,7 +184,7 @@ test( 'module_data.taxonomies 按 post_type 声明下发（含层级标记与翻
 	}
 } );
 
-test( '前端组件层：post-form.js 复用 VueClass，提交走 post/insert 结构化分区，上传留 TODO', function (): void {
+test( '前端组件层：post-form.js 复用 VueClass，提交走 post/insert 结构化分区，上传走统一票据直传', function (): void {
 	$shell = (string) file_get_contents( dirname( __DIR__ ) . '/dashboard/index.php' );
 	$js    = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
 
@@ -196,7 +196,7 @@ test( '前端组件层：post-form.js 复用 VueClass，提交走 post/insert �
 	assertTrue( str_contains( $js, 'wkr_query(' ) );
 	assertTrue( str_contains( $js, 'wkr_action(' ) );
 	assertTrue( str_contains( $js, "this.addTag( existing || { name: term, value: term } )" ), '自由输入的新标签不再被丢弃' );
-	assertTrue( str_contains( $js, 'TODO: file upload' ) );
+	assertTrue( str_contains( $js, 'wkr_upload_attachment(' ) );
 } );
 
 test( 'get_data 从 hash 单独读 type，不被 module_data 的 post_type 遮蔽', function (): void {
@@ -229,11 +229,84 @@ test( '加载失败不显示空表单：data_ready 仅成功置真，两份模�
 	assertFalse( str_contains( $pageVue, 'v-if="!loading"' ) );
 } );
 
-test( '缩略图不做 ID 当 URL 的伪绑定，媒体层未实现时显示占位', function (): void {
+test( '缩略图绑定 Edit 下发的 URL，不把附件 ID 当 URL', function (): void {
 	$postVue = (string) file_get_contents( dirname( __DIR__ ) . '/src/Api/ModuleVue/post/post-form-post.vue' );
 
 	assertFalse( str_contains( $postVue, ':thumbnail="meta._thumbnail_id' ) );
-	assertTrue( str_contains( $postVue, '<thumbnail-card :img-width="80" :img-height="60"></thumbnail-card>' ) );
+	assertTrue( str_contains( $postVue, ':thumbnail="thumbnail"' ) );
+	// 与插件一致：缩略图组件只收单向 prop，不回传附件 ID；ID 由后端上传时写入 meta。
+	assertFalse( str_contains( $postVue, '@update:attachment-id' ) );
+	assertFalse( str_contains( $postVue, '@update:thumbnail' ) );
+} );
+
+test( '表单模板用 kebab-case 传 prop，post_parent 能映射到组件的 postParent', function (): void {
+	$postVue = (string) file_get_contents( dirname( __DIR__ ) . '/src/Api/ModuleVue/post/post-form-post.vue' );
+
+	assertTrue( str_contains( $postVue, ':post-parent="post.ID" meta-key="_thumbnail_id"' ) );
+	assertTrue( str_contains( $postVue, ':post-parent="post.ID" :price="meta.price || 0" :file-id="file_id" :file-url="file_url"' ) );
+	assertFalse( str_contains( $postVue, ':post_parent=' ) );
+	assertFalse( str_contains( $postVue, 'meta_key=' ) );
+	assertFalse( str_contains( $postVue, ':file_id=' ) );
+	assertFalse( str_contains( $postVue, ':file_url=' ) );
+} );
+
+test( '缩略图按展示尺寸同比裁剪：模板下发 crop 尺寸，组件在尺寸/比例不符时启用 Cropper', function (): void {
+	$postVue = (string) file_get_contents( dirname( __DIR__ ) . '/src/Api/ModuleVue/post/post-form-post.vue' );
+	$js      = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
+
+	assertTrue( str_contains( $postVue, ':crop-width="400" :crop-height="300"' ) );
+	assertTrue( str_contains( $js, 'cropWidth: { type: Number, default: 300 }' ) );
+	assertTrue( str_contains( $js, 'cropHeight: { type: Number, default: 300 }' ) );
+	// 同比且未超裁剪尺寸时直传，否则进入裁剪。
+	assertTrue( str_contains( $js, 'const sameRatio = Math.abs( image.width / image.height - this.imgWidth / this.imgHeight ) < 0.01' ) );
+	assertTrue( str_contains( $js, 'const withinSize = image.width <= this.cropWidth && image.height <= this.cropHeight' ) );
+	assertTrue( str_contains( $js, 'this.openCropper( dataUrl ).catch(' ) );
+	assertTrue( str_contains( $js, 'new Cropper( this.$refs.cropImage' ) );
+	assertTrue( str_contains( $js, 'aspectRatio: this.imgWidth / this.imgHeight' ) );
+	assertTrue( str_contains( $js, 'width: this.cropWidth,' ) );
+	assertTrue( str_contains( $js, 'height: this.cropHeight,' ) );
+	assertTrue( str_contains( $js, '/assets/lib/cropper/cropper.min.js' ) );
+	assertTrue( str_contains( $js, 'image/webp' ) );
+	// 裁剪输出作为 blob 立即预览；预览状态留在组件内部，不回传附件 ID。
+	assertTrue( str_contains( $js, 'URL.createObjectURL( blob )' ) );
+	assertTrue( str_contains( $js, 'this.previewUrl = blob ? URL.createObjectURL( blob )' ) );
+	assertFalse( str_contains( $js, 'update:attachmentId' ) );
+	assertFalse( str_contains( $js, 'update:thumbnail' ) );
+} );
+
+test( '裁剪库 CSS 加载失败会中断并提示，不再让 Promise 永久挂起', function (): void {
+	$wkr = (string) file_get_contents( dirname( __DIR__ ) . '/assets/wkr.js' );
+	$js  = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
+
+	assertTrue( str_contains( $wkr, 'function wkr_load_style( href )' ) );
+	assertTrue( str_contains( $wkr, 'link.onerror = () => reject(' ) );
+	assertTrue( str_contains( $js, 'this.openCropper( dataUrl ).catch( ( error ) => {' ) );
+	assertTrue( str_contains( $js, "'Failed to load cropper'" ) );
+} );
+
+test( '付费文件输入框用实例唯一 ID，同页多个 FileUploader 不会串位', function (): void {
+	$js = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
+
+	assertTrue( str_contains( $js, 'let fileUploaderSeq = 0;' ) );
+	assertTrue( str_contains( $js, "inputId: 'wkr-file-' + fileUploaderSeq" ) );
+	assertTrue( str_contains( $js, ':id="inputId"' ) );
+	assertTrue( str_contains( $js, ':for="inputId"' ) );
+	assertFalse( str_contains( $js, 'paid-file-component' ) );
+} );
+
+test( '付费文件删除按钮调 attachment/delete，成功后清空本地 fileId/fileUrl', function (): void {
+	$js = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
+
+	assertTrue( str_contains( $js, 'async deleteFile()' ) );
+	assertTrue( str_contains( $js, "wkr_action( 'attachment/delete'" ) );
+	assertTrue( str_contains( $js, 'file_id: this.currentId' ) );
+	assertTrue( str_contains( $js, "\t\t\t\tthis.currentId = 0;" ) );
+	assertTrue( str_contains( $js, "\t\t\t\tthis.currentUrl = '';" ) );
+	assertTrue( str_contains( $js, '<a class="delete is-medium" @click="deleteFile()" title="Delete"></a>' ) );
+	assertTrue( str_contains( $js, 'v-show="currentId"' ) );
+	// 插件组件不回传附件 ID/URL；非空转链。
+	assertFalse( str_contains( $js, "update:fileId" ) );
+	assertFalse( str_contains( $js, "update:fileUrl" ) );
 } );
 
 test( '未覆写的 term 分区返回 null，避免空数组被后端当成显式清空', function (): void {

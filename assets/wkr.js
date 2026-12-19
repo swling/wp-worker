@@ -19,6 +19,9 @@
  *                        支持超时与外部取消；401 先广播 wkr:unauthorized 再抛）
  * - wkr_query          ← wnd_query（GET，基址 wkr_query_api；路径首段 'extra/' 自动前置为 /api/extra/query）
  * - wkr_action         ← wnd_ajax_action（POST，基址 wkr_action_api；路径首段 'extra/' 自动前置为 /api/extra/action）
+ * - wkr_upload_attachment ← wnd_upload_to_oss（统一签名动作取票据，浏览器按 PUT 直传 OSS；不感知存储后端）
+ * - wkr_md5_file       ← _wnd_md5_file（spark-md5 分块摘要，腾讯 COS 签名必需）
+ * - wkr_load_script / wkr_load_style ← wnd_load_script / wnd_load_style（按需加载裁剪库）
  * - wkr_inner_html     ← wnd_inner_html
  * - wkr_mount_vue      ← wnd_mount_vue（模块挂载 + 自动卸载，防反复切换泄漏）
  * - wkr_ajax_embed     ← wnd_ajax_embed（本项目最小版只处理 html 类型；可传 signal 供切模块取消，
@@ -197,6 +200,101 @@ async function wkr_query( query, params = {}, headers = {} ) {
 // 动作封装：与插件 wnd_ajax_action 同形，POST。主题动作同样只写 'extra/...'，失败一律抛。
 async function wkr_action( action, params = {}, headers = {} ) {
 	return wkr_request_api( wkr_resource_url( wkr_action_api, 'action', action ), params, 'POST', headers );
+}
+
+// 按需加载脚本/样式：与插件 wnd_load_script / wnd_load_style 同形，Promise 化以便 await。
+// cropper 与 spark-md5 只在图片上传真正用到时才从本站点 assets/lib 拉取。
+function wkr_load_script( src ) {
+	return new Promise( ( resolve, reject ) => {
+		const script = document.createElement( 'script' );
+		script.src = src;
+		script.onload = () => resolve();
+		script.onerror = () => reject( new Error( 'Failed to load script: ' + src ) );
+		document.head.appendChild( script );
+	} );
+}
+
+function wkr_load_style( href ) {
+	return new Promise( ( resolve, reject ) => {
+		const link = document.createElement( 'link' );
+		link.rel = 'stylesheet';
+		link.href = href;
+		link.onload = () => resolve();
+		link.onerror = () => reject( new Error( 'Failed to load style: ' + href ) );
+		document.head.appendChild( link );
+	} );
+}
+
+// 分块计算文件 md5（2MB 一块），对齐插件 _wnd_md5_file：腾讯 COS 直传签名要求
+// Content-MD5 参与签名头，缺省时签名与浏览器实际发送的头会对不上。
+async function wkr_md5_file( file ) {
+	if ( typeof SparkMD5 === 'undefined' ) {
+		await wkr_load_script( '/assets/lib/spark-md5.min.js' );
+	}
+
+	return new Promise( ( resolve, reject ) => {
+		const blobSlice = File.prototype.slice || File.prototype.mozSlice || File.prototype.webkitSlice;
+		const chunkSize = 2097152;
+		const chunkCount = Math.max( 1, Math.ceil( file.size / chunkSize ) );
+		const spark = new SparkMD5.ArrayBuffer();
+		const reader = new FileReader();
+		let currentChunk = 0;
+
+		reader.onload = ( event ) => {
+			spark.append( event.target.result );
+			currentChunk += 1;
+			if ( currentChunk < chunkCount ) {
+				readNextChunk();
+			} else {
+				resolve( spark.end() );
+			}
+		};
+		reader.onerror = ( event ) => reject( event );
+
+		function readNextChunk() {
+			const start = currentChunk * chunkSize;
+			const end = Math.min( start + chunkSize, file.size );
+			reader.readAsArrayBuffer( blobSlice.call( file, start, end ) );
+		}
+
+		readNextChunk();
+	} );
+}
+
+// 浏览器直传附件：先向统一签名动作取票据，再由浏览器按票据直传 OSS。
+// 服务器不接触文件二进制；票据的 upload_url / headers 由存储后端决定，前端不感知具体后端。
+// signData 支持 post_parent / meta_key / is_private，供表单把附件归属到文章或用户。
+async function wkr_upload_attachment( file, signData = {} ) {
+	const dotIndex = file.name.lastIndexOf( '.' );
+	const extension = dotIndex > -1 ? file.name.slice( dotIndex + 1 ).toLowerCase() : '';
+	const md5 = await wkr_md5_file( file );
+	const ticket = await wkr_action( 'attachment/sign-upload', {
+		extension: extension,
+		mime_type: file.type || 'application/octet-stream',
+		md5: md5,
+		post_parent: Number( signData.post_parent || 0 ),
+		meta_key: signData.meta_key || '',
+		is_private: !!signData.is_private,
+	} );
+
+	const response = await fetch( ticket.upload_url, {
+		method: 'PUT',
+		headers: ticket.headers || {},
+		body: file,
+		credentials: 'omit',
+	} );
+
+	if ( ! response.ok ) {
+		// 签名阶段已建附件记录；上传失败时清掉，避免留下孤立附件。清理失败不覆盖原始错误。
+		try {
+			await wkr_action( 'attachment/delete', { file_id: ticket.id } );
+		} catch ( cleanupError ) {
+			console.error( cleanupError );
+		}
+		throw new Error( 'Attachment upload failed (' + response.status + ')' );
+	}
+
+	return ticket;
 }
 
 // 与插件 wnd_inner_html 完全同形：innerHTML 塞入后，把节点里的 <script>

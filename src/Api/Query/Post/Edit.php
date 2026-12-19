@@ -14,6 +14,7 @@ use App\Http\HttpException;
 use App\Http\Request;
 use App\Permission\PostPermissionController;
 use App\Schema\PostTypes;
+use App\Service\AttachmentService;
 use App\Service\PostService;
 use function apply_filters;
 use function __;
@@ -28,8 +29,9 @@ use function maybe_unserialize;
  * 正式保存时由 insert 写动作落最终状态。未登录一律 401（匿名无法归属草稿）。
  *
  * 返回 post（主表行）、terms（已选 term，按分类法）、term_options（各分类法候选 term 的
- * 层级树）、meta（键到值，同键多行为数组）。缩略图 / 附件 URL / 页面模板依赖尚未实现的
- * 媒体层与模板系统，暂不输出；结果经 wkr_get_post_edit filter 供部署追加。
+ * 层级树）、meta（键到值，同键多行为数组），以及表单回填用的 thumbnail / file_id /
+ * file_url（附件 ID 存于 post meta，URL 由附件门面经 wkr_attachment_url 钩子生成）。
+ * 页面模板仍依赖模板系统，暂不输出；结果经 wkr_get_post_edit filter 供部署追加。
  *
  * 无 id 分支会创建或接管 auto-draft（写副作用），且结果依赖当前用户，禁用查询缓存。
  */
@@ -122,7 +124,7 @@ final class Edit extends QueryApi {
 	/**
 	 * 组装编辑上下文，末尾挂 wkr_get_post_edit filter（acceptedArgs=2 再收文章 ID）供部署追加。
 	 * @param int $postId 文章 ID
-	 * @return array{post: array<string, mixed>, terms: array<string, array<int, array<string, mixed>>>, term_options: array<string, array<int, array<string, mixed>>>, meta: array<string, mixed>}
+	 * @return array{post: array<string, mixed>, thumbnail: string, file_id: int, file_url: string, terms: array<string, array<int, array<string, mixed>>>, term_options: array<string, array<int, array<string, mixed>>>, meta: array<string, mixed>}
 	 */
 	private function editContext( int $postId ): array {
 		$post = ( new Posts() )->get( $postId );
@@ -133,15 +135,46 @@ final class Edit extends QueryApi {
 
 		$postType   = $this->contentTypeOf( $post );
 		$taxonomies = PostTypes::getTaxonomiesFor( $postType );
+		$meta        = $this->metaOf( $postId );
+		$thumbnailId = $this->metaId( $meta, '_thumbnail_id' );
+		$fileId      = $this->metaId( $meta, 'file' );
+		$thumbnail   = '';
+		$fileUrl     = '';
+
+		// 有附件 ID 才查附件表并走 URL 钩子，普通编辑不额外查询。
+		if ( $thumbnailId > 0 || $fileId > 0 ) {
+			$attachments = new AttachmentService();
+			$thumbnail   = $attachments->getAttachmentUrl( $thumbnailId );
+			$fileUrl     = $attachments->getAttachmentUrl( $fileId );
+		}
 
 		$data = array(
 			'post'         => $post,
+			'thumbnail'    => $thumbnail,
+			'file_id'      => $fileId,
+			'file_url'     => $fileUrl,
 			'terms'        => $this->termsOf( $postId, $taxonomies ),
 			'term_options' => $this->termOptions( $taxonomies ),
-			'meta'         => $this->metaOf( $postId ),
+			'meta'         => $meta,
 		);
 
 		return (array) apply_filters( 'wkr_get_post_edit', $data, $postId );
+	}
+
+	/**
+	 * 从 meta 映射里取附件 ID：同键多行时取第一行，非数字按未设置处理。
+	 *
+	 * @param array<string, mixed> $meta post meta 映射
+	 * @param string               $key  附件 ID 所在的 meta 键
+	 * @return int 附件 ID，0 表示未设置
+	 */
+	private function metaId( array $meta, string $key ): int {
+		$value = $meta[ $key ] ?? 0;
+		if ( is_array( $value ) ) {
+			$value = reset( $value );
+		}
+
+		return is_numeric( $value ) ? (int) $value : 0;
 	}
 
 	/**

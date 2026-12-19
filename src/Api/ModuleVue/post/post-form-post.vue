@@ -34,11 +34,12 @@
 </style>
 <div id="app-post-form" data-form-fallback="1" v-cloak>
 	<form ref="formRef" @submit.prevent="handle_submit" v-if="data_ready">
-		<!-- TODO: 缩略图 URL 依赖媒体层，Edit 接口暂不输出；_thumbnail_id 是附件 ID，不能当 URL，故不做伪绑定，组件显示占位 -->
 		<div class="field is-horizontal">
 			<div class="field-label is-normal"><label class="label">{{ current_type }}</label></div>
 			<div class="field-body">
-				<thumbnail-card :img-width="80" :img-height="60"></thumbnail-card>
+				<thumbnail-card :img-width="80" :img-height="60"
+					:crop-width="400" :crop-height="300"
+					:post-parent="post.ID" meta-key="_thumbnail_id" :thumbnail="thumbnail"></thumbnail-card>
 			</div>
 		</div>
 		<div class="field is-horizontal">
@@ -48,8 +49,8 @@
 			</div>
 		</div>
 
-		<!-- TODO: 付费附件上传未移植，价格字段仍写入 meta -->
-		<paid-content :price="meta.price || 0" :file_id="0" :file_url="''" @update:price="meta.price = $event"></paid-content>
+		<paid-content :post-parent="post.ID" :price="meta.price || 0" :file-id="file_id" :file-url="file_url"
+			@update:price="meta.price = $event"></paid-content>
 
 		<!-- 分类法字段由后端按当前 post_type 声明下发，层级项用联动下拉，非层级项用标签输入 -->
 		<div v-for="tax in taxonomy_fields" :key="tax.name" class="field is-horizontal">
@@ -116,7 +117,9 @@
 		}
 
 		get_meta_data() {
-			return { price: this.meta.price || 0 };
+			return {
+				price: this.meta.price,
+			};
 		}
 
 		get_term_data() {

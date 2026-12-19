@@ -12,10 +12,13 @@
  * - meta / term 的键直接用项目 Schema 声明的 taxonomy 名；层级分类法提交 term_taxonomy_id，
  *   非层级分类法提交 slug（对齐插件原版），与后端按 hierarchical 分流的值格式契约一致。
  *
+ * 文件上传：thumbnail-card / file-uploader 调用 wkr_upload_attachment，先从
+ * /api/action/attachment/sign-upload 取统一票据，再由浏览器按 PUT 直传 OSS；
+ * 附件 ID 由服务端写入 wnd_attachments 与文章 meta，前端不感知存储后端。
+ *
  * TODO（尚未移植的能力，留空但不发无效请求）：
- * - 文件上传：thumbnail-card / file-uploader 只展示已有 URL，上传与删除接口未落地；
  * - 富文本编辑器：rich-editor 暂为 textarea，TinyMCE 与正文内图片上传未落地；
- * - 付费附件：paid-content 的价格字段可用，附件上传与 SKU 弹窗未落地；
+ * - 付费附件：SKU 弹窗未落地；
  * - 提交结果链接：post/insert 只返回 ID，详情链接待 permalink 层下发。
  */
 
@@ -309,34 +312,237 @@ const TagsInput = {
 </div>`,
 };
 
-// ********************************* 缩略图（TODO：文件上传未移植，只展示已有 URL）
+// ********************************* 缩略图：浏览器直传 OSS，尺寸/比例不符时裁剪
 const ThumbnailCard = {
+	name: 'ThumbnailCard',
 	props: {
 		imgWidth: { type: Number, default: 100 },
 		imgHeight: { type: Number, default: 100 },
+		cropWidth: { type: Number, default: 300 },
+		cropHeight: { type: Number, default: 300 },
+		metaKey: { type: String, default: '_thumbnail_id' },
+		postParent: { type: Number, default: 0 },
 		thumbnail: { type: String, default: '' },
 	},
+	data() {
+		return { previewUrl: '', uploading: false, error: '', tempImageUrl: '', cropper: null, showCropModal: false };
+	},
+	mounted() {
+		this.injectStyles();
+	},
+	computed: {
+		thumbnailUrl() {
+			return this.previewUrl || this.thumbnail;
+		},
+	},
+	methods: {
+		triggerFileInput() {
+			this.$refs.fileInput.click();
+		},
+		handleFileChange( event ) {
+			const file = event.target.files[0];
+			event.target.value = '';
+			if ( ! file || ! file.type.startsWith( 'image/' ) ) {
+				this.error = 'Please choose an image file';
+				return;
+			}
+
+			this.error = '';
+			const reader = new FileReader();
+			reader.onload = ( e ) => this.inspectImage( e.target.result, file );
+			reader.readAsDataURL( file );
+		},
+		// 与原图展示尺寸同比且不超过裁剪输出尺寸时直接上传，否则进入裁剪。
+		inspectImage( dataUrl, file ) {
+			const image = new Image();
+			image.onload = () => {
+				const sameRatio = Math.abs( image.width / image.height - this.imgWidth / this.imgHeight ) < 0.01;
+				const withinSize = image.width <= this.cropWidth && image.height <= this.cropHeight;
+				if ( sameRatio && withinSize ) {
+					this.uploadImage( file );
+					return;
+				}
+				this.openCropper( dataUrl ).catch( ( error ) => {
+					this.error = ( error && error.message ) || 'Failed to load cropper';
+				} );
+			};
+			image.src = dataUrl;
+		},
+		async openCropper( dataUrl ) {
+			if ( typeof Cropper === 'undefined' ) {
+				await wkr_load_script( '/assets/lib/cropper/cropper.min.js' );
+				await wkr_load_style( '/assets/lib/cropper/cropper.min.css' );
+			}
+			this.tempImageUrl = dataUrl;
+			this.showCropModal = true;
+			this.$nextTick( () => {
+				this.cropper = new Cropper( this.$refs.cropImage, {
+					aspectRatio: this.imgWidth / this.imgHeight,
+					viewMode: 1,
+					autoCropArea: 1,
+				} );
+			} );
+		},
+		applyCrop() {
+			if ( ! this.cropper ) {
+				return;
+			}
+			const canvas = this.cropper.getCroppedCanvas( {
+				width: this.cropWidth,
+				height: this.cropHeight,
+			} );
+			canvas.toBlob( ( blob ) => {
+				this.uploadImage( new File( [ blob ], 'oss_file.webp', { type: 'image/webp' } ), blob );
+			}, 'image/webp' );
+			this.closeCropper();
+		},
+		cancelCrop() {
+			this.closeCropper();
+		},
+		closeCropper() {
+			if ( this.cropper ) {
+				this.cropper.destroy();
+				this.cropper = null;
+			}
+			this.showCropModal = false;
+		},
+		async uploadImage( file, blob = null ) {
+			this.uploading = true;
+			try {
+				const sign = await wkr_upload_attachment( file, {
+					post_parent: this.postParent,
+					meta_key: this.metaKey,
+				} );
+				// 裁剪后的 blob 立即可预览，避免等 OSS 链接生效；预览状态只留在组件内部。
+				this.previewUrl = blob ? URL.createObjectURL( blob ) : ( sign.signed_url || sign.url );
+			} catch ( error ) {
+				this.error = ( error && error.message ) || 'Upload failed';
+			} finally {
+				this.uploading = false;
+			}
+		},
+		injectStyles() {
+			const style = document.createElement( 'style' );
+			style.textContent = `
+.thumbnail-img {
+    object-fit: cover;
+    display: block;
+    cursor: pointer;
+}
+.thumbnail-img:hover {
+    border-color: #3273dc;
+}
+.thumbnail-drop-area {
+    border: 1px dashed #dbdbdb;
+    border-radius: 4px;
+    position: relative;
+    cursor: pointer;
+}
+.cropper-container {
+    max-height: 600px;
+    max-width: 800px;
+    overflow: hidden;
+}
+      `;
+			document.head.appendChild( style );
+		},
+	},
 	template: `
-<div style="width:100%">
-  <div class="thumbnail-drop-area" :style="{ width: imgWidth + 'px', height: imgHeight + 'px' }">
-    <img v-if="thumbnail" :src="thumbnail" style="object-fit:cover;display:block;cursor:pointer" :width="imgWidth" :height="imgHeight" />
-    <span v-else class="is-size-7 has-text-grey">TODO: thumbnail upload</span>
+<div class="thumbnail-card" style="width: 100%;">
+  <div class="thumbnail-drop-area" :style="{ width: imgWidth + 'px', height: imgHeight + 'px' }" @click="triggerFileInput">
+    <img v-if="thumbnailUrl" :src="thumbnailUrl" class="thumbnail-img" :width="imgWidth" :height="imgHeight" />
+    <input type="file" ref="fileInput" accept="image/*" @change="handleFileChange" style="display: none" />
+  </div>
+</div>
+<div class="modal" :class="{ 'is-active': showCropModal }">
+  <div class="modal-background" @click="cancelCrop"></div>
+  <div class="modal-card" style="width: auto; max-width: 90%;">
+    <section class="modal-card-body has-text-centered">
+      <i>双击裁剪 / Double-click to crop</i>
+      <div class="cropper-container" @dblclick="applyCrop">
+        <img :src="tempImageUrl" ref="cropImage" style="max-width: 100%;" />
+      </div>
+    </section>
   </div>
 </div>`,
 };
 
-// ********************************* 附件上传（TODO：上传/删除接口未移植，只展示已有 URL）
+// ********************************* 附件上传：浏览器直传 OSS
+let fileUploaderSeq = 0;
 const FileUploader = {
+	name: 'FileUploader',
 	props: {
-		file_id: { type: Number, default: 0 },
-		file_url: { type: String, default: '' },
+		postParent: { type: Number, default: 0 },
+		metaKey: { type: String, default: 'file' },
+		fileId: { type: Number, default: 0 },
+		fileUrl: { type: String, default: '' },
+		isPrivate: { type: Boolean, default: false },
+	},
+	data() {
+		fileUploaderSeq += 1;
+
+		return { inputId: 'wkr-file-' + fileUploaderSeq, currentId: this.fileId, currentUrl: this.fileUrl, uploading: false, error: '' };
+	},
+	watch: {
+		fileId( value ) { this.currentId = value; },
+		fileUrl( value ) { this.currentUrl = value; },
+	},
+	methods: {
+		async handleFileChange( event ) {
+			const file = event.target.files[0];
+			if ( ! file ) {
+				return;
+			}
+
+			this.error = '';
+			this.uploading = true;
+			try {
+				const sign = await wkr_upload_attachment( file, {
+					post_parent: this.postParent,
+					meta_key: this.metaKey,
+					is_private: this.isPrivate,
+				} );
+				this.currentId = sign.id;
+				this.currentUrl = sign.signed_url || sign.url;
+			} catch ( error ) {
+				this.error = ( error && error.message ) || 'Upload failed';
+			} finally {
+				this.uploading = false;
+				event.target.value = '';
+			}
+		},
+		async deleteFile() {
+			if ( ! this.currentId ) {
+				return;
+			}
+
+			this.error = '';
+			try {
+				await wkr_action( 'attachment/delete', {
+					file_id: this.currentId,
+					meta_key: this.metaKey,
+					post_parent: this.postParent,
+				} );
+				this.currentId = 0;
+				this.currentUrl = '';
+			} catch ( error ) {
+				this.error = ( error && error.message ) || 'Delete failed';
+			}
+		},
 	},
 	template: `
 <div class="file has-name is-fullwidth is-normal">
-  <div class="file-label">
+  <div class="file-label" style="cursor: default;">
+    <input type="file" :id="inputId" class="file file-input" @change="handleFileChange" />
+    <label class="file-cta is-clickable" :for="inputId">
+      <span class="file-icon"><i class="fa fa-upload"></i></span>
+    </label>
     <span class="file-name">
-      <a v-if="file_url" :href="file_url" target="_blank"><i class="fas fa-download"></i> ……</a>
-      <span v-else class="is-size-7 has-text-grey">TODO: file upload</span>
+      <a v-if="currentUrl" :href="currentUrl" target="_blank"><i class="fas fa-download"></i> ……</a>
+      <span v-else>……</span>
+      <span v-show="currentId" class="is-pulled-right">
+        <a class="delete is-medium" @click="deleteFile()" title="Delete"></a>
+      </span>
     </span>
   </div>
 </div>`,
@@ -360,11 +566,13 @@ const PostPriceInput = {
 
 // ********************************* 付费内容
 const PaidContent = {
+	name: 'PaidContent',
 	components: { PostPriceInput, FileUploader },
 	props: {
+		postParent: { type: Number, default: 0 },
 		price: { type: [Number, String], default: 0 },
-		file_id: { type: Number, default: 0 },
-		file_url: { type: String, default: '' },
+		fileId: { type: Number, default: 0 },
+		fileUrl: { type: String, default: '' },
 	},
 	emits: ['update:price'],
 	template: `
@@ -376,7 +584,7 @@ const PaidContent = {
         <post-price-input :model-value="price" @update:modelValue="$emit('update:price', $event)" />
       </div>
       <div class="column upload-field">
-        <file-uploader :file_id="file_id" :file_url="file_url" />
+        <file-uploader :post-parent="postParent" meta-key="file" :file-id="fileId" :file-url="fileUrl" is-private />
       </div>
     </div>
   </div>
@@ -409,6 +617,10 @@ class PostFormComponent extends VueClass {
 			meta: {},
 			terms: {},
 			term_options: {},
+
+			thumbnail: '',
+			file_id: 0,
+			file_url: '',
 
 			parent_node: this.parent_node,
 			action: this.action,
@@ -532,6 +744,11 @@ class PostFormComponent extends VueClass {
 		this.meta = data.meta || {};
 		this.terms = data.terms || {};
 		this.term_options = data.term_options || {};
+
+		// 附件 URL 由 Edit 查询按 option 中的 OSS 节点生成；meta 里只存附件 ID。
+		this.thumbnail = data.thumbnail || '';
+		this.file_id = Number( data.file_id || 0 );
+		this.file_url = data.file_url || '';
 
 		if ( this.post.post_title === 'Auto-draft' ) {
 			this.post.post_title = '';

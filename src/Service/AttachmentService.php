@@ -1,0 +1,194 @@
+<?php
+declare( strict_types=1 );
+
+namespace App\Service;
+
+use App\DB\Table\PostMeta;
+use App\DB\Table\UserMeta;
+use App\DB\Table\WndAttachments;
+use InvalidArgumentException;
+
+use function apply_filters;
+use function do_action;
+
+/**
+ * 附件领域门面：与存储后端无关，只认附件 ID 与相对文件路径。
+ *
+ * 对齐 wnd-frontend 的分工：附件表只存相对路径，归属由 post meta / user meta
+ * 记录；URL 如何生成、文件如何删除这两条扩展点交给 wkr_attachment_url /
+ * wkr_before_delete_attachment 钩子，由具体存储驱动实现。上传签名是 OSS 特有动作，
+ * 由上传动作直接调用存储驱动，不经门面。业务层只调用本门面，不感知 OSS。
+ */
+final class AttachmentService {
+	/**
+	 * 创建一件上传完成的附件：写附件记录并按归属写 meta，替换同键旧附件。
+	 *
+	 * @param string $filePath   相对上传目录的文件路径
+	 * @param string $mimeType   文件 MIME 类型
+	 * @param string $metaKey    归属 meta 键名，可留空（归属文章的正文图片不写 meta）
+	 * @param int    $postParent 归属文章 ID，0 表示归属用户
+	 * @param int    $userId     归属用户 ID
+	 * @return int 新附件记录 ID
+	 */
+	public function createAttachment( string $filePath, string $mimeType, string $metaKey, int $postParent, int $userId ): int {
+		$this->validateOwnership( $postParent, $userId, $metaKey );
+
+		$attachmentId = ( new WndAttachments() )->insert( array(
+			'post_id'    => $postParent,
+			'user_id'    => $userId,
+			'file_path'  => $filePath,
+			'mime_type'  => $mimeType,
+			'meta_key'   => $metaKey,
+			'created_at' => time(),
+		) );
+
+		if ( $attachmentId <= 0 ) {
+			throw new InvalidArgumentException( 'Failed to create attachment record' );
+		}
+
+		$this->attachToOwner( $postParent, $userId, $metaKey, $attachmentId );
+
+		return $attachmentId;
+	}
+
+	/**
+	 * 由附件 ID 取可访问 URL：先把相对路径拼成默认 URL，再交给 URL 钩子改写。
+	 *
+	 * 默认 URL 供本地存储直用（相对路径），OSS 驱动会在钩子里换成节点地址或私有签名链接。
+	 *
+	 * @param int $attachmentId 附件记录 ID
+	 * @return string 附件 URL，记录不存在返回空串
+	 */
+	public function getAttachmentUrl( int $attachmentId ): string {
+		if ( $attachmentId <= 0 ) {
+			return '';
+		}
+
+		$attachment = ( new WndAttachments() )->get( $attachmentId );
+		if ( $attachment === null ) {
+			return '';
+		}
+
+		$filePath = (string) $attachment['file_path'];
+		if ( $filePath === '' ) {
+			return '';
+		}
+
+		$url = '/' . ltrim( $filePath, '/' );
+
+		return (string) apply_filters( 'wkr_attachment_url', $url, $attachment );
+	}
+
+	/**
+	 * 删除附件：先通知存储驱动删物理文件，再删记录并清归属 meta。
+	 *
+	 * 记录删除是驱动无关的固定动作；物理文件删除交给 wkr_before_delete_attachment，
+	 * 没有挂载驱动时记录仍会被清掉，不会留下孤立记录。归属 meta 的清理对齐插件
+	 * wnd_delete_file 回调：meta_key 为空（正文内图片）时不写 meta，无需清理。
+	 *
+	 * @param int $attachmentId 附件记录 ID
+	 * @return void
+	 */
+	public function deleteAttachment( int $attachmentId ): void {
+		if ( $attachmentId <= 0 ) {
+			return;
+		}
+
+		$attachments = new WndAttachments();
+		$attachment  = $attachments->get( $attachmentId );
+		if ( $attachment === null ) {
+			return;
+		}
+
+		do_action( 'wkr_before_delete_attachment', $attachment );
+		$attachments->delete( array( 'ID' => $attachmentId ) );
+		$this->detachFromOwner( $attachment );
+	}
+
+	/**
+	 * 清理指向被删附件的归属 meta，避免 meta 残留指向已不存在的附件。
+	 *
+	 * 与 attachToOwner 对称：post_parent 大于零删 post meta，否则删 user meta。
+	 *
+	 * @param array<string, mixed> $attachment 已删除的附件记录
+	 * @return void
+	 */
+	private function detachFromOwner( array $attachment ): void {
+		$metaKey = (string) ( $attachment['meta_key'] ?? '' );
+		if ( $metaKey === '' ) {
+			return;
+		}
+
+		$postParent = (int) ( $attachment['post_id'] ?? 0 );
+		$ownerId    = $postParent > 0 ? $postParent : (int) ( $attachment['user_id'] ?? 0 );
+		if ( $ownerId <= 0 ) {
+			return;
+		}
+
+		$meta = $postParent > 0 ? new PostMeta() : new UserMeta();
+		$meta->deleteValue( $ownerId, $metaKey );
+	}
+
+	/**
+	 * 生成一条相对文件路径：只按日期分目录，文件名带用户标识防碰撞。
+	 *
+	 * @param string $extension 小写扩展名
+	 * @param int    $userId    归属用户 ID
+	 * @return string 相对上传目录的文件路径
+	 */
+	public function generateFilePath( string $extension, int $userId ): string {
+		return gmdate( 'Y/m/d/' ) . uniqid( 'wkr-' ) . '_' . $userId . '.' . $extension;
+	}
+
+	/**
+	 * 校验附件归属，避免孤立附件：必须有归属对象，且归属用户时必须有 meta key。
+	 *
+	 * 对齐插件 Wnd_Upload_File::check() 的两条约束：
+	 * 1. post_parent 与 user_id 不可同时为空（必须有归属对象）；
+	 * 2. post_parent 与 meta_key 不可同时为空（归属用户时无 meta key 即为孤立）。
+	 * 因此归属文章（post_parent>0）时 meta_key 可为空——正文内图片不写 meta；
+	 * 归属用户时则必须给出 meta_key（如头像 avatar）。临时节点签名不写附件记录，不受此约束。
+	 *
+	 * @param int    $postParent 归属文章 ID
+	 * @param int    $userId     归属用户 ID
+	 * @param string $metaKey    归属 meta 键名
+	 * @return void
+	 * @throws InvalidArgumentException 无归属对象，或归属用户且无 meta key 时中断
+	 */
+	private function validateOwnership( int $postParent, int $userId, string $metaKey ): void {
+		if ( $postParent <= 0 && $userId <= 0 ) {
+			throw new InvalidArgumentException( 'post_id and user_id cannot both be empty' );
+		}
+		if ( $postParent <= 0 && $metaKey === '' ) {
+			throw new InvalidArgumentException( 'post_parent and meta_key cannot both be empty' );
+		}
+	}
+
+	/**
+	 * 把附件 ID 写入归属对象（文章或用户）的 meta，并清掉同键旧附件。
+	 *
+	 * post_parent 大于零时归属文章写 post meta，否则归属用户写 user meta（头像等资料场景）。
+	 * 替换前经门面删除旧附件，触发存储驱动清理物理文件。
+	 *
+	 * @param int    $postParent   归属文章 ID，0 表示归属用户
+	 * @param int    $userId       归属用户 ID
+	 * @param string $metaKey      meta 键名
+	 * @param int    $attachmentId 新附件 ID
+	 * @return void
+	 */
+	private function attachToOwner( int $postParent, int $userId, string $metaKey, int $attachmentId ): void {
+		if ( $metaKey === '' ) {
+			return;
+		}
+
+		$meta    = $postParent > 0 ? new PostMeta() : new UserMeta();
+		$ownerId = $postParent > 0 ? $postParent : $userId;
+		$oldId   = (int) $meta->getValue( $ownerId, $metaKey );
+
+		if ( $oldId > 0 && $oldId !== $attachmentId ) {
+			$this->deleteAttachment( $oldId );
+		}
+
+		$meta->setValue( $ownerId, $metaKey, $attachmentId );
+	}
+}
