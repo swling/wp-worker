@@ -7,6 +7,7 @@ use App\Http\HttpException;
 use App\Http\Request;
 use App\Permission\PostPermissionController;
 use App\Service\PostService;
+use App\Service\PostWriteData;
 use function __;
 
 /**
@@ -162,11 +163,11 @@ final class Insert extends ActionApiPost {
 	}
 
 	/**
-	 * 把分区拼成 Service 期望的输入：post 字段平铺，meta 与 term 分别落到 meta、terms 键。
+	 * 把分区拼成 Service 的值对象：post 字段平铺，meta 原样、term 改名为 terms。
 	 * @param array<string, mixed> $input
-	 * @return array<string, mixed>
+	 * @return PostWriteData
 	 */
-	private function toServiceInput( array $input ): array {
+	private function toServiceInput( array $input ): PostWriteData {
 		$data = (array) $input['post'];
 
 		// 分区为 null 表示请求未提交、保持不动；空数组表示显式清空，需透传给 Service。
@@ -177,6 +178,6 @@ final class Insert extends ActionApiPost {
 			$data['terms'] = $input['term'];
 		}
 
-		return $data;
+		return PostWriteData::createFromFields( $data );
 	}
 }

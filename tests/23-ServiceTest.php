@@ -14,6 +14,7 @@ use App\DB\Table\Users;
 use App\DB\Table\WndAuths;
 use App\DB\Table\Wpdb;
 use App\Service\PostService;
+use App\Service\PostWriteData;
 use App\Service\OptionService;
 use App\Service\TermService;
 use App\Service\UserService;
@@ -109,11 +110,13 @@ test( 'PostService 新建时清洗字段并写入 meta、term 关联', function 
 	$service = new PostService();
 
 	$postId = $service->create(
-		array(
-			'post_title'        => '  Hello  ',
-			'post_author'       => '7',
-			'meta'              => array( 'views' => 3 ),
-			'term_taxonomy_ids' => array( 2, 2, -1 ),
+		PostWriteData::createFromFields(
+			array(
+				'post_title'        => '  Hello  ',
+				'post_author'       => '7',
+				'meta'              => array( 'views' => 3 ),
+				'term_ids'          => array( 2, 2, -1 ),
+			)
 		)
 	);
 
@@ -127,12 +130,23 @@ test( 'PostService 新建时清洗字段并写入 meta、term 关联', function 
 	assertSame( 1, count( ( new TermRelationships() )->select( array( 'object_id' => $postId ) ) ) );
 } );
 
+test( 'PostWriteData 拼错字段名立即报错，不再静默丢弃', function (): void {
+	assertThrows(
+		InvalidArgumentException::class,
+		static fn () => PostWriteData::createFromFields( array( 'post_titl' => 'Typo' ) )
+	);
+	assertThrows(
+		InvalidArgumentException::class,
+		static fn () => PostWriteData::createFromFields( array( 'term_taxonomy_id' => array( 1 ) ) )
+	);
+} );
+
 test( 'PostService 更新只改传入字段，删除清理关联与 meta', function (): void {
 	serviceFixture();
 	$service = new PostService();
-	$postId  = $service->create( array( 'post_title' => 'First' ) );
+	$postId  = $service->create( PostWriteData::createFromFields( array( 'post_title' => 'First' ) ) );
 
-	$service->update( $postId, array( 'post_excerpt' => ' Excerpt ' ) );
+	$service->update( $postId, PostWriteData::createFromFields( array( 'post_excerpt' => ' Excerpt ' ) ) );
 	$post = ( new Posts() )->get( $postId );
 	assertSame( 'First', $post['post_title'] );
 	assertSame( 'Excerpt', $post['post_excerpt'] );
@@ -288,22 +302,24 @@ test( 'PostService 生成并唯一化 post_name', function (): void {
 	$service = new PostService();
 	$posts   = new Posts();
 
-	$first = $service->create( array( 'post_title' => 'Hello World!' ) );
+	$first = $service->create( PostWriteData::createFromFields( array( 'post_title' => 'Hello World!' ) ) );
 	assertSame( 'hello-world', $posts->get( $first )['post_name'] );
 
-	$second = $service->create( array( 'post_title' => 'Hello World!' ) );
+	$second = $service->create( PostWriteData::createFromFields( array( 'post_title' => 'Hello World!' ) ) );
 	assertSame( 'hello-world-2', $posts->get( $second )['post_name'] );
 
-	$chinese = $service->create( array( 'post_title' => '中文 标题' ) );
+	$chinese = $service->create( PostWriteData::createFromFields( array( 'post_title' => '中文 标题' ) ) );
 	assertSame( '中文-标题', $posts->get( $chinese )['post_name'] );
 
-	$service->update( $first, array( 'post_name' => 'Custom Name' ) );
+	$service->update( $first, PostWriteData::createFromFields( array( 'post_name' => 'Custom Name' ) ) );
 	assertSame( 'custom-name', $posts->get( $first )['post_name'] );
 
 	$empty = $service->create(
-		array(
-			'post_title' => 'Empty Slug',
-			'post_name'  => '',
+		PostWriteData::createFromFields(
+			array(
+				'post_title' => 'Empty Slug',
+				'post_name'  => '',
+			)
 		)
 	);
 	assertTrue( $posts->get( $empty )['post_name'] !== '' );
@@ -352,14 +368,16 @@ test( '文章关联变更后 term_taxonomy.count 同步刷新', function (): voi
 	$secondTerm = $termService->create( array( 'taxonomy' => 'category', 'name' => 'Tips' ) );
 
 	$postId = $service->create(
-		array(
-			'post_title'        => 'Post',
-			'term_taxonomy_ids' => array( $firstTerm ),
+		PostWriteData::createFromFields(
+			array(
+				'post_title'        => 'Post',
+				'term_ids'          => array( $firstTerm ),
+			)
 		)
 	);
 	assertSame( 1, $termTaxonomies->get( $firstTerm )['count'] );
 
-	$service->update( $postId, array( 'term_taxonomy_ids' => array( $secondTerm ) ) );
+	$service->update( $postId, PostWriteData::createFromFields( array( 'term_ids' => array( $secondTerm ) ) ) );
 	assertSame( 0, $termTaxonomies->get( $firstTerm )['count'] );
 	assertSame( 1, $termTaxonomies->get( $secondTerm )['count'] );
 
@@ -395,13 +413,13 @@ test( 'PostService 新建与更新填充日期字段', function (): void {
 	$service = new PostService();
 	$posts   = new Posts();
 
-	$postId = $service->create( array( 'post_title' => 'Dated' ) );
+	$postId = $service->create( PostWriteData::createFromFields( array( 'post_title' => 'Dated' ) ) );
 	$post   = $posts->get( $postId );
 	assertSame( 19, strlen( $post['post_date'] ) );
 	assertSame( 19, strlen( $post['post_date_gmt'] ) );
 	assertSame( $post['post_date'], $post['post_modified'] );
 
-	$service->update( $postId, array( 'post_title' => 'Updated' ) );
+	$service->update( $postId, PostWriteData::createFromFields( array( 'post_title' => 'Updated' ) ) );
 	$updated = $posts->get( $postId );
 	assertSame( $post['post_date'], $updated['post_date'] );
 	assertSame( 19, strlen( $updated['post_modified'] ) );
@@ -466,9 +484,11 @@ test( 'PostService 的 terms 分组只保留归属该分类法的 ID', function 
 	$tagId      = $termService->create( array( 'taxonomy' => 'post_tag', 'name' => 'Featured' ) );
 
 	$postId = $service->create(
-		array(
-			'post_title' => 'Post',
-			'terms'      => array( 'category' => array( $categoryId, $tagId ) ),
+		PostWriteData::createFromFields(
+			array(
+				'post_title' => 'Post',
+				'terms'      => array( 'category' => array( $categoryId, $tagId ) ),
+			)
 		)
 	);
 	$relations = ( new TermRelationships() )->select( array( 'object_id' => $postId ) );

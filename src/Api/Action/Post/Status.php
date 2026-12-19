@@ -8,6 +8,7 @@ use App\Http\Request;
 use App\Permission\PostPermissionController;
 use App\Schema\PostStatuses;
 use App\Service\PostService;
+use App\Service\PostWriteData;
 use function __;
 
 /**
@@ -84,7 +85,7 @@ final class Status extends ActionApiPost {
 			return array( 'ID' => $sourceId, 'post_status' => $status );
 		}
 
-		$service->update( $id, array( 'post_status' => $status ), $this->post );
+		$service->update( $id, PostWriteData::createFromFields( array( 'post_status' => $status ) ), $this->post );
 
 		return array( 'ID' => $id, 'post_status' => $status );
 	}

@@ -14,58 +14,42 @@ use function maybe_unserialize;
 /**
  * 文章写入服务：一次写入覆盖 post 核心列、postmeta 与 term 关联。
  *
- * 只接收清洗前的字段数组，不判权限、不做流程控制（status / 发布判定在动作层）、
+ * 只接收 PostWriteData 值对象，不判权限、不做流程控制（status / 发布判定在动作层）、
  * 不组 HTTP 响应；实体不存在与写入失败抛 LogicException，必填字段缺失抛 InvalidArgumentException。
+ * 字段清洗（trim / 整数强转 / 白名单）已在值对象构造时完成，本类只读属性并落库。
  */
 final class PostService extends AbstractService {
-	/** @var array<int, string> */
-	private const POST_COLUMNS = array(
-		'post_author',
-		'post_date',
-		'post_date_gmt',
-		'post_content',
-		'post_title',
-		'post_excerpt',
-		'post_status',
-		'post_password',
-		'post_name',
-		'post_modified',
-		'post_modified_gmt',
-		'post_parent',
-		'menu_order',
-		'post_type',
-		'post_mime_type',
-	);
-
-	/** @var array<int, string> */
-	private const INTEGER_COLUMNS = array( 'post_author', 'post_parent', 'menu_order' );
 
 	/**
 	 * 新建文章及其 meta、term 关联。
 	 *
-	 * @param array<string, mixed> $data post 字段，meta 与 term_taxonomy_ids / terms 为可选键
+	 * @param PostWriteData $data post 字段，meta 与 term_ids / terms 为可选属性
 	 * @return int 新文章 ID
 	 */
-	public function create( array $data ): int {
+	public function create( PostWriteData $data ): int {
+		// 补默认值后校验必填项，标题为空直接拒绝。
 		$postData = $this->normalizePostData( $data, true );
 		if ( ( $postData['post_title'] ?? '' ) === '' ) {
 			throw new InvalidArgumentException( 'post_title is required' );
 		}
 
+		// 用提交名或标题做 slug，再按类型与父级去重。
 		$slug = $this->sanitizeSlug( $postData['post_name'] ?? $postData['post_title'] );
 		if ( $slug === '' ) {
 			$slug = uniqid();
 		}
 		$postType = (string) ( $postData['post_type'] ?? 'post' );
 		$parent   = (int) ( $postData['post_parent'] ?? 0 );
-		$postData['post_name'] = $this->uniquePostSlug( $slug, $postType, $parent, 0 );
+		$postData['post_name'] = $this->buildUniquePostSlug( $slug, $postType, $parent, 0 );
 
+		// 主表落库失败即终止，避免留下没有正文的孤儿附属数据。
 		$postId = ( new Posts() )->insert( $postData );
 		if ( $postId <= 0 ) {
 			throw new LogicException( 'Failed to insert post' );
 		}
 
-		$this->writeMeta( $postId, $data['meta'] ?? null );
+		// 主表成功后再写附属数据；null 分区跳过、term 分区按名称或 ID 解析。
+		$this->writeMeta( $postId, $data->meta );
 		$this->writeTerms( $postId, $data );
 
 		return $postId;
@@ -85,6 +69,7 @@ final class PostService extends AbstractService {
 	public function getDraft( int $userId, string $postType ): int {
 		$posts = new Posts();
 
+		// 策略一：复用当前用户最早的 auto-draft，只重置标题。
 		$own = $posts->select(
 			array(
 				'post_status' => 'auto-draft',
@@ -103,6 +88,7 @@ final class PostService extends AbstractService {
 			return $postId;
 		}
 
+		// 策略二：接管他人超过一天未编辑的草稿，改归属并清空其全部 meta。
 		$cutoff = date( 'Y-m-d H:i:s', time() - 86400 );
 		$stale = $posts->select(
 			array(
@@ -127,16 +113,19 @@ final class PostService extends AbstractService {
 			return $postId;
 		}
 
+		// 策略三：全站无可用草稿，新建一篇 auto-draft。
 		$postData = $this->normalizePostData(
-			array(
-				'post_title'  => 'Auto-draft',
-				'post_type'   => $postType,
-				'post_author' => $userId,
-				'post_status' => 'auto-draft',
+			PostWriteData::createFromFields(
+				array(
+					'post_title'  => 'Auto-draft',
+					'post_type'   => $postType,
+					'post_author' => $userId,
+					'post_status' => 'auto-draft',
+				)
 			),
 			true
 		);
-		$postData['post_name'] = $this->uniquePostSlug( uniqid(), $postType, 0, 0 );
+		$postData['post_name'] = $this->buildUniquePostSlug( uniqid(), $postType, 0, 0 );
 
 		$postId = $posts->insert( $postData );
 		if ( $postId <= 0 ) {
@@ -149,19 +138,21 @@ final class PostService extends AbstractService {
 	/**
 	 * 更新文章核心列；meta 与 term 只在传入对应键时改写。
 	 *
-	 * @param int                  $postId   文章 ID
-	 * @param array<string, mixed> $data     待更新字段
-	 * @param array<string, mixed> $existing 调用方已读出的文章行（如动作层为权限判断读过）；
-	 *                                       缺省时由本方法自查，避免同一请求重复查询
+	 * @param int           $postId   文章 ID
+	 * @param PostWriteData $data     待更新字段
+	 * @param ?array        $existing 调用方已读出的文章行（如动作层为权限判断读过）；
+	 *                                缺省时由本方法自查，避免同一请求重复查询
 	 * @return int posts 表受影响行数
 	 */
-	public function update( int $postId, array $data, ?array $existing = null ): int {
+	public function update( int $postId, PostWriteData $data, ?array $existing = null ): int {
+		// 原文可由调用方带入复用，缺省时自查，避免同一请求重复查询。
 		$posts    = new Posts();
 		$existing ??= $posts->get( $postId );
 		if ( $existing === null ) {
 			throw new LogicException( 'Post not found' );
 		}
 
+		// 有核心列更新时补修改时间，slug 变更后按类型与父级重新去重。
 		$postData = $this->normalizePostData( $data, false );
 		if ( $postData !== array() ) {
 			if ( ! array_key_exists( 'post_modified', $postData ) ) {
@@ -176,16 +167,18 @@ final class PostService extends AbstractService {
 			if ( $slug !== '' ) {
 				$postType = (string) ( $postData['post_type'] ?? $existing['post_type'] );
 				$parent   = (int) ( $postData['post_parent'] ?? $existing['post_parent'] );
-				$postData['post_name'] = $this->uniquePostSlug( $slug, $postType, $parent, $postId );
+				$postData['post_name'] = $this->buildUniquePostSlug( $slug, $postType, $parent, $postId );
 			}
 		}
 
+		// 核心列落库，无列变更时不碰主表。
 		$affected = $postData === array() ? 0 : $posts->update( $postData, array( 'ID' => $postId ) );
 
-		if ( array_key_exists( 'meta', $data ) ) {
-			$this->writeMeta( $postId, $data['meta'] );
+		// 附属数据按分区独立处理，null 表示本次不动。
+		if ( $data->meta !== null ) {
+			$this->writeMeta( $postId, $data->meta );
 		}
-		if ( array_key_exists( 'term_taxonomy_ids', $data ) || array_key_exists( 'terms', $data ) ) {
+		if ( $data->termIds !== null || $data->terms !== null ) {
 			$this->writeTerms( $postId, $data );
 		}
 
@@ -204,7 +197,8 @@ final class PostService extends AbstractService {
 			throw new LogicException( 'Post not found' );
 		}
 
-		$termTaxonomyIds = $this->termTaxonomyIds( $postId );
+		// 先记下关联 ID，再清 meta 与关联，最后按旧 ID 刷新 term 计数。
+		$termTaxonomyIds = $this->getTermTaxonomyIds( $postId );
 		( new PostMeta() )->delete( array( 'post_id' => $postId ) );
 		( new TermRelationships() )->deleteByObject( $postId );
 		$this->refreshTermCounts( $termTaxonomyIds );
@@ -219,22 +213,24 @@ final class PostService extends AbstractService {
 	 * 正文不直接覆盖原文，而是写进 post_type=revision、post_parent=原文 的副本，等审核通过再恢复。
 	 * 副本的作者沿用原文，保证对象级 edit_post 判断与原文一致。
 	 *
-	 * @param int                  $sourcePostId 原文 ID
-	 * @param array<string, mixed> $data         待写入的正文与 meta / term
-	 * @param array<string, mixed> $existing     调用方已读出的原文行，避免重复查询
+	 * @param int           $sourcePostId 原文 ID
+	 * @param PostWriteData $data         待写入的正文与 meta / term
+	 * @param ?array        $existing     调用方已读出的原文行，避免重复查询
 	 * @return int revision ID
 	 */
-	public function saveRevision( int $sourcePostId, array $data, ?array $existing = null ): int {
+	public function saveRevision( int $sourcePostId, PostWriteData $data, ?array $existing = null ): int {
+		// 原文可由调用方带入复用，副本作者沿用原文以保持对象级权限判断一致。
 		$source = $existing ?? ( new Posts() )->get( $sourcePostId );
 		if ( $source === null ) {
 			throw new LogicException( 'Post not found' );
 		}
 
-		$revisionData = array(
+		// 正文取提交值、缺省回落原文，状态固定 pending、父级指向原文。
+		$revisionFields = array(
 			'post_author'  => (int) $source['post_author'],
-			'post_title'   => $data['post_title'] ?? $source['post_title'],
-			'post_content' => $data['post_content'] ?? $source['post_content'],
-			'post_excerpt' => $data['post_excerpt'] ?? $source['post_excerpt'],
+			'post_title'   => $data->postTitle ?? $source['post_title'],
+			'post_content' => $data->postContent ?? $source['post_content'],
+			'post_excerpt' => $data->postExcerpt ?? $source['post_excerpt'],
 			'post_status'  => 'pending',
 			'post_parent'  => $sourcePostId,
 			'post_type'    => 'revision',
@@ -242,14 +238,16 @@ final class PostService extends AbstractService {
 		);
 
 		// 只有调用方确实带了分区才透传，避免 null 被 update() 当成清空指令。
-		if ( array_key_exists( 'meta', $data ) ) {
-			$revisionData['meta'] = $data['meta'];
+		if ( $data->meta !== null ) {
+			$revisionFields['meta'] = $data->meta;
 		}
-		if ( array_key_exists( 'terms', $data ) ) {
-			$revisionData['terms'] = $data['terms'];
+		if ( $data->terms !== null ) {
+			$revisionFields['terms'] = $data->terms;
 		}
+		$revisionData = PostWriteData::createFromFields( $revisionFields );
 
-		$revisionId = $this->latestRevisionId( $sourcePostId );
+		// 同原文只留一条 pending 副本：有则覆盖最新那条，无则新建。
+		$revisionId = $this->findLatestRevisionId( $sourcePostId );
 		if ( $revisionId > 0 ) {
 			$this->update( $revisionId, $revisionData );
 
@@ -270,6 +268,7 @@ final class PostService extends AbstractService {
 	 * @return int 原文 ID
 	 */
 	public function restoreRevision( int $revisionId, string $status ): int {
+		// 先校验副本类型，再从 parent 定位原文并确认存在。
 		$revision = ( new Posts() )->get( $revisionId );
 		if ( $revision === null || (string) $revision['post_type'] !== 'revision' ) {
 			throw new LogicException( 'Revision not found' );
@@ -281,14 +280,18 @@ final class PostService extends AbstractService {
 			throw new LogicException( 'Post not found' );
 		}
 
-		$data = array(
-			'post_title'        => $revision['post_title'],
-			'post_content'      => $revision['post_content'],
-			'post_excerpt'      => $revision['post_excerpt'],
-			'post_status'       => $status,
-			'meta'              => $this->revisionMeta( $revisionId ),
-			'term_taxonomy_ids' => $this->termTaxonomyIds( $revisionId ),
+		// 正文、meta、分类整组取自副本，状态由调用方指定。
+		$data = PostWriteData::createFromFields(
+			array(
+				'post_title'        => $revision['post_title'],
+				'post_content'      => $revision['post_content'],
+				'post_excerpt'      => $revision['post_excerpt'],
+				'post_status'       => $status,
+				'meta'              => $this->loadRevisionMeta( $revisionId ),
+				'term_ids'          => $this->getTermTaxonomyIds( $revisionId ),
+			)
 		);
+		// 恢复原文后删除副本，其 meta 与关联由 delete 一并清理。
 		$this->update( $sourcePostId, $data, $source );
 		$this->delete( $revisionId );
 
@@ -300,7 +303,7 @@ final class PostService extends AbstractService {
 	 * @param int $sourcePostId 原文 ID
 	 * @return int revision ID，无副本为 0
 	 */
-	private function latestRevisionId( int $sourcePostId ): int {
+	private function findLatestRevisionId( int $sourcePostId ): int {
 		$rows = ( new Posts() )->select(
 			array(
 				'post_parent' => $sourcePostId,
@@ -319,7 +322,7 @@ final class PostService extends AbstractService {
 	 * @param int $revisionId revision ID
 	 * @return array<string, mixed> meta 键到值的映射
 	 */
-	private function revisionMeta( int $revisionId ): array {
+	private function loadRevisionMeta( int $revisionId ): array {
 		$rows = ( new PostMeta() )->select( array( 'post_id' => $revisionId ), array( 'meta_key', 'meta_value' ) );
 
 		$meta = array();
@@ -332,24 +335,18 @@ final class PostService extends AbstractService {
 	}
 
 	/**
-	 * 按白名单清洗 post 核心列，新建时补默认状态与类型。
+	 * 取值对象的核心列；字段清洗已在值对象构造时完成，这里只补新建默认值。
 	 *
-	 * @param array<string, mixed> $data    原始输入
-	 * @param bool                 $isCreate 是否为新建
-	 * @return array<string, mixed> 可写入 posts 表的字段
+	 * @param PostWriteData $data     写入数据
+	 * @param bool          $isCreate 是否为新建
+	 * @return array<string, string|int> 可写入 posts 表的字段
 	 */
-	private function normalizePostData( array $data, bool $isCreate ): array {
-		$result = array();
-		foreach ( self::POST_COLUMNS as $column ) {
-			if ( ! array_key_exists( $column, $data ) ) {
-				continue;
-			}
-			$result[ $column ] = in_array( $column, self::INTEGER_COLUMNS, true )
-				? $this->normalizeInteger( $data[ $column ] )
-				: $this->normalizeText( $data[ $column ] );
-		}
+	private function normalizePostData( PostWriteData $data, bool $isCreate ): array {
+		$result = $data->buildPostColumns();
 
+		// 清洗已在值对象完成，这里只补新建时才需要的默认值。
 		if ( $isCreate ) {
+			// 状态与类型缺省为 pending / post。
 			if ( ! array_key_exists( 'post_status', $result ) ) {
 				$result['post_status'] = 'pending';
 			}
@@ -357,6 +354,7 @@ final class PostService extends AbstractService {
 				$result['post_type'] = 'post';
 			}
 
+			// 四个时间列统一取当前时刻，本地与 GMT 各一对。
 			$now = date( 'Y-m-d H:i:s' );
 			$gmt = gmdate( 'Y-m-d H:i:s' );
 			if ( ( $result['post_date'] ?? '' ) === '' ) {
@@ -379,12 +377,12 @@ final class PostService extends AbstractService {
 	/**
 	 * 写入文章 meta：其值由 Meta 表类负责序列化。
 	 *
-	 * @param int   $postId 文章 ID
-	 * @param mixed $meta   键到值的映射
+	 * @param int                  $postId 文章 ID
+	 * @param ?array<string, mixed> $meta   键到值的映射
 	 * @return void 无返回值
 	 */
-	private function writeMeta( int $postId, mixed $meta ): void {
-		if ( ! is_array( $meta ) ) {
+	private function writeMeta( int $postId, ?array $meta ): void {
+		if ( $meta === null ) {
 			return;
 		}
 
@@ -397,28 +395,29 @@ final class PostService extends AbstractService {
 	}
 
 	/**
-	 * 写入文章分类关联：接受 term_taxonomy_id 列表或按分类法分组的列表。
-	 * 分组值允许混用已有 ID 与分类项名称：ID 按归属过滤，名称经 TermService 复用或新建。
+	 * 写入文章分类关联：接受已解析的关联 ID 列表，或按分类法分组的值列表。
+	 * 分组值按 hierarchical 分流：层级分类法的值当 ID 按归属过滤，非层级的值当 slug 或名称复用或新建。
 	 *
-	 * @param int                  $postId 文章 ID
-	 * @param array<string, mixed> $data   原始输入
+	 * @param int           $postId 文章 ID
+	 * @param PostWriteData $data   写入数据
 	 * @return void 无返回值
 	 */
-	private function writeTerms( int $postId, array $data ): void {
-		$termTaxonomyIds = $this->normalizeIdList( $data['term_taxonomy_ids'] ?? null );
-		$terms           = $data['terms'] ?? null;
+	private function writeTerms( int $postId, PostWriteData $data ): void {
+		// 两类输入：已解析的关联 ID、按分类法分组的值。
+		$termInput       = $data->getTermInput();
+		$termTaxonomyIds = $this->normalizeIdList( $termInput['termIds'] );
+		$terms           = $termInput['terms'];
 
+		// 分组值交由 TermService 按分类法的值格式解析为关联 ID。
 		if ( is_array( $terms ) ) {
+			$termService = new TermService();
 			foreach ( $terms as $taxonomy => $values ) {
-				$taxonomyName    = (string) $taxonomy;
-				$candidates      = $this->normalizeIdList( $values );
-				$termTaxonomyIds = array_merge( $termTaxonomyIds, $this->filterIdsByTaxonomy( $candidates, $taxonomyName ) );
-				$termTaxonomyIds = array_merge( $termTaxonomyIds, $this->resolveTermNames( $values, $taxonomyName ) );
+				$termTaxonomyIds = array_merge( $termTaxonomyIds, $termService->resolveTermIds( (array) $values, (string) $taxonomy ) );
 			}
 		}
 
 		// 关联集合未变化时跳过整段替换，避免无意义的 DELETE / INSERT 与 count 刷新。
-		$oldIds = $this->termTaxonomyIds( $postId );
+		$oldIds = $this->getTermTaxonomyIds( $postId );
 		$newIds = array_values( array_unique( $termTaxonomyIds ) );
 
 		$oldSorted = $oldIds;
@@ -430,62 +429,9 @@ final class PostService extends AbstractService {
 			return;
 		}
 
+		// 整组替换关联，并刷新新旧两侧受影响 term 的计数。
 		( new TermRelationships() )->replaceTerms( $postId, $newIds );
 		$this->refreshTermCounts( array_merge( $oldIds, $newIds ) );
-	}
-
-	/**
-	 * 把分类项名称解析为 term_taxonomy_id：数字按 ID 跳过，字符串交由 TermService 复用或新建。
-	 *
-	 * @param mixed  $values    分类法下的值列表
-	 * @param string $taxonomy  分类法名
-	 * @return array<int, int> 解析出的关联行 ID
-	 */
-	private function resolveTermNames( mixed $values, string $taxonomy ): array {
-		if ( ! is_array( $values ) || $taxonomy === '' ) {
-			return array();
-		}
-
-		$termService = new TermService();
-		$ids         = array();
-		foreach ( $values as $value ) {
-			if ( is_string( $value ) && trim( $value ) !== '' ) {
-				$ids[] = $termService->resolveOrCreate( array( 'taxonomy' => $taxonomy, 'name' => $value ) );
-			}
-		}
-
-		return $ids;
-	}
-
-	/**
-	 * 按分类法过滤 term_taxonomy_id，只保留归属于指定 taxonomy 的 ID。
-	 *
-	 * @param array<int, int> $ids      term_taxonomy_id 列表
-	 * @param string          $taxonomy 分类法名
-	 * @return array<int, int> 归属匹配的 ID 列表
-	 */
-	private function filterIdsByTaxonomy( array $ids, string $taxonomy ): array {
-		if ( $ids === array() ) {
-			return array();
-		}
-		if ( $taxonomy === '' ) {
-			return array();
-		}
-
-		$rows = ( new TermTaxonomy() )->queryByFieldIds(
-			'term_taxonomy_id',
-			$ids,
-			array( 'columns' => array( 'term_taxonomy_id', 'taxonomy' ) )
-		);
-
-		$matched = array();
-		foreach ( $rows as $row ) {
-			if ( (string) $row['taxonomy'] === $taxonomy ) {
-				$matched[] = (int) $row['term_taxonomy_id'];
-			}
-		}
-
-		return $matched;
 	}
 
 	/**
@@ -497,7 +443,7 @@ final class PostService extends AbstractService {
 	 * @param int    $excludeId 排除的文章 ID，新建时为 0
 	 * @return string 唯一化后的 slug
 	 */
-	private function uniquePostSlug( string $slug, string $postType, int $parent, int $excludeId ): string {
+	private function buildUniquePostSlug( string $slug, string $postType, int $parent, int $excludeId ): string {
 		if ( $slug === '' ) {
 			return '';
 		}
@@ -543,7 +489,7 @@ final class PostService extends AbstractService {
 	 * @param int $postId 文章 ID
 	 * @return array<int, int> term_taxonomy_id 列表
 	 */
-	private function termTaxonomyIds( int $postId ): array {
+	private function getTermTaxonomyIds( int $postId ): array {
 		$rows = ( new TermRelationships() )->select( array( 'object_id' => $postId ), array( 'term_taxonomy_id' ) );
 
 		return array_map( static fn ( array $row ): int => (int) $row['term_taxonomy_id'], $rows );

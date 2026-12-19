@@ -543,6 +543,31 @@ test( 'post 写入 term 分区支持名称与已有 ID 混用，新名称按 WP 
 	assertSame( 3, ( new TermTaxonomy() )->count(), '两条分类法下共三个关联行：News / Rock / Jazz' );
 } );
 
+test( '非层级分类法已有项提交 slug 时复用原项，不按名称新建', function (): void {
+	$database    = postActionFixture( array( 7 => array( 'editor' ) ) );
+	$termService = new TermService();
+	// name 与 slug 刻意不同：后端若按 name 查 'rock-music' 会落空并新建，用例即可抓住偏差。
+	$existingId = (int) $termService->create( array( 'taxonomy' => 'post_tag', 'name' => 'Rock Music' ) );
+
+	$body = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post' => array( 'post_title' => 'Slug Post', 'post_status' => 'publish' ),
+			'term' => array( 'post_tag' => array( 'rock-music' ) ),
+		)
+	);
+	assertSame( 200, $body['status'] );
+
+	$postId = (int) $body['data']['ID'];
+	$rows   = ( new TermRelationships() )->select( array( 'object_id' => $postId ), array( 'term_taxonomy_id' ) );
+	$ids    = array_map( static fn ( array $row ): int => (int) $row['term_taxonomy_id'], $rows );
+
+	assertSame( array( $existingId ), $ids, '提交 slug 应复用已有 term_taxonomy_id' );
+	assertSame( 1, ( new TermTaxonomy() )->count(), '复用成功时不应新建 term_taxonomy 行' );
+} );
+
 test( '发布一并写入 meta 与 term，而不只动 posts 表', function (): void {
 	$database   = postActionFixture( array( 7 => array( 'editor' ) ) );
 	$categoryId = (int) ( new TermService() )->create( array( 'taxonomy' => 'category', 'name' => 'News' ) );

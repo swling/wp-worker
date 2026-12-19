@@ -9,7 +9,8 @@
  * 与插件的关键差异：
  * - 数据接口改为 wkr_query('post/edit')，返回的是已拆壳的数据对象（无 res.status 层）；
  * - 提交改为结构化分区 { post, meta, term }，不再用 _post_ / _wpmeta_ / _term_ 前缀；
- * - meta / term 的键直接用项目 Schema 声明的 taxonomy 名，term 值用 term_taxonomy_id。
+ * - meta / term 的键直接用项目 Schema 声明的 taxonomy 名；层级分类法提交 term_taxonomy_id，
+ *   非层级分类法提交 slug（对齐插件原版），与后端按 hierarchical 分流的值格式契约一致。
  *
  * TODO（尚未移植的能力，留空但不发无效请求）：
  * - 文件上传：thumbnail-card / file-uploader 只展示已有 URL，上传与删除接口未落地；
@@ -236,7 +237,7 @@ const TagsInput = {
 			if ( ! term ) {
 				return;
 			}
-			// 命中已有项用 term_taxonomy_id，新名称直接作为标签提交；写入链按名称复用或新建 term。
+			// 命中已有项用其 slug，新名称直接提交输入文本；后端按 WP term_exists 语义先 slug 后名称复用或新建。
 			const existing = this.options.find( opt => String( opt.name ).toLowerCase() === term.toLowerCase() );
 			this.addTag( existing || { name: term, value: term } );
 		},
@@ -580,12 +581,13 @@ class PostFormComponent extends VueClass {
 		return null;
 	}
 
+	// 非层级分类法按 slug 提交，对齐插件原版；已有项用 slug，新增项提交输入文本，后端按 WP term_exists 语义解析。
 	processTagOptions( termOptions, terms ) {
 		const options = ( termOptions || [] ).map( item => ( {
 			name: item.name,
-			value: item.term_taxonomy_id,
+			value: item.slug,
 		} ) );
-		const selected = ( terms || [] ).map( item => item.term_taxonomy_id );
+		const selected = ( terms || [] ).map( item => item.slug );
 		return { options, selected };
 	}
 
