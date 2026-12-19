@@ -99,6 +99,29 @@ class VueClass {
 }
 
 /**
+ * 列表共用分页导航：previous / next 作为 nav 直属子元素（Bulma 标准结构），
+ * 与中间的页码区三分空间，左右按钮等高对齐。列表只做上一页/下一页，不查总数。
+ * 两个列表模板共用此组件，不再各写一份导航 HTML。
+ */
+const WkrPagination = {
+	props: {
+		paged: { type: [Number, String], default: 1 },
+		number: { type: [Number, String], default: 0 },
+		perPage: { type: [Number, String], default: 0 },
+	},
+	emits: ['turn'],
+	template: `
+		<nav class="pagination is-centered">
+			<a class="pagination-previous" v-if="Number(paged) >= 2" @click="$emit('turn', Number(paged) - 1)">←</a>
+			<a class="pagination-next" v-if="Number(number) >= Number(perPage)" @click="$emit('turn', Number(paged) + 1)">→</a>
+			<ul class="pagination-list">
+				<li><span class="is-size-7 has-text-grey">{{ paged }}</span></li>
+			</ul>
+		</nav>
+	`,
+};
+
+/**
  * 列表筛选基类：照搬插件 dashboard.js:173。
  *
  * hash 参数环、筛选写回、高度过渡都沿用插件写法；本项目的对齐点只有两处：
@@ -144,7 +167,10 @@ class Filter extends VueClass {
 
 	// 生命周期钩子
 	created() { }
-	components() { }
+	// 列表模块共用分页组件，模板只写 <wkr-pagination> 标签。
+	components() {
+		return { WkrPagination: WkrPagination };
+	}
 	computed() { }
 
 	mounted() {

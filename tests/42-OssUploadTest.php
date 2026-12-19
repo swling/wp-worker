@@ -449,7 +449,7 @@ test( '未开启 OSS 时临时节点签名直接拒绝', function (): void {
 } );
 
 test( '附件路径只到日期，临时节点路径在 action 层带小时生成', function (): void {
-	$attachmentPath = ( new AttachmentService() )->generateFilePath( 'png', 7 );
+	$attachmentPath = AttachmentService::generateFilePath( 'png', 7 );
 	assertSame( 1, preg_match( '#^\d{4}/\d{2}/\d{2}/wkr-[^/]+_7\.png$#', $attachmentPath ) );
 
 	$database = ossFixture();

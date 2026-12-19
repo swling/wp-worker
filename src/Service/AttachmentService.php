@@ -65,11 +65,19 @@ final class AttachmentService {
 		}
 
 		$attachment = ( new WndAttachments() )->get( $attachmentId );
-		if ( $attachment === null ) {
-			return '';
-		}
 
-		$filePath = (string) $attachment['file_path'];
+		return $attachment === null ? '' : static::buildAttachmentUrl( $attachment );
+	}
+
+	/**
+	 * 由已取到的附件记录拼可访问 URL：列表接口逐行调用，不回查附件表。
+	 * 纯函数，不读实例状态，故为静态方法，调用方无需为拼一条 URL 创建实例。
+	 *
+	 * @param array<string, mixed> $attachment 附件记录
+	 * @return string 可访问 URL，记录无文件路径时返回空串
+	 */
+	public static function buildAttachmentUrl( array $attachment ): string {
+		$filePath = (string) ( $attachment['file_path'] ?? '' );
 		if ( $filePath === '' ) {
 			return '';
 		}
@@ -131,12 +139,13 @@ final class AttachmentService {
 
 	/**
 	 * 生成一条相对文件路径：只按日期分目录，文件名带用户标识防碰撞。
+	 * 纯函数，不读实例状态，故为静态方法。
 	 *
 	 * @param string $extension 小写扩展名
 	 * @param int    $userId    归属用户 ID
 	 * @return string 相对上传目录的文件路径
 	 */
-	public function generateFilePath( string $extension, int $userId ): string {
+	public static function generateFilePath( string $extension, int $userId ): string {
 		return gmdate( 'Y/m/d/' ) . uniqid( 'wkr-' ) . '_' . $userId . '.' . $extension;
 	}
 

@@ -114,6 +114,19 @@ function is_author( ?int $userId = null ): bool {
 }
 
 /**
+ * 判断当前用户或指定用户是否为管理者（编辑或超级管理员）。
+ *
+ * 对齐插件 wnd_is_manager：editor 与 administrator 均视为管理者。
+ * 业务层判断管理范围统一走本函数，不再各处自行拼角色判断。
+ *
+ * @param ?int $userId 指定用户 ID；不传表示当前登录用户
+ * @return bool 编辑或超级管理员返回 true
+ */
+function is_manager( ?int $userId = null ): bool {
+	return has_role_or_higher( 'editor', $userId );
+}
+
+/**
  * 判断当前用户是否达到角色门槛。
  *
  * 门槛由低到高为 user / editor / admin：user 匹配所有登录用户，

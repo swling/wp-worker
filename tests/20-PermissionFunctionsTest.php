@@ -80,6 +80,7 @@ test( '未登录时全局权限函数返回安全默认值', function (): void {
 	assertFalse( is_author() );
 	assertFalse( is_editor() );
 	assertFalse( is_administrator() );
+	assertFalse( is_manager() );
 } );
 
 test( '解析作者身份后全局函数返回登录态、角色与能力', function (): void {
@@ -93,6 +94,7 @@ test( '解析作者身份后全局函数返回登录态、角色与能力', func
 	assertTrue( is_author() );
 	assertFalse( is_editor() );
 	assertFalse( is_administrator() );
+	assertFalse( is_manager() );
 	assertTrue( current_user_can( 'edit_posts' ) );
 	assertFalse( current_user_can( 'manage_options' ) );
 } );
@@ -126,7 +128,18 @@ test( '管理员身份下 is_administrator 成立', function (): void {
 
 	assertTrue( is_administrator() );
 	assertFalse( is_author() );
+	assertTrue( is_manager() );
 	assertTrue( current_user_can( 'manage_options' ) );
+} );
+
+test( 'is_manager 对编辑与超级管理员成立，对作者不成立，并支持指定用户 ID', function (): void {
+	$fixture  = permissionFunctionFixture( array( 'editor' ) );
+	$database = $fixture[1];
+	resolvePermissionIdentity( $database );
+
+	assertTrue( is_manager() );
+	assertTrue( is_manager( 7 ) );
+	assertFalse( is_manager( 999 ) );
 } );
 
 test( '角色门槛按 user / editor / admin 层级判断', function (): void {

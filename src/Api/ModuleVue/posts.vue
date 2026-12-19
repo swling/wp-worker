@@ -106,16 +106,7 @@
 			</div>
 		</div>
 	</div>
-	<nav class="pagination is-centered">
-		<ul class="pagination-list">
-			<li v-if="param.paged >= 2">
-				<a class="pagination-previous" @click="update_filter('paged', +param.paged - 1)">←</a>
-			</li>
-			<li v-if="data.number >= param.number">
-				<a class="pagination-next" @click="update_filter('paged', +param.paged + 1)">→</a>
-			</li>
-		</ul>
-	</nav>
+	<wkr-pagination :paged="param.paged" :number="data.number" :per-page="param.number" @turn="update_filter('paged', $event)"></wkr-pagination>
 </div>
 <script>
 {

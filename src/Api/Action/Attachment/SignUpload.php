@@ -100,7 +100,7 @@ final class SignUpload extends ActionApiUser {
 	#[\Override]
 	protected function execute(): array {
 		$attachments = new AttachmentService();
-		$filePath    = $attachments->generateFilePath( $this->extension, $this->currentUser->id );
+		$filePath    = AttachmentService::generateFilePath( $this->extension, $this->currentUser->id );
 
 		try {
 			$ticket = ( new OssService() )->signTicket( $filePath, $this->mimeType, $this->md5, $this->isPrivate );
