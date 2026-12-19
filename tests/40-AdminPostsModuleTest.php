@@ -47,7 +47,7 @@ test( 'AdminPosts 继承 Posts，只覆盖菜单/鉴权/模板路径/作者范�
 	$parent = get_parent_class( AdminPosts::class );
 	assertSame( \App\Api\Module\Posts::class, $parent );
 
-	// 差异点均在本类声明；parseData 与三组 tabs 不重复实现，直接继承。
+	// 差异点均在本类声明；buildModuleData 与三组 tabs 不重复实现，直接继承。
 	$own = array_map(
 		static fn ( ReflectionMethod $m ): string => $m->getName(),
 		(new ReflectionClass( AdminPosts::class ))->getMethods( ReflectionMethod::IS_PROTECTED | ReflectionMethod::IS_PUBLIC )
@@ -57,7 +57,7 @@ test( 'AdminPosts 继承 Posts，只覆盖菜单/鉴权/模板路径/作者范�
 	assertContains( 'checkAccess', $own );
 	assertContains( 'getTemplateRelPath', $own );
 	assertContains( 'authorScope', $own );
-	assertFalse( in_array( 'parseData', $own, true ), 'parseData 应继承 Posts，不复制' );
+	assertFalse( in_array( 'buildModuleData', $own, true ), 'buildModuleData 应继承 Posts，不复制' );
 } );
 
 test( 'AdminPosts 命中多级路径后复用 posts.vue：module_data + 同一挂载点 + wkr_mount_vue', function (): void {
@@ -97,7 +97,7 @@ test( 'AdminPosts 的 module_data 不固定 author，固定 admin 上下文与�
 	resolvePermissionIdentity( $fixture[1] );
 
 	$module = new AdminPosts( $fixture[1] );
-	$method = new ReflectionMethod( $module, 'parseData' );
+	$method = new ReflectionMethod( $module, 'buildModuleData' );
 	$data   = $method->invoke( $module );
 
 	assertFalse( array_key_exists( 'author', $data['param'] ), '管理员列表不固定作者，可见全部文章' );

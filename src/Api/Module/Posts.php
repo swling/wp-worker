@@ -55,7 +55,8 @@ class Posts extends ModuleApiVue {
 	 *
 	 * @return array<string, mixed>
 	 */
-	protected function parseData(): array {
+	#[\Override]
+	protected function buildModuleData(): array {
 		$orderbyArgs = array(
 			'label'   => __( 'Order by', 'wkr' ),
 			'key'     => 'orderby',

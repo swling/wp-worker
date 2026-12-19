@@ -18,7 +18,7 @@ use App\Http\Request;
  * - render()：前端模板里常规输出 HTML 的入口（主题/页面模板直接调用拿一段 HTML），与走 HTTP 的 API 挂载并列。
  *
  * 静态 / 实例的分工（按实际需要，非一刀切）：
- * - 请求链路方法 build / getStructure / parseData / 模板读取一律「实例方法」：
+ * - 请求链路方法 build / getStructure 一律「实例方法」：
  *   参数在 process 阶段缓存到 $this->args，子类直接读属性，不再层层传参。
  * - 鉴权复用框架钩子 BaseApi::checkAccess( Request )（handle 在 process 之前调用，
  *   且已先把 $this->currentUser 填好），本类不再自定义 check()，避免与既有入口重复。
@@ -32,7 +32,7 @@ use App\Http\Request;
  *
  * 本类是「HTML 模块」基类（对应插件 Wnd_Module_Html）：子类在 build() 里直接拼 HTML 字符串。
  * 「Vue 模块」请继承 ModuleApiVue（对应插件 Wnd_Module_Vue）：不在 PHP 里写 HTML，
- * 只覆盖 parseData()，模板从平行的 ModuleVue 目录按类名读取——绝不建同名 view.php 子目录。
+ * 模板从平行的 ModuleVue 目录按类名读取，数据与模板的事都在那一层约定——绝不建同名 view.php 子目录。
  */
 abstract class ModuleApi extends BaseApi {
 	/** @var string 渲染器类型：html / form；由具体模块覆盖。 */
@@ -79,7 +79,7 @@ abstract class ModuleApi extends BaseApi {
 	 * BaseApi::respond 再把 data 塞进 {status,data,msg} 信封。
 	 *
 	 * 与插件对齐：模块没有 execute()，只有 get_structure() 的组装语义。这里把请求 query
-	 * 落到 $this->args 后直接组装供 build / getStructure / parseData 读属性，不再走数组传参。
+	 * 落到 $this->args 后直接组装供 build / getStructure 读属性，不再走数组传参。
 	 * 鉴权不在此处——由框架钩子 BaseApi::checkAccess 在 handle 中先于本方法完成。
 	 *
 	 * @param Request $request 当前请求
@@ -105,24 +105,6 @@ abstract class ModuleApi extends BaseApi {
 		$uri = $_SERVER['REQUEST_URI'] ?? '/';
 
 		return is_string( $uri ) ? $uri : '/';
-	}
-
-	/**
-	 * 把 data 编成内联 `<script>var module_data = {...};</script>`。
-	 * 与插件 Wnd_Module_Vue::build 同一形式；本项目最小版：不做主题覆盖、不做 assets 版本号，
-	 * 但把 lang 塞进 module_data 供模板按需取用。
-	 *
-	 * @param array<string, mixed> $data 前端初始化数据
-	 * @return string 内联 script 标签
-	 */
-	final protected function embedData( array $data ): string {
-		$data['lang'] = function_exists( 'wkr_locale' ) ? \wkr_locale() : '';
-		$json         = json_encode(
-			$data,
-			JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
-		);
-
-		return '<script>var module_data = ' . ( $json === false ? '{}' : $json ) . ';</script>';
 	}
 
 	/**

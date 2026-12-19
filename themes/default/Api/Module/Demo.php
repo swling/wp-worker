@@ -31,7 +31,8 @@ final class Demo extends ModuleApiVue {
 	 * 下发给 demo.vue 的初始数据与文案。
 	 * @return array<string, mixed>
 	 */
-	protected function parseData(): array {
+	#[\Override]
+	protected function buildModuleData(): array {
 		return array(
 			'source' => 'theme-module',
 			'theme'  => Theme::getName(),

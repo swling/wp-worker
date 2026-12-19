@@ -49,7 +49,8 @@ final class Overview extends ModuleApiVue {
 	 *
 	 * @return array<string, mixed>
 	 */
-	protected function parseData(): array {
+	#[\Override]
+	protected function buildModuleData(): array {
 		return array(
 			'site' => array(
 				'theme' => Theme::getName(),

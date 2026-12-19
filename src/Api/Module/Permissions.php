@@ -46,7 +46,8 @@ final class Permissions extends ModuleApiVue {
 	 * module_data：本模块不自带业务数据（全部由前端读 session），只下发已翻译文案。
 	 * @return array<string, mixed>
 	 */
-	protected function parseData(): array {
+	#[\Override]
+	protected function buildModuleData(): array {
 		return array(
 			'i18n' => array(
 				'currentUser'    => __( 'Current user', 'wkr' ),

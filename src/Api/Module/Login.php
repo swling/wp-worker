@@ -25,7 +25,8 @@ final class Login extends ModuleApiVue {
 	 * 下发给 login.vue 的文案；模板不执行 PHP，故表单标签在此翻译后随 module_data 给出。
 	 * @return array<string, mixed>
 	 */
-	protected function parseData(): array {
+	#[\Override]
+	protected function buildModuleData(): array {
 		return array(
 			'i18n' => array(
 				'account'     => __( 'Account', 'wkr' ),

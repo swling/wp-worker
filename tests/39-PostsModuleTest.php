@@ -36,7 +36,7 @@ test( 'Posts 的 module_data 带筛选初值与三组 tabs（状态、类型按�
 	resolvePermissionIdentity( $fixture[1] );
 
 	$module = new Posts( $fixture[1] );
-	$method = new ReflectionMethod( $module, 'parseData' );
+	$method = new ReflectionMethod( $module, 'buildModuleData' );
 	$data   = $method->invoke( $module );
 
 	assertSame( 'any', $data['param']['status'] );

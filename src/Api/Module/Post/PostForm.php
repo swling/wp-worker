@@ -79,7 +79,7 @@ class PostForm extends ModuleApiVue {
 	 * @return array<string, mixed> 前端初始化数据
 	 */
 	#[\Override]
-	protected function parseData(): array {
+	protected function buildModuleData(): array {
 		$type = $this->templatePostType();
 
 		// 表单控件由分类法声明决定：层级走 MultiLevelDropdown，非层级走 TagsInput。

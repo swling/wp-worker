@@ -13,7 +13,7 @@ use App\Http\HttpException;
  * - $type 仍是 'html'：插件里 Vue 模块并不是一种新的传输类型，前端 wnd_ajax_embed 走的就是
  *   type=html 分支，把 structure 字符串塞进容器、重建内联 <script> 让模块自携的 Vue 实例挂载。
  *   「Vue 模块」只是后端组织模板的方式，不是前端分支。
- * - build() 为 final：子类一律不在 PHP 里写 HTML，只覆盖 parseData() 提供 module_data。
+ * - build() 为 final：子类一律不在 PHP 里写 HTML，只覆盖 buildModuleData() 提供 module_data。
  *   （插件原话：.vue 其实是「披着 .vue 后缀的 HTML 文件」，仅为避免 .html 的浏览器图标难看。）
  * - 模板路径默认由类名反射推导，落在「平行的」ModuleVue 目录、以类名的 kebab 形式命名；
  *   同形模块可覆盖 getTemplateRelPath() 直接指定另一份 .vue，与插件 get_file_path() 可覆盖同形。
@@ -26,7 +26,7 @@ use App\Http\HttpException;
  *
  * 子类用法：
  *   final class Foo extends ModuleApiVue {
- *       protected function parseData(): array { return ['x' => 1]; }  // 读 $this->args
+ *       protected function buildModuleData(): array { return ['x' => 1]; }  // 读 $this->args
  *   }
  *   // 模板 src/Api/ModuleVue/foo.vue 内含 <style>/HTML + 一个自挂载的 <script>
  *
@@ -38,23 +38,41 @@ use App\Http\HttpException;
  * - 因为 hash 里 module 段没变，外壳 syncRoute 命中「模块未变」守卫直接 return、不重挂，
  *   于是「改一次筛选就整体重挂 / 自触发循环」被天然消除——这正是插件 dashboard.vue 的解法。
  * - 服务端侧无需为此加参数：外壳切换模块时会把 hash 的非 module 参数随 wkr_ajax_embed 的 query 带上，
- *   process 阶段缓存进 $this->args，parseData() 直接读属性即可；模块若要初值也能从 module_data 取。
+ *   process 阶段缓存进 $this->args，buildModuleData() 直接读属性即可；模块若要初值也能从 module_data 取。
  */
 abstract class ModuleApiVue extends ModuleApi {
 	/** @var string 与插件同形：Vue 模块对外仍是 html，前端无需区分。 */
 	protected string $type = 'html';
 
 	/**
-	 * 生成模块 HTML：先内联 module_data（来自 parseData），再追加模板正文。
-	 * final 锁定，子类只能通过 parseData()/模板文件影响输出——与插件 Wnd_Module_Vue::build 同形。
+	 * 生成模块 HTML：先内联 module_data（来自 buildModuleData），再追加模板正文。
+	 * final 锁定，子类只能通过 buildModuleData()/模板文件影响输出——与插件 Wnd_Module_Vue::build 同形。
 	 *
 	 * @return string 含内联 <script> 的 HTML 片段，交给前端重建脚本并挂载 Vue
 	 */
 	final protected function build(): string {
-		$html = $this->embedData( $this->parseData() );
+		$html = $this->embedData( $this->buildModuleData() );
 		$html .= $this->readTemplate();
 
 		return $html;
+	}
+
+	/**
+	 * 把 data 编成内联 `<script>var module_data = {...};</script>`。
+	 * 与插件 Wnd_Module_Vue::build 同一形式；本项目最小版：不做主题覆盖、不做 assets 版本号，
+	 * 但把 lang 塞进 module_data 供模板按需取用。
+	 *
+	 * @param array<string, mixed> $data 前端初始化数据
+	 * @return string 内联 script 标签
+	 */
+	final protected function embedData( array $data ): string {
+		$data['lang'] = function_exists( 'wkr_locale' ) ? \wkr_locale() : '';
+		$json         = json_encode(
+			$data,
+			JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+		);
+
+		return '<script>var module_data = ' . ( $json === false ? '{}' : $json ) . ';</script>';
 	}
 
 	/**
@@ -63,7 +81,7 @@ abstract class ModuleApiVue extends ModuleApi {
 	 *
 	 * @return array<string, mixed> 前端初始化数据
 	 */
-	protected function parseData(): array {
+	protected function buildModuleData(): array {
 		return $this->args;
 	}
 
