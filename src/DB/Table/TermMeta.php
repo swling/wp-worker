@@ -10,6 +10,9 @@ namespace App\DB\Table;
  * 按对象读写的 getValue / setValue / deleteValue 走 Meta 基类。
  */
 final class TermMeta extends Meta {
+	/** termmeta 请求内缓存组名；get_term_meta() 使用。 */
+	public const CACHE_GROUP = 'wkr_term_meta';
+
 	protected string $table      = 'termmeta';
 	protected string $object     = 'term_meta';
 	protected string $primaryKey = 'meta_id';

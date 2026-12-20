@@ -10,6 +10,9 @@ namespace App\DB\Table;
  * 按对象读写的 getValue / setValue / deleteValue 走 Meta 基类。
  */
 final class CommentMeta extends Meta {
+	/** commentmeta 请求内缓存组名；get_comment_meta() 使用。 */
+	public const CACHE_GROUP = 'wkr_comment_meta';
+
 	protected string $table      = 'commentmeta';
 	protected string $object     = 'comment_meta';
 	protected string $primaryKey = 'meta_id';

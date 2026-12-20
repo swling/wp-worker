@@ -52,7 +52,7 @@ test( '还原失败时原样返回，对象不允许自动实例化', function (
 } );
 
 /**
- * 建只含 postmeta / usermeta 的内存库，供 meta 读写函数测试。
+ * 建只含四类 meta 表的内存库，供 meta 读写函数测试。
  */
 function metaFunctionFixture(): void {
 	$medoo = new App\DB\LoggedMedoo(
@@ -67,6 +67,12 @@ function metaFunctionFixture(): void {
 
 	$medoo->exec( 'CREATE TABLE wp_postmeta ( meta_id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, meta_key TEXT, meta_value TEXT )' );
 	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_commentmeta ( meta_id INTEGER PRIMARY KEY AUTOINCREMENT, comment_id INTEGER, meta_key TEXT, meta_value TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_termmeta ( meta_id INTEGER PRIMARY KEY AUTOINCREMENT, term_id INTEGER, meta_key TEXT, meta_value TEXT )' );
+
+	// 每次重建内存库都清掉请求内缓存，避免上一用例的 runtime / 行读缓存串到本用例。
+	App\Cache\ObjectCache::resetRuntime();
+	App\DB\RequestRowCache::reset();
 }
 
 test( '独立 post meta 函数读写删：对齐 WP 同名语义，值与数组往返', function (): void {
@@ -226,4 +232,100 @@ test( '独立 meta 函数未预热时单查并回填：第二次读不再查库'
 	assertSame( 'blue', get_post_meta( 7, 'color' ) );
 	assertSame( 'zh_CN', get_user_meta( 7, 'locale' ) );
 	assertSame( 0, $medoo->queryCount(), '两侧都回填后重复读不再查库' );
+} );
+
+test( '独立 comment meta 函数读写删：对齐 WP 同名语义，值与数组往返', function (): void {
+	metaFunctionFixture();
+
+	assertSame( null, get_comment_meta( 7, 'rating' ) );
+	assertSame( array(), get_comment_meta( 7, 'rating', false ) );
+
+	update_comment_meta( 7, 'rating', '5' );
+	assertSame( '5', get_comment_meta( 7, 'rating' ) );
+	assertSame( array( '5' ), get_comment_meta( 7, 'rating', false ) );
+
+	update_comment_meta( 7, 'rating', '9' );
+	assertSame( '9', get_comment_meta( 7, 'rating' ), '同键更新覆盖旧值' );
+
+	update_comment_meta( 7, 'data', array( 'a' => 1 ) );
+	assertSame( array( 'a' => 1 ), get_comment_meta( 7, 'data' ), '数组值自动序列化往返' );
+
+	assertSame( 1, delete_comment_meta( 7, 'rating' ) );
+	assertSame( null, get_comment_meta( 7, 'rating' ) );
+} );
+
+test( '独立 term meta 函数读写删：与 comment 及其他对象隔离', function (): void {
+	metaFunctionFixture();
+
+	update_term_meta( 7, 'color', 'green' );
+	assertSame( 'green', get_term_meta( 7, 'color' ) );
+	assertSame( null, get_comment_meta( 7, 'color' ), 'term meta 不落在 commentmeta 表' );
+	assertSame( null, get_post_meta( 7, 'color' ), 'term meta 不落在 postmeta 表' );
+
+	update_term_meta( 7, 'color', 'blue' );
+	assertSame( 'blue', get_term_meta( 7, 'color' ) );
+	assertSame( 1, delete_term_meta( 7, 'color' ) );
+	assertSame( null, get_term_meta( 7, 'color' ) );
+} );
+
+test( 'wnd comment meta 函数读写子键：保留同数组其他子键，删空后移除整行', function (): void {
+	metaFunctionFixture();
+
+	assertSame( null, wkr_get_comment_meta( 7, 'score' ) );
+
+	wkr_update_comment_meta( 7, 'score', 55 );
+	wkr_update_comment_meta( 7, 'flag', 66 );
+	assertSame( 55, wkr_get_comment_meta( 7, 'score' ) );
+	assertSame( 66, wkr_get_comment_meta( 7, 'flag' ) );
+	assertSame( null, get_comment_meta( 7, 'score' ), '子键不写成独立 commentmeta 行' );
+
+	$wndMeta = get_comment_meta( 7, 'wnd_meta' );
+	assertSame( array( 'score' => 55, 'flag' => 66 ), $wndMeta, '两个子键共存于同一个 wnd_meta 数组' );
+
+	wkr_delete_comment_meta( 7, 'score' );
+	assertSame( null, wkr_get_comment_meta( 7, 'score' ) );
+	assertSame( 66, wkr_get_comment_meta( 7, 'flag' ), '删一个子键不影响另一个' );
+
+	wkr_delete_comment_meta( 7, 'flag' );
+	assertSame( null, get_comment_meta( 7, 'wnd_meta' ), '删空后整行移除' );
+} );
+
+test( 'wnd term meta 函数读写子键：与 comment 侧隔离', function (): void {
+	metaFunctionFixture();
+
+	wkr_update_term_meta( 7, 'icon', 88 );
+	assertSame( 88, wkr_get_term_meta( 7, 'icon' ) );
+	assertSame( null, wkr_get_comment_meta( 7, 'icon' ), 'term wnd_meta 不落在 commentmeta 表' );
+
+	assertSame( 1, wkr_delete_term_meta( 7, 'icon' ) );
+	assertSame( null, wkr_get_term_meta( 7, 'icon' ) );
+} );
+
+test( 'comment / term meta 读函数命中 runtime：重复读不再查库，写后失效', function (): void {
+	metaFunctionFixture();
+	App\Cache\ObjectCache::resetRuntime();
+
+	update_comment_meta( 7, 'rating', '5' );
+	update_term_meta( 7, 'color', 'green' );
+
+	$medoo = $GLOBALS['wpdb']->medoo();
+	$medoo->resetLog();
+
+	assertSame( '5', get_comment_meta( 7, 'rating' ) );
+	assertSame( 'green', get_term_meta( 7, 'color' ) );
+	assertSame( 2, $medoo->queryCount(), '未命中时两侧各单查一次' );
+
+	$medoo->resetLog();
+
+	assertSame( '5', get_comment_meta( 7, 'rating' ) );
+	assertSame( 'green', get_term_meta( 7, 'color' ) );
+	assertSame( 0, $medoo->queryCount(), '回填后重复读不再查库' );
+
+	update_comment_meta( 7, 'rating', '9' );
+	assertSame( '9', get_comment_meta( 7, 'rating' ), '写后清掉 runtime，不读旧值' );
+
+	wkr_update_term_meta( 7, 'icon', 88 );
+	assertSame( 88, wkr_get_term_meta( 7, 'icon' ), 'wnd 子键首次读走 loader 回填' );
+	wkr_update_term_meta( 7, 'icon', 99 );
+	assertSame( 99, wkr_get_term_meta( 7, 'icon' ), 'wnd 子键写后同样读到新值' );
 } );

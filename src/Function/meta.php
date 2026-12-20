@@ -2,17 +2,23 @@
 declare( strict_types=1 );
 
 use App\DB\Loader\MetaDataLoader;
+use App\DB\Table\CommentMeta;
 use App\DB\Table\PostMeta;
+use App\DB\Table\TermMeta;
 use App\DB\Table\UserMeta;
 
 /**
- * WordPress 序列化函数兼容层 + post / user meta 读写函数层。
+ * WordPress 序列化函数兼容层 + post / user / comment / term meta 读写函数层。
  *
  * 序列化函数对照 wp-includes/functions.php；meta 读写按对象类型与存放位置分组：
  * 独立 meta 用 WP 核心同名函数（get_post_meta 等），wnd_meta 数组子键用 wkr_ 前缀
- * （wkr_get_post_meta 等，对齐插件 wnd_get_* 的语义）。两组都是对 PostMeta / UserMeta
- * 表类的薄封装，业务代码统一走函数，不直接 new 表类。仅在独立服务中使用：与 WordPress
- * 核心同时加载会产生同名函数冲突。
+ * （wkr_get_post_meta 等，对齐插件 wnd_get_* 的语义）。两组都是对 PostMeta / UserMeta /
+ * CommentMeta / TermMeta 表类的薄封装，业务代码统一走函数，不直接 new 表类。仅在独立
+ * 服务中使用：与 WordPress 核心同时加载会产生同名函数冲突。
+ *
+ * 四种对象的独立 meta 读函数都走 MetaDataLoader 的请求内缓存，缓存组取各自表类的
+ * CACHE_GROUP 常量；写与删仍走表类，写库成功后清掉 runtime。comment / term 没有
+ * 结果集的批量预热链路，未预热时按对象单查一次并回填。
  */
 
 /**
@@ -187,6 +193,86 @@ function delete_user_meta( int $userId, string $key ): int {
 }
 
 /**
+ * 读取独立 comment meta，对齐 WP get_comment_meta 的签名与语义。
+ *
+ * @param int    $commentId 评论 ID。
+ * @param string $key       meta 键名。
+ * @param bool   $single    true 返回单值（未命中 null），false 返回该键全部值的数组。
+ * @return mixed 已经反序列化还原的值。
+ */
+function get_comment_meta( int $commentId, string $key, bool $single = true ): mixed {
+	$loader = new MetaDataLoader( new CommentMeta(), array(
+		'field'       => 'comment_id',
+		'cache_group' => CommentMeta::CACHE_GROUP,
+	) );
+
+	return $loader->meta( $commentId, $key, $single );
+}
+
+/**
+ * 写入独立 comment meta，同键已有行则全部更新，没有则插入。
+ *
+ * @param int    $commentId 评论 ID。
+ * @param string $key       meta 键名。
+ * @param mixed  $value     值，数组与对象自动序列化。
+ * @return int 插入时为新行主键；更新时为受影响行数，值未变时为 0。
+ */
+function update_comment_meta( int $commentId, string $key, mixed $value ): int {
+	return ( new CommentMeta() )->setValue( $commentId, $key, $value );
+}
+
+/**
+ * 删除独立 comment meta 的一个键及其全部行。
+ *
+ * @param int    $commentId 评论 ID。
+ * @param string $key       meta 键名。
+ * @return int 删除的行数，0 表示没有匹配行。
+ */
+function delete_comment_meta( int $commentId, string $key ): int {
+	return ( new CommentMeta() )->deleteValue( $commentId, $key );
+}
+
+/**
+ * 读取独立 term meta，对齐 WP get_term_meta 的签名与语义。
+ *
+ * @param int    $termId 条目 ID。
+ * @param string $key    meta 键名。
+ * @param bool   $single true 返回单值（未命中 null），false 返回该键全部值的数组。
+ * @return mixed 已经反序列化还原的值。
+ */
+function get_term_meta( int $termId, string $key, bool $single = true ): mixed {
+	$loader = new MetaDataLoader( new TermMeta(), array(
+		'field'       => 'term_id',
+		'cache_group' => TermMeta::CACHE_GROUP,
+	) );
+
+	return $loader->meta( $termId, $key, $single );
+}
+
+/**
+ * 写入独立 term meta，同键已有行则全部更新，没有则插入。
+ *
+ * @param int    $termId 条目 ID。
+ * @param string $key    meta 键名。
+ * @param mixed  $value  值，数组与对象自动序列化。
+ * @return int 插入时为新行主键；更新时为受影响行数，值未变时为 0。
+ */
+function update_term_meta( int $termId, string $key, mixed $value ): int {
+	return ( new TermMeta() )->setValue( $termId, $key, $value );
+}
+
+/**
+ * 删除独立 term meta 的一个键及其全部行。
+ *
+ * @param int    $termId 条目 ID。
+ * @param string $key    meta 键名。
+ * @return int 删除的行数，0 表示没有匹配行。
+ */
+function delete_term_meta( int $termId, string $key ): int {
+	return ( new TermMeta() )->deleteValue( $termId, $key );
+}
+
+/**
  * 读取 wnd_meta 数组的子键，对齐插件 wnd_get_post_meta 的语义。
  *
  * 复用 get_post_meta() 的 loader 链路读整行 wnd_meta，再取子键，与列表预热
@@ -262,4 +348,76 @@ function wkr_update_user_meta( int $userId, string $key, mixed $value ): int {
  */
 function wkr_delete_user_meta( int $userId, string $key ): int {
 	return ( new UserMeta() )->deleteWndMeta( $userId, $key );
+}
+
+/**
+ * 读取 comment wnd_meta 数组的子键，与 post / user 侧对称。
+ *
+ * @param int    $commentId 评论 ID。
+ * @param string $key       wnd_meta 数组内的子键。
+ * @return mixed 子键值，wnd_meta 行不存在、值不是数组或子键不存在时为 null。
+ */
+function wkr_get_comment_meta( int $commentId, string $key ): mixed {
+	$wndMeta = get_comment_meta( $commentId, 'wnd_meta' );
+
+	return is_array( $wndMeta ) ? ( $wndMeta[ $key ] ?? null ) : null;
+}
+
+/**
+ * 写入 comment wnd_meta 数组的子键，保留同数组其他子键。
+ *
+ * @param int    $commentId 评论 ID。
+ * @param string $key       wnd_meta 数组内的子键。
+ * @param mixed  $value     值，数组与对象由表类负责序列化。
+ * @return int 新写入时为 meta 行主键；值未变时为 0。
+ */
+function wkr_update_comment_meta( int $commentId, string $key, mixed $value ): int {
+	return ( new CommentMeta() )->setWndMeta( $commentId, $key, $value );
+}
+
+/**
+ * 删除 comment wnd_meta 数组的子键，删空后移除整个 wnd_meta 行。
+ *
+ * @param int    $commentId 评论 ID。
+ * @param string $key       wnd_meta 数组内的子键。
+ * @return int 受影响行数；子键不存在时为 0。
+ */
+function wkr_delete_comment_meta( int $commentId, string $key ): int {
+	return ( new CommentMeta() )->deleteWndMeta( $commentId, $key );
+}
+
+/**
+ * 读取 term wnd_meta 数组的子键，与 post / user 侧对称。
+ *
+ * @param int    $termId 条目 ID。
+ * @param string $key    wnd_meta 数组内的子键。
+ * @return mixed 子键值，wnd_meta 行不存在、值不是数组或子键不存在时为 null。
+ */
+function wkr_get_term_meta( int $termId, string $key ): mixed {
+	$wndMeta = get_term_meta( $termId, 'wnd_meta' );
+
+	return is_array( $wndMeta ) ? ( $wndMeta[ $key ] ?? null ) : null;
+}
+
+/**
+ * 写入 term wnd_meta 数组的子键，保留同数组其他子键。
+ *
+ * @param int    $termId 条目 ID。
+ * @param string $key    wnd_meta 数组内的子键。
+ * @param mixed  $value  值，数组与对象由表类负责序列化。
+ * @return int 新写入时为 meta 行主键；值未变时为 0。
+ */
+function wkr_update_term_meta( int $termId, string $key, mixed $value ): int {
+	return ( new TermMeta() )->setWndMeta( $termId, $key, $value );
+}
+
+/**
+ * 删除 term wnd_meta 数组的子键，删空后移除整个 wnd_meta 行。
+ *
+ * @param int    $termId 条目 ID。
+ * @param string $key    wnd_meta 数组内的子键。
+ * @return int 受影响行数；子键不存在时为 0。
+ */
+function wkr_delete_term_meta( int $termId, string $key ): int {
+	return ( new TermMeta() )->deleteWndMeta( $termId, $key );
 }
