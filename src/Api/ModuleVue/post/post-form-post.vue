@@ -1,37 +1,3 @@
-<style>
-	#app-post-form .thumbnail-drop-area {
-		border: 1px dashed #dbdbdb;
-		border-radius: 4px;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-	}
-	#app-post-form .tags-input {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0.5em;
-		border-bottom: 1px solid #dbdbdb;
-		padding-top: 0.5em;
-		min-height: 2.5em;
-	}
-	#app-post-form .tags-input input.input {
-		border: none;
-		box-shadow: none;
-		flex: 1;
-		min-width: 120px;
-		padding: 0.25em 0.5em;
-	}
-	#app-post-form .tags-input input.input:focus {
-		outline: none;
-		box-shadow: none;
-	}
-	#app-post-form .tags-input .tag {
-		margin-bottom: 0;
-		display: flex;
-		align-items: center;
-	}
-</style>
 <div id="app-post-form" data-form-fallback="1" v-cloak>
 	<form ref="formRef" @submit.prevent="handle_submit" v-if="data_ready">
 		<div class="field is-horizontal">

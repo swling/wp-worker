@@ -54,6 +54,7 @@ const DropdownSearch = {
 		},
 	},
 	mounted() {
+		this.injectStyles();
 		this.updateSelection();
 	},
 	watch: {
@@ -102,6 +103,16 @@ const DropdownSearch = {
 				this.search = '';
 			}
 			this.$nextTick( () => this.$refs.input.focus() );
+		},
+		injectStyles() {
+			const style = document.createElement( 'style' );
+			style.textContent = `
+.dropdown-search .is-active-option {
+    cursor: pointer;
+    background-color: #F0F0F0;
+    transition: background-color 0.05s;
+}`;
+			document.head.appendChild( style );
 		},
 	},
 	template: `
@@ -200,6 +211,7 @@ const TagsInput = {
 	mounted() {
 		this.selectedTags = this.mapModelValueToTags( this.modelValue );
 		this.filterOptions();
+		this.injectStyles();
 	},
 	watch: {
 		input() {
@@ -287,6 +299,42 @@ const TagsInput = {
 		},
 		isPendingDelete( index ) {
 			return index === this.pendingDeleteIndex;
+		},
+		injectStyles() {
+			const style = document.createElement( 'style' );
+			style.textContent = `
+.tags-input {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5em;
+  border-bottom: 1px solid #dbdbdb;
+  padding: 0.5em 0 0 0;
+  min-height: 2.5em;
+}
+.tags-input input.input {
+  border: none;
+  box-shadow: none;
+  flex: 1;
+  min-width: 120px;
+  padding: 0.25em 0.5em;
+}
+.tags-input input.input:focus {
+  outline: none;
+  box-shadow: none;
+}
+.tags-input .tag {
+  margin-bottom: 0;
+  display: flex;
+  align-items: center;
+}
+.tags-input-warp .dropdown-item:hover, .tags-input-warp .dropdown-item.is-active {
+  cursor: pointer;
+  transition: background-color 0.05s;
+  background-color: #f0f0f0;
+}
+      `;
+			document.head.appendChild( style );
 		},
 	},
 	template: `
@@ -437,6 +485,9 @@ const ThumbnailCard = {
     border-radius: 4px;
     position: relative;
     cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
 }
 .cropper-container {
     max-height: 600px;
