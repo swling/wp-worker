@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Service;
 
-use App\DB\Query\AttachmentLoader;
+use App\DB\Loader\AttachmentLoader;
 use App\DB\Table\WndAttachments;
 use InvalidArgumentException;
 

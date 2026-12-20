@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-use App\DB\Query\AnalysisLoader;
+use App\DB\Loader\AnalysisLoader;
 use App\Service\AttachmentService;
 
 /**

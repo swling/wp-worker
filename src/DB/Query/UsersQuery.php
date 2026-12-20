@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App\DB\Query;
 
+use App\DB\Loader\UserDataLoader;
 use App\DB\Table\Wpdb;
 
 /**

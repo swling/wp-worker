@@ -13,7 +13,7 @@
 - `src/DB/Query/MetaQuery.php`：meta_query 参数，生成 meta 表关联条件。
 - `src/DB/Query/DateQuery.php`：date_query 参数，生成日期范围条件。
 - `src/DB/Query/QueryBindings.php`：表名、主键、外键与字段白名单，由调用方注入条件类。
-- `src/DB/Query/PostDataLoader.php`：结果集的 meta / term 批量预取与按 post_id 读取；meta 部分委托 `MetaDataLoader`，term 联表查询留在本类。
+- `src/DB/Loader/PostDataLoader.php`：结果集的 meta / term 批量预取与按 post_id 读取；meta 部分委托 `MetaDataLoader`，term 联表查询留在本类。
 - `src/Api/Query/PostsQueryParamsParser.php`：GET 查询串到查询参数的转换器，见第 8 节。
 
 构造函数从 `$GLOBALS['wpdb']` 取当前域名连接，与 `Row` 一致；多域名下无需传参。

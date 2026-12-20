@@ -111,7 +111,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 
 - 清单对应的触发点：`src/DB/Row.php`、`src/DB/Query/AbstractQuery.php`、`src/Cache/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`、`src/Permission/PostPermissionController.php`、`src/Permission/PostQueryPermission.php`、`src/Schema/PostStatuses.php`、`src/Api/Query/Post/Edit.php`、`src/Service/AttachmentService.php`、`src/Service/OssService.php`
 - 翻译 filter 触发点：`src/Function/i18n.php`；面板菜单 filter 触发点：`src/Frontend/DashboardMenu.php` 的 `menu()`
-- meta 白名单触发点：`src/DB/Query/MetaDataLoader.php` 的 `publicMetaKeys()`，filter 名由 `PostDataLoader` / `UserDataLoader` 构造时以 `filter` 选项传入；状态白名单触发点：`src/Permission/PostQueryPermission.php` 的 `applyQueryScope()`。
+- meta 白名单触发点：`src/DB/Loader/MetaDataLoader.php` 的 `publicMetaKeys()`，filter 名由 `PostDataLoader` / `UserDataLoader` 构造时以 `filter` 选项传入；状态白名单触发点：`src/Permission/PostQueryPermission.php` 的 `applyQueryScope()`。
 - 查询层标签声明：`src/DB/Query/PostsQuery.php`、`src/DB/Query/UsersQuery.php` 的 `hooks()`；触发点在 `AbstractQuery::query()`
 - 数据访问层 `{object}` 取值：`src/DB/Table/` 各子类的 `$object`
 - 机制与约束：`docs/10-Hook钩子.md`

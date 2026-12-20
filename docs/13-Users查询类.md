@@ -6,7 +6,7 @@
 
 - `src/DB/Query/UsersQuery.php`：编排类，提供 users 绑定、钩子名、默认参数与输出列白名单。
 - `src/DB/Query/UsersFieldQuery.php`：users 表字段条件，如主键、包含排除、登录名、邮箱、显示名与搜索。
-- `src/DB/Query/UserDataLoader.php`：结果集的 usermeta 批量预取与按 user_id 读取 meta；meta 链路委托共用的 `MetaDataLoader`。
+- `src/DB/Loader/UserDataLoader.php`：结果集的 usermeta 批量预取与按 user_id 读取 meta；meta 链路委托共用的 `MetaDataLoader`。
 - `src/Api/Query/UsersQueryParamsParser.php`：GET 查询串到查询参数的转换器。
 
 排序、分页、SQL 拼装、meta_query / date_query 由 `AbstractQuery` 统一处理；表、主键、外键与字段白名单由 `UsersQuery::makeBindings()` 注入。

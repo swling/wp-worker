@@ -3,6 +3,9 @@ declare( strict_types=1 );
 
 namespace App\DB\Query;
 
+use App\DB\Loader\AnalysisLoader;
+use App\DB\Loader\AttachmentLoader;
+use App\DB\Loader\PostDataLoader;
 use App\DB\Table\Wpdb;
 
 /**

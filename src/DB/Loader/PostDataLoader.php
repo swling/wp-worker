@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\DB\Query;
+namespace App\DB\Loader;
 
 use App\DB\Table\PostMeta;
 use App\DB\Table\Wpdb;

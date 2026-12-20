@@ -281,7 +281,7 @@ test( 'UserDataLoader：同一 meta_key 多值按插入顺序，首个值不反�
 test( 'MetaDataLoader：白名单收窄、批量预取与单个回填', static function (): void {
 	$wpdb = usersQueryFixture();
 
-	$loader = new App\DB\Query\MetaDataLoader(
+	$loader = new App\DB\Loader\MetaDataLoader(
 		new App\DB\Table\UserMeta(),
 		array(
 			'field'       => 'user_id',
@@ -314,7 +314,7 @@ test( 'MetaDataLoader：白名单收窄、批量预取与单个回填', static f
 test( 'MetaDataLoader：配置项缺失抛参数异常', static function (): void {
 	usersQueryFixture();
 
-	assertThrows( InvalidArgumentException::class, static fn () => new App\DB\Query\MetaDataLoader( new App\DB\Table\UserMeta(), array() ) );
+	assertThrows( InvalidArgumentException::class, static fn () => new App\DB\Loader\MetaDataLoader( new App\DB\Table\UserMeta(), array() ) );
 } );
 
 test( 'UsersQueryParamsParser：短别名、前缀与布尔字符串', static function (): void {

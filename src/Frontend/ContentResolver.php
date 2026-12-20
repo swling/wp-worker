@@ -6,7 +6,7 @@ namespace App\Frontend;
 use App\Cache\QueryCache;
 use App\DB\Table\Posts;
 use App\DB\Table\Terms;
-use App\DB\Query\PostDataLoader;
+use App\DB\Loader\PostDataLoader;
 use App\DB\Query\PostsQuery;
 use App\Permission\PostQueryPermission;
 

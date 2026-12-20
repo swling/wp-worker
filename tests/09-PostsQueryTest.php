@@ -7,7 +7,7 @@ use App\DB\Query\AbstractQuery;
 use App\DB\Query\DateQuery;
 use App\DB\Query\MetaQuery;
 use App\DB\Query\OrderQuery;
-use App\DB\Query\PostDataLoader;
+use App\DB\Loader\PostDataLoader;
 use App\DB\Query\PostsFieldQuery;
 use App\DB\Query\PostsQuery;
 use App\DB\Query\QueryBindings;
