@@ -1,0 +1,70 @@
+/* ⚠️ (MinifyAll 无法正确处理 [v-cloak] :is 这样的选择器因此不能直接在 vscode 压缩 ) */
+/* ############################
+ * Vue Skeleton
+ * ############################ */
+
+/* 根节点 */
+[v-cloak] {
+  position: relative;
+}
+
+/* 隐藏真实文字 */
+[v-cloak] * {
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  text-shadow: none !important;
+  caret-color: transparent !important;
+}
+
+/* 隐藏 v-show 节点 */
+[v-cloak] [v-show] {
+  display: none !important;
+}
+
+/* 行内文字占位 */
+[v-cloak] :is(span, a, strong, em, small, label, p, h1, h2, h3, h4, h5, h6) {
+  background-color: #e5e5e5;
+  border-radius: 4px;
+}
+
+/* 图片占位 */
+[v-cloak] :is(img, video, canvas, svg) {
+  visibility: hidden;
+}
+
+/* 表单及按钮占位 */
+[v-cloak] :is(button, input, select, textarea) {
+  background-color: #e5e5e5 !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  color: transparent !important;
+}
+
+/* 隐藏输入提示文字 */
+[v-cloak] :is(input, textarea)::placeholder {
+  color: transparent !important;
+}
+
+/* 统一流光动画 */
+[v-cloak]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, .5) 50%, transparent 100%);
+  background-size: 200% 100%;
+  animation: vue-skeleton 1.8s ease-in-out infinite;
+}
+
+@keyframes vue-skeleton {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* 减少动态效果 */
+@media (prefers-reduced-motion: reduce) {
+  [v-cloak]::after {
+    animation: none !important;
+  }
+}
