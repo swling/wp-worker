@@ -28,6 +28,10 @@ function wkr_editor_language() {
 	return lang === 'zh_CN' ? lang : 'en';
 }
 
+// 每次挂载分配独立 ID：模块切换时旧实例的 DOM 先被替换、Vue 卸载晚一拍，
+// 固定 ID 会让新编辑器在 TinyMCE 注册表里撞上尚未销毁的旧实例而初始化失败。
+let richEditorSequence = 0;
+
 const RichEditor = {
 	name: 'RichEditor',
 	props: {
@@ -37,7 +41,7 @@ const RichEditor = {
 	},
 	emits: ['update:modelValue'],
 	data() {
-		return { editor: null, resizeObserver: null };
+		return { editor: null, resizeObserver: null, editorId: 'wkr-rich-editor-' + ( ++richEditorSequence ) };
 	},
 	watch: {
 		modelValue( newVal ) {
@@ -67,7 +71,7 @@ const RichEditor = {
 			this.buildEditor();
 		},
 		buildEditor() {
-			const selector = '#rich-editor';
+			const selector = '#' + this.editorId;
 			const container = document.querySelector( selector );
 			const parentNode = this.parent_node || ( container ? container.parentNode : null );
 			const resizeObserver = new ResizeObserver( () => {
@@ -78,11 +82,6 @@ const RichEditor = {
 			this.resizeObserver = resizeObserver;
 			if ( container ) {
 				resizeObserver.observe( container );
-			}
-
-			// 模块切换重挂时先销毁上一个实例，避免残留 iframe 与重复 id。
-			if ( tinymce.activeEditor ) {
-				tinymce.activeEditor.destroy();
 			}
 
 			tinymce.init( {
@@ -129,7 +128,7 @@ const RichEditor = {
 			} );
 		},
 	},
-	template: `<textarea id="rich-editor" class="is-hidden" v-model="modelValue"></textarea>`,
+	template: `<textarea :id="editorId" class="is-hidden" v-model="modelValue"></textarea>`,
 };
 
 // ********************************* 可搜索下拉

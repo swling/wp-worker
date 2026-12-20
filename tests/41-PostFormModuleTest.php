@@ -200,6 +200,17 @@ test( '前端组件层：post-form.js 复用 VueClass，提交走 post/insert �
 	assertTrue( str_contains( $js, 'wkr_upload_attachment(' ) );
 } );
 
+test( '富文本编辑器每次挂载分配独立 ID，重复进入编辑不撞 TinyMCE 注册表', function (): void {
+	$js = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
+
+	assertTrue( str_contains( $js, 'let richEditorSequence = 0;' ) );
+	assertTrue( str_contains( $js, "editorId: 'wkr-rich-editor-' + ( ++richEditorSequence )" ) );
+	assertTrue( str_contains( $js, "const selector = '#' + this.editorId;" ) );
+	assertTrue( str_contains( $js, ':id="editorId"' ) );
+	assertFalse( str_contains( $js, 'id="rich-editor"' ) );
+	assertFalse( str_contains( $js, 'tinymce.activeEditor.destroy()' ) );
+} );
+
 test( 'get_data 从 hash 单独读 type，不被 module_data 的 post_type 遮蔽', function (): void {
 	$js = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
 
