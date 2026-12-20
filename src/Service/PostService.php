@@ -9,7 +9,6 @@ use App\DB\Table\TermRelationships;
 use App\DB\Table\TermTaxonomy;
 use InvalidArgumentException;
 use LogicException;
-use function delete_post_meta;
 use function maybe_unserialize;
 use function update_post_meta;
 
@@ -107,10 +106,8 @@ final class PostService extends AbstractService {
 			$postId = (int) $stale[0]['ID'];
 			$posts->update( array( 'post_title' => 'Auto-draft', 'post_author' => $userId ), array( 'ID' => $postId ) );
 
-			$metas = new PostMeta();
-			foreach ( $metas->select( array( 'post_id' => $postId ), array( 'meta_key' ) ) as $row ) {
-				delete_post_meta( $postId, (string) $row['meta_key'] );
-			}
+			// 复用这篇 auto-draft 前清掉它的全部 meta，一次按 post_id 批量删除。
+			( new PostMeta() )->delete( array( 'post_id' => $postId ) );
 
 			return $postId;
 		}
