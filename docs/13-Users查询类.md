@@ -57,7 +57,7 @@ meta_query 走 usermeta 表，外键 `user_id`，用 EXISTS 子查询，运算�
 
 `UsersQuery` 在结果钩子返回后调用 `UserDataLoader::prime()`：一条 IN 查询取回整批 usermeta，按 user_id 分组写进 ObjectCache 的请求内 store，100 个 ID 为一块。只写 runtime，不写 Redis。
 
-`update_user_meta_cache` 默认 `true`；关闭即跳过预取，读取端按 user 单查回填。meta 是否对外输出与预取无关，由白名单决定，见第 8 节。
+`update_user_meta_cache` 默认 `true`；关闭即跳过预取，读取端按 user 单查回填。预取用的缓存组名是 `UserMeta::CACHE_GROUP`（`wkr_user_meta`），`get_user_meta()` 走共用的 `MetaDataLoader::meta()` 读同一份请求内 store，列表预热过的 ID 在模板里读全局函数直接命中。meta 是否对外输出与预取无关，由白名单决定，见第 8 节。
 
 ## 7. GET 参数转换
 
@@ -74,7 +74,7 @@ users 没有 post 的状态与分类概念，因此不提供 `status`、`_term_`
 
 `GET /api/query/users` 已接入：`validate()` 只调转换器，`query()` 调 `UsersQuery` 并给结果行挂上 `meta`。对外返回 `items` / `has_more` / `page` / `per_page`，多取一条判断 `has_more`，显式传 `offset` 避免翻页偏移被放大。列表缓存依赖 users / usermeta 表。
 
-usermeta 默认一个都不对外公开。要放行某些键，在 `default-hooks.php` 注册 `wkr_users_public_meta` filter 返回 meta_key 数组，如 `array( 'locale' )`。过滤只影响对外输出，内部读取仍可读全部 meta；未放行的键不出现在结果里。`meta` 的形态是 `meta_key => 值列表`，白名单为空时 `meta` 为空数组。
+底层 loader 返回全量 usermeta，不做对外收窄。只有 `Users` 接口在 `query()` 里按 `wkr_users_public_meta` filter 收窄结果行的 `meta`：默认一个都不公开，要放行某些键就在 `default-hooks.php` 注册该 filter 返回 meta_key 数组，如 `array( 'locale' )`。内部读取不受该 filter 限制。`meta` 的形态是 `meta_key => 值列表`，白名单为空时接口的 `meta` 为空数组。
 
 ```json
 {"ID": 7, "user_login": "alice", "meta": {"locale": ["zh_CN"]}}

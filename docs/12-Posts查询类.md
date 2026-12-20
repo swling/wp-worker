@@ -204,7 +204,7 @@ $where = ( new App\DB\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
 {"ID": 1, "post_title": "Alpha", "link": "/post/1", "thumbnail": "", "total_views": 0, "meta": {"color": ["blue"]}, "terms": {"category": [{"term_id": 10, "name": "News", "slug": "news", "id": 10}, {"term_id": 11, "name": "Featured", "slug": "featured", "id": 11}]}}
 ```
 
-`meta` 是 `meta_key => 值列表`，默认不公开任何键，由白名单 filter 决定输出哪些，见第 10 节；`terms` 是 `taxonomy => term 列表`，每项含 `term_id`、`name`、`slug`，并补 `id` 别名（同 `term_id`，供前端列表作 key），始终输出。`link` 按主题声明生成。`thumbnail` 从 `wnd_meta` 的 `_thumbnail_id` 子键解析附件 URL，缺 meta 或附件记录时为空串，前端回退占位图；`total_views` 取 `wnd_analyses.total_views`，统计缺行为 0。传 `omit_content=true` 时结果行不含 `post_content`，默认保留。多取一条判断 `has_more`，显式传 `offset` 避免翻页偏移被放大。列表缓存依赖 posts / postmeta / term 相关表及 `wnd_attachments`；`wnd_analyses` 刻意不列入，浏览量短暂滞后可接受，缓存条目里的 `total_views` 随快照保存。
+`meta` 是 `meta_key => 值列表`，接口出口按 `wkr_posts_public_meta` 白名单输出，默认不公开任何键，见第 10 节；`terms` 是 `taxonomy => term 列表`，每项含 `term_id`、`name`、`slug`，并补 `id` 别名（同 `term_id`，供前端列表作 key），始终输出。`link` 按主题声明生成。`thumbnail` 从 `wnd_meta` 的 `_thumbnail_id` 子键解析附件 URL，缺 meta 或附件记录时为空串，前端回退占位图；`total_views` 取 `wnd_analyses.total_views`，统计缺行为 0。传 `omit_content=true` 时结果行不含 `post_content`，默认保留。多取一条判断 `has_more`，显式传 `offset` 避免翻页偏移被放大。列表缓存依赖 posts / postmeta / term 相关表及 `wnd_attachments`；`wnd_analyses` 刻意不列入，浏览量短暂滞后可接受，缓存条目里的 `total_views` 随快照保存。
 
 真机示例：
 
@@ -225,11 +225,11 @@ JSON 参数需 URL 编码；调试时看响应 `meta.sql` 可确认实际 SQL �
 
 数据只写请求内 store，不写持久化缓存；缓存后端未启用时也生效，由 `Application::handle()` 每请求清空。键名与 WP 的 `post_meta` / `{taxonomy}_relationships` 不同，避免与旧读取端互相干扰。
 
-loader 对外只有两个方法：`prime()` 按开关批量预取，`attach()` 给结果行挂上 `meta` / `terms`。meta 与 term 的读取、未命中回填都在 loader 内部完成，不暴露单条读取入口。
+`PostDataLoader` 对外只有两个方法：`prime()` 按开关批量预取，`attach()` 给结果行挂上 `meta` / `terms`。meta 与 term 的读取、未命中回填都在 loader 内部完成，本类不另暴露单条读取入口。单条读取由共用的 `MetaDataLoader::meta()` 提供：`get_post_meta()` 与 `UserDataLoader` 侧的 `get_user_meta()` 都走它，缓存组名分别取 `PostMeta::CACHE_GROUP` / `UserMeta::CACHE_GROUP`，与这里的预热共用同一份请求内 store，所以列表预热过的 ID 在模板里调全局函数也能直接命中。
 
 接口与前端模板统一调用 `PostsQuery::attachRelatedData()`，它经 `PostDataLoader::attach()` 在同一遍循环里挂上 `meta` / `terms` 并调用 `wkr_decorate_post_row()` 补 `thumbnail` / `total_views`；`query()` 仍返回原始 posts 行，查询类语义不变。
 
-postmeta 默认一个都不对外公开。要放行某些键，在 `default-hooks.php` 注册 `wkr_posts_public_meta` filter 返回 meta_key 数组，如 `array( 'color' )`。过滤发生在 `meta()` 读取处，只影响对外输出，内部读取仍可读全部 meta；白名单为空时 `meta` 为空数组。`terms` 不属于 meta，不受这个 filter 影响，始终输出。详见 `docs/14-Hooks清单.md` 第 3 节。
+底层 loader 与前端模板都拿到全量 meta，不做对外收窄。只有 `<abbr title="GET /api/query/posts">公开列表接口</abbr>` 在 `Posts::query()` 里按 `wkr_posts_public_meta` filter 收窄结果行的 `meta`：默认一个都不公开，要放行某些键就在 `default-hooks.php` 注册该 filter 返回 meta_key 数组，如 `array( 'color' )`。收窄放在 `attachRelatedData()` 之后——缩略图要从全量 `wnd_meta` 读 `_thumbnail_id`，先过滤会丢缩略图。内部读取（含缩略图预热）与前端模板不受该 filter 限制。`terms` 不属于 meta，始终输出。详见 `docs/14-Hooks清单.md` 第 3 节。
 
 不读取 meta / term 的接口可把 `update_post_meta_cache` / `update_post_term_cache` 传 `false`，省掉这两条预取 SQL；不展示缩略图 / 浏览量的接口可把 `cache_thumbnails` / `cache_views` 传 `false`，省掉附件行与统计行的预取。关掉开关后读取端会按单条查询回填，`meta` / `terms` / `thumbnail` / `total_views` 仍按上面的规则输出，只是失去批量预取的收益。
 

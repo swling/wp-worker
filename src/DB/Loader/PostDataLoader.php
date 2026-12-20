@@ -32,8 +32,7 @@ final class PostDataLoader {
 
 		$this->metaLoader = new MetaDataLoader( new PostMeta(), array(
 			'field'       => 'post_id',
-			'cache_group' => 'wkr_post_meta',
-			'filter'      => 'wkr_posts_public_meta',
+			'cache_group' => PostMeta::CACHE_GROUP,
 		) );
 		$this->termLoader = new PostTermLoader( $wpdb );
 	}
@@ -67,12 +66,12 @@ final class PostDataLoader {
 	}
 
 	/**
-	 * 读取一个 post 的公开 meta；未预取时单查一次并回填。
+	 * 读取一个 post 的全量 meta；未预取时单查一次并回填。
 	 *
-	 * 只返回 wkr_posts_public_meta 白名单内的键，整组为 meta_key => 值列表。
+	 * 整组为 meta_key => 值列表；对外白名单由 API 出口处理，本层不做收窄。
 	 *
 	 * @param int $postId 文章 ID。
-	 * @return array<string, array<int, mixed>> 公开 meta 映射，无公开项时为空数组。
+	 * @return array<string, array<int, mixed>> meta 映射，无 meta 时为空数组。
 	 */
 	public function getMeta( int $postId ): array {
 		$meta = $this->metaLoader->meta( $postId );

@@ -7,20 +7,19 @@ use App\Cache\ObjectCache;
 use App\DB\Row;
 use InvalidArgumentException;
 
-use function apply_filters;
 use function maybe_unserialize;
 
 /**
- * 结果集的 meta 批量预取、请求内缓存与对外白名单收窄。
+ * 结果集的 meta 批量预取与请求内缓存。
  *
  * 把 posts / users 共有的 meta 链路收在一处：一条 IN 查询取回整批数据，按外键
  * 分组写进 ObjectCache 的请求内 store（只读写 runtime，不写 Redis，由
  * Application::handle() 每请求 resetRuntime() 清空）。读取未命中时按 ID 单查
  * 一次并回填，避免半缓存造成重复查询。
  *
- * 对外读取只返回白名单内的键：白名单由构造时传入的 filter 决定，默认空数组
- * 表示一个都不公开；底层数据不受影响，过滤只发生在读取出口。
- * 外键名、缓存组名与 filter 名由构造参数注入，供不同对象复用本类。
+ * 本层只负责全量 meta 的存取，不做对外白名单收窄：公开哪些键由 API 出口按
+ * wkr_posts_public_meta / wkr_users_public_meta 决定，前端模板自行取舍。
+ * 外键名与缓存组名由构造参数注入，供不同对象复用本类。
  */
 final class MetaDataLoader {
 	/** 单条 IN 查询的 ID 上限。 */
@@ -34,21 +33,14 @@ final class MetaDataLoader {
 	/** ObjectCache 请求内缓存组名。 */
 	private readonly string $cacheGroup;
 
-	/** 公开 meta 白名单的 filter 名。 */
-	private readonly string $filter;
-
-	/** @var array<string, true>|null 已解析的公开 meta 白名单，null 表示尚未解析。 */
-	private ?array $publicMetaKeys = null;
-
 	/**
 	 * @param Row $metas 具体对象的 meta 数据访问类（如 UserMeta / PostMeta）。
-	 * @param array<string, mixed> $options field 外键名、cache_group 缓存组名、filter 过滤器名。
-	 * @throws InvalidArgumentException 三个配置项缺失或非字符串。
+	 * @param array<string, mixed> $options field 外键名、cache_group 缓存组名。
+	 * @throws InvalidArgumentException 两个配置项缺失或非字符串。
 	 */
 	public function __construct( Row $metas, array $options ) {
-		$field  = $options['field'] ?? null;
-		$group  = $options['cache_group'] ?? null;
-		$filter = $options['filter'] ?? null;
+		$field = $options['field'] ?? null;
+		$group = $options['cache_group'] ?? null;
 
 		if ( ! is_string( $field ) || $field === '' ) {
 			throw new InvalidArgumentException( 'MetaDataLoader 的 field 必须是非空字符串' );
@@ -58,14 +50,9 @@ final class MetaDataLoader {
 			throw new InvalidArgumentException( 'MetaDataLoader 的 cache_group 必须是非空字符串' );
 		}
 
-		if ( ! is_string( $filter ) || $filter === '' ) {
-			throw new InvalidArgumentException( 'MetaDataLoader 的 filter 必须是非空字符串' );
-		}
-
 		$this->metas      = $metas;
 		$this->field      = $field;
 		$this->cacheGroup = $group;
-		$this->filter     = $filter;
 	}
 
 	/**
@@ -85,19 +72,18 @@ final class MetaDataLoader {
 	}
 
 	/**
-	 * 读取一个对象的公开 meta；未预取时单查一次并回填。
+	 * 读取一个对象的全部 meta；未预取时单查一次并回填。
 	 *
-	 * 只返回白名单内的键：白名单由 filter 决定，默认空数组表示一个都不公开。
-	 * $key 为 null 返回收窄后的整组映射，指定键时 $single 决定返回首个值还是
-	 * 值列表；不在白名单的键视为不存在。
+	 * $key 为 null 返回整组映射，指定键时 $single 决定返回首个值还是值列表。
+	 * 对外公开哪些键由 API 出口过滤，本层不做收窄。
 	 *
 	 * @param int      $id     对象 ID。
-	 * @param ?string  $key    meta 键；null 表示读取全部公开项。
+	 * @param ?string  $key    meta 键；null 表示读取全部。
 	 * @param bool     $single 指定键时是否只返回首个值。
 	 * @return mixed 整组映射、单个值或值列表。
 	 */
 	public function meta( int $id, ?string $key = null, bool $single = true ): mixed {
-		$all = array_intersect_key( $this->loadMeta( $id ), $this->publicMetaKeys() );
+		$all = $this->loadMeta( $id );
 
 		if ( $key === null ) {
 			return $all;
@@ -106,39 +92,6 @@ final class MetaDataLoader {
 		$values = $all[ $key ] ?? array();
 
 		return $single ? ( $values[0] ?? null ) : $values;
-	}
-
-	/**
-	 * 解析并缓存公开 meta 白名单，单个实例内只触发一次 filter。
-	 *
-	 * 回调可返回任意值，这里只取非空字符串作为 meta_key；默认空数组不公开任何项。
-	 *
-	 * @return array<string, true> meta_key => true 的映射，供 array_intersect_key 使用。
-	 */
-	private function publicMetaKeys(): array {
-		if ( $this->publicMetaKeys !== null ) {
-			return $this->publicMetaKeys;
-		}
-
-		$keys = apply_filters( $this->filter, array() );
-		if ( ! is_array( $keys ) ) {
-			$keys = array();
-		}
-
-		$allow = array();
-		foreach ( $keys as $key ) {
-			if ( ! is_string( $key ) ) {
-				continue;
-			}
-
-			if ( $key === '' ) {
-				continue;
-			}
-
-			$allow[ $key ] = true;
-		}
-
-		return $this->publicMetaKeys = $allow;
 	}
 
 	/**

@@ -171,34 +171,27 @@ test( 'UsersQuery：输出列收窄，不含敏感字段', static function (): v
 } );
 
 test( 'UsersQuery：批量预取 usermeta 与缓存开关', static function (): void {
-	$allow = static fn (): array => array( 'locale', 'level' );
-	add_filter( 'wkr_users_public_meta', $allow );
+	$wpdb   = usersQueryFixture();
+	$query  = new UsersQuery();
+	$before = $wpdb->medoo()->queryCount();
+	$rows   = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC' ) );
+	$after  = $wpdb->medoo()->queryCount();
 
-	try {
-		$wpdb   = usersQueryFixture();
-		$query  = new UsersQuery();
-		$before = $wpdb->medoo()->queryCount();
-		$rows   = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC' ) );
-		$after  = $wpdb->medoo()->queryCount();
+	assertSame( array( 7, 8, 9 ), usersQueryIds( $rows ) );
+	assertSame( 2, $after - $before, 'users、usermeta 各一条 SQL' );
 
-		assertSame( array( 7, 8, 9 ), usersQueryIds( $rows ) );
-		assertSame( 2, $after - $before, 'users、usermeta 各一条 SQL' );
+	$reads = $wpdb->medoo()->queryCount();
+	assertSame( array( 'locale' => array( 'zh_CN' ), 'level' => array( '5' ) ), $query->attachMeta( $rows )[0]['meta'] );
+	assertSame( $reads, $wpdb->medoo()->queryCount(), '预取命中后不再查库' );
 
-		$reads = $wpdb->medoo()->queryCount();
-		assertSame( array( 'locale' => array( 'zh_CN' ), 'level' => array( '5' ) ), $query->attachMeta( $rows )[0]['meta'] );
-		assertSame( $reads, $wpdb->medoo()->queryCount(), '预取命中后不再查库' );
-
-		// 关闭开关后跳过预取，读取端按 user 单查回填，输出仍含白名单内的 meta。
-		$wpdb        = usersQueryFixture();
-		$query       = new UsersQuery();
-		$before      = $wpdb->medoo()->queryCount();
-		$noCacheRows = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC', 'update_user_meta_cache' => false ) );
-		assertSame( $before + 1, $wpdb->medoo()->queryCount(), '关闭预取只查 users' );
-		assertSame( array( 'locale' => array( 'zh_CN' ), 'level' => array( '5' ) ), $query->attachMeta( $noCacheRows )[0]['meta'] );
-		assertSame( $before + 4, $wpdb->medoo()->queryCount(), '3 个 user 各单查一次回填' );
-	} finally {
-		remove_filter( 'wkr_users_public_meta', $allow );
-	}
+	// 关闭开关后跳过预取，读取端按 user 单查回填，输出仍是全量 meta。
+	$wpdb        = usersQueryFixture();
+	$query       = new UsersQuery();
+	$before      = $wpdb->medoo()->queryCount();
+	$noCacheRows = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC', 'update_user_meta_cache' => false ) );
+	assertSame( $before + 1, $wpdb->medoo()->queryCount(), '关闭预取只查 users' );
+	assertSame( array( 'locale' => array( 'zh_CN' ), 'level' => array( '5' ) ), $query->attachMeta( $noCacheRows )[0]['meta'] );
+	assertSame( $before + 4, $wpdb->medoo()->queryCount(), '3 个 user 各单查一次回填' );
 } );
 
 test( 'UsersQuery：前置参数钩子在执行前改写参数', static function (): void {
@@ -258,27 +251,20 @@ test( 'UserMeta::queryByFieldIds：options 指定列与排序方向', static fun
 } );
 
 test( 'UserDataLoader：同一 meta_key 多值按插入顺序，首个值不反转', static function (): void {
-	$allow = static fn (): array => array( 'locale' );
-	add_filter( 'wkr_users_public_meta', $allow );
+	$wpdb  = usersQueryFixture();
+	$query = new UsersQuery();
 
-	try {
-		$wpdb  = usersQueryFixture();
-		$query = new UsersQuery();
+	// user 7 的 locale 原本只有 zh_CN，再插一条 en_US，umeta_id 更大。
+	$wpdb->medoo()->insert( 'usermeta', array( 'user_id' => 7, 'meta_key' => 'locale', 'meta_value' => 'en_US' ) );
 
-		// user 7 的 locale 原本只有 zh_CN，再插一条 en_US，umeta_id 更大。
-		$wpdb->medoo()->insert( 'usermeta', array( 'user_id' => 7, 'meta_key' => 'locale', 'meta_value' => 'en_US' ) );
+	$rows = $query->query( array( 'p' => 7 ) );
+	$meta = $query->attachMeta( $rows )[0]['meta'];
 
-		$rows = $query->query( array( 'p' => 7 ) );
-		$meta = $query->attachMeta( $rows )[0]['meta'];
-
-		assertSame( array( 'locale' => array( 'zh_CN', 'en_US' ) ), $meta );
-		assertSame( 'zh_CN', $meta['locale'][0], '首个值应为最早插入的一条（ASC）' );
-	} finally {
-		remove_filter( 'wkr_users_public_meta', $allow );
-	}
+	assertSame( array( 'locale' => array( 'zh_CN', 'en_US' ), 'level' => array( '5' ) ), $meta, 'loader 返回全量 meta' );
+	assertSame( 'zh_CN', $meta['locale'][0], '首个值应为最早插入的一条（ASC）' );
 } );
 
-test( 'MetaDataLoader：白名单收窄、批量预取与单个回填', static function (): void {
+test( 'MetaDataLoader：全量读取、批量预取与单个回填', static function (): void {
 	$wpdb = usersQueryFixture();
 
 	$loader = new App\DB\Loader\MetaDataLoader(
@@ -286,29 +272,21 @@ test( 'MetaDataLoader：白名单收窄、批量预取与单个回填', static f
 		array(
 			'field'       => 'user_id',
 			'cache_group' => 'wkr_test_meta',
-			'filter'      => 'wkr_test_public_meta',
 		)
 	);
 
-	$allow = static fn (): array => array( 'locale' );
-	add_filter( 'wkr_test_public_meta', $allow );
+	$before = $wpdb->medoo()->queryCount();
+	$loader->prime( array( 7, 8 ) );
+	assertSame( $before + 1, $wpdb->medoo()->queryCount(), '批量预取一条 IN 查询' );
 
-	try {
-		$before = $wpdb->medoo()->queryCount();
-		$loader->prime( array( 7, 8 ) );
-		assertSame( $before + 1, $wpdb->medoo()->queryCount(), '批量预取一条 IN 查询' );
+	$reads = $wpdb->medoo()->queryCount();
+	assertSame( array( 'locale' => array( 'zh_CN' ), 'level' => array( '5' ) ), $loader->meta( 7 ), '返回全量 meta，白名单在 API 出口收窄' );
+	assertSame( 'zh_CN', $loader->meta( 7, 'locale' ) );
+	assertSame( '5', $loader->meta( 7, 'level' ), 'level 可读，不再受白名单限制' );
+	assertSame( $reads, $wpdb->medoo()->queryCount(), '预取命中后不再查库' );
 
-		$reads = $wpdb->medoo()->queryCount();
-		assertSame( array( 'locale' => array( 'zh_CN' ) ), $loader->meta( 7 ), '只输出白名单内的键' );
-		assertSame( 'zh_CN', $loader->meta( 7, 'locale' ) );
-		assertSame( null, $loader->meta( 7, 'level' ), 'level 不在白名单视为不存在' );
-		assertSame( $reads, $wpdb->medoo()->queryCount(), '预取命中后不再查库' );
-
-		assertSame( array( 'locale' => array( 'en_US' ) ), $loader->meta( 9 ), '未预取单查回填' );
-		assertSame( $before + 2, $wpdb->medoo()->queryCount(), '未预取时单查一次' );
-	} finally {
-		remove_filter( 'wkr_test_public_meta', $allow );
-	}
+	assertSame( array( 'locale' => array( 'en_US' ), 'level' => array( '7' ) ), $loader->meta( 9 ), '未预取单查回填' );
+	assertSame( $before + 2, $wpdb->medoo()->queryCount(), '未预取时单查一次' );
 } );
 
 test( 'MetaDataLoader：配置项缺失抛参数异常', static function (): void {

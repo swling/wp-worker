@@ -45,12 +45,12 @@ users 四个：`wkr_users_pre_query`、`wkr_users_clauses`、`wkr_users_request`
 
 ## 3. 接口输出层（白名单）
 
-meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪些 meta_key 对外输出：
+meta 可能含私密数据，默认一个都不公开。两个 filter 决定接口对外输出哪些 meta_key：
 
-- `wkr_posts_public_meta`（filter）：由 `PostDataLoader` 构造 `MetaDataLoader` 时注入，值为 `array()`。回调返回允许公开的 meta_key 数组，如 `array( 'color', 'price' )`。
-- `wkr_users_public_meta`（filter）：由 `UserDataLoader` 构造 `MetaDataLoader` 时注入，用法同上，如 `array( 'locale' )`。
+- `wkr_posts_public_meta`（filter）：在 `src/Api/Query/Posts.php` 的 `Posts::filterPublicMeta()` 里触发，值为 `array()`。回调返回允许公开的 meta_key 数组，如 `array( 'color', 'price' )`。
+- `wkr_users_public_meta`（filter）：在 `src/Api/Query/Users.php` 的 `Users::filterPublicMeta()` 里触发，用法同上，如 `array( 'locale' )`。
 
-回调只取非空字符串作为键，其余忽略；返回空数组即不输出任何 meta。过滤发生在 `MetaDataLoader::meta()` 读取处，只影响对外输出，底层查询与内部读取不受限。每个 `MetaDataLoader` 实例只触发一次回调，结果在请求内复用。terms 不属于 meta，不受白名单影响。
+回调只取非空字符串作为键，其余忽略；返回空数组即接口不输出任何 meta。过滤只发生在 API 出口：底层 loader 返回全量 meta，前端模板自行取舍，两者都不受这两个 filter 限制。每次接口查询触发一次回调，不逐行触发——收窄在 `attach` 之后进行，避免过滤掉缩略图所需的 `wnd_meta`。terms 不属于 meta，不受白名单影响。
 
 文章状态集中在 `src/Schema/PostStatuses.php` 声明：内置 publish / future / private / pending / draft / auto-draft / trash / inherit，每个带 label、public、private、protected、internal、show_in_admin_all_list、show_in_admin_status_list、show_in_editor、writable、publication 属性。查询权限由 `src/Permission/PostQueryPermission.php` 收口，status 动作白名单、PPC 发布态判定与列表/编辑器下拉都从这里读取。
 
@@ -111,7 +111,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 
 - 清单对应的触发点：`src/DB/Row.php`、`src/DB/Query/AbstractQuery.php`、`src/Cache/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`、`src/Permission/PostPermissionController.php`、`src/Permission/PostQueryPermission.php`、`src/Schema/PostStatuses.php`、`src/Api/Query/Post/Edit.php`、`src/Service/AttachmentService.php`、`src/Service/OssService.php`
 - 翻译 filter 触发点：`src/Function/i18n.php`；面板菜单 filter 触发点：`src/Frontend/DashboardMenu.php` 的 `menu()`
-- meta 白名单触发点：`src/DB/Loader/MetaDataLoader.php` 的 `publicMetaKeys()`，filter 名由 `PostDataLoader` / `UserDataLoader` 构造时以 `filter` 选项传入；状态白名单触发点：`src/Permission/PostQueryPermission.php` 的 `applyQueryScope()`。
+- meta 白名单触发点：`src/Api/Query/Posts.php` 的 `Posts::filterPublicMeta()` 与 `src/Api/Query/Users.php` 的 `Users::filterPublicMeta()`（API 出口，底层 loader 不收窄）；状态白名单触发点：`src/Permission/PostQueryPermission.php` 的 `applyQueryScope()`。
 - 查询层标签声明：`src/DB/Query/PostsQuery.php`、`src/DB/Query/UsersQuery.php` 的 `hooks()`；触发点在 `AbstractQuery::query()`
 - 数据访问层 `{object}` 取值：`src/DB/Table/` 各子类的 `$object`
 - 机制与约束：`docs/10-Hook钩子.md`

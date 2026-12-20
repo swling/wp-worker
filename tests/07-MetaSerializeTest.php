@@ -134,3 +134,96 @@ test( 'wnd user meta 函数读写子键：与 post 侧隔离', function (): void
 	assertSame( 1, wkr_delete_user_meta( 7, 'avatar' ) );
 	assertSame( null, wkr_get_user_meta( 7, 'avatar' ) );
 } );
+
+test( '独立 meta 函数命中预热缓存：预热后读取不再查库', function (): void {
+	metaFunctionFixture();
+	App\Cache\ObjectCache::resetRuntime();
+
+	update_post_meta( 7, 'color', 'blue' );
+	update_user_meta( 7, 'locale', 'zh_CN' );
+
+	( new App\DB\Loader\MetaDataLoader( new App\DB\Table\PostMeta(), array(
+		'field'       => 'post_id',
+		'cache_group' => App\DB\Table\PostMeta::CACHE_GROUP,
+	) ) )->prime( array( 7 ) );
+	( new App\DB\Loader\MetaDataLoader( new App\DB\Table\UserMeta(), array(
+		'field'       => 'user_id',
+		'cache_group' => App\DB\Table\UserMeta::CACHE_GROUP,
+	) ) )->prime( array( 7 ) );
+
+	$medoo = $GLOBALS['wpdb']->medoo();
+	$medoo->resetLog();
+
+	assertSame( 'blue', get_post_meta( 7, 'color' ) );
+	assertSame( 'zh_CN', get_user_meta( 7, 'locale' ) );
+	assertSame( 'blue', get_post_meta( 7, 'color', true ), '同键重复读同样命中' );
+	assertSame( 0, $medoo->queryCount(), '预热命中后三个读取函数都不查库' );
+} );
+
+test( 'wnd 子键读函数命中预热并复用同一份 runtime', function (): void {
+	metaFunctionFixture();
+	App\Cache\ObjectCache::resetRuntime();
+
+	wkr_update_post_meta( 7, '_thumbnail_id', 55 );
+	wkr_update_post_meta( 7, 'file', 66 );
+	wkr_update_user_meta( 7, 'avatar', 88 );
+
+	( new App\DB\Loader\MetaDataLoader( new App\DB\Table\PostMeta(), array(
+		'field'       => 'post_id',
+		'cache_group' => App\DB\Table\PostMeta::CACHE_GROUP,
+	) ) )->prime( array( 7 ) );
+	( new App\DB\Loader\MetaDataLoader( new App\DB\Table\UserMeta(), array(
+		'field'       => 'user_id',
+		'cache_group' => App\DB\Table\UserMeta::CACHE_GROUP,
+	) ) )->prime( array( 7 ) );
+
+	$medoo = $GLOBALS['wpdb']->medoo();
+	$medoo->resetLog();
+
+	assertSame( 55, wkr_get_post_meta( 7, '_thumbnail_id' ) );
+	assertSame( 66, wkr_get_post_meta( 7, 'file' ) );
+	assertSame( 88, wkr_get_user_meta( 7, 'avatar' ) );
+	assertSame( 0, $medoo->queryCount(), 'wnd 子键读函数走 loader，预热后不再查库' );
+
+	assertSame( null, wkr_get_post_meta( 7, 'not_exists' ), '子键不存在仍返回 null' );
+} );
+
+test( 'wnd 子键写后 runtime 失效：读函数拿到新值', function (): void {
+	metaFunctionFixture();
+	App\Cache\ObjectCache::resetRuntime();
+
+	wkr_update_post_meta( 7, 'file', 11 );
+	assertSame( 11, wkr_get_post_meta( 7, 'file' ), '首次读回填 runtime' );
+
+	wkr_update_post_meta( 7, 'file', 22 );
+	assertSame( 22, wkr_get_post_meta( 7, 'file' ), '写后清掉 runtime，不读旧值' );
+
+	wkr_delete_post_meta( 7, 'file' );
+	assertSame( null, wkr_get_post_meta( 7, 'file' ), '删后同样不读旧值' );
+} );
+
+test( '独立 meta 函数未预热时单查并回填：第二次读不再查库', function (): void {
+	metaFunctionFixture();
+	App\Cache\ObjectCache::resetRuntime();
+
+	update_post_meta( 7, 'color', 'blue' );
+	update_user_meta( 7, 'locale', 'zh_CN' );
+
+	$medoo = $GLOBALS['wpdb']->medoo();
+	$medoo->resetLog();
+
+	assertSame( 'blue', get_post_meta( 7, 'color' ) );
+	assertSame( 1, $medoo->queryCount(), '未命中时按 post 单查一次并回填' );
+
+	$medoo->resetLog();
+
+	assertSame( 'blue', get_post_meta( 7, 'color' ) );
+	assertSame( 'zh_CN', get_user_meta( 7, 'locale' ) );
+	assertSame( 1, $medoo->queryCount(), 'post 命中 runtime；user 首次读单查一次' );
+
+	$medoo->resetLog();
+
+	assertSame( 'blue', get_post_meta( 7, 'color' ) );
+	assertSame( 'zh_CN', get_user_meta( 7, 'locale' ) );
+	assertSame( 0, $medoo->queryCount(), '两侧都回填后重复读不再查库' );
+} );

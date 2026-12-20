@@ -532,90 +532,69 @@ test( '结果钩子：接收结果行与缓存参数并可改写返回值', stat
 } );
 
 test( '批量预取：posts + meta + term 各一条 SQL，后续逐条读取不再查库', static function (): void {
-	$allow = static fn (): array => array( 'color', 'price' );
-	add_filter( 'wkr_posts_public_meta', $allow );
+	$wpdb   = postsQueryFixture();
+	$query  = new PostsQuery();
+	$loader = new PostDataLoader();
 
-	try {
-		$wpdb   = postsQueryFixture();
-		$query  = new PostsQuery();
-		$loader = new PostDataLoader();
+	$before = $wpdb->medoo()->queryCount();
+	$rows   = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC' ) );
+	$after  = $wpdb->medoo()->queryCount();
 
-		$before = $wpdb->medoo()->queryCount();
-		$rows   = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC' ) );
-		$after  = $wpdb->medoo()->queryCount();
+	assertSame( array( 1, 2, 5 ), postsQueryIds( $rows ) );
+	assertSame( 4, $after - $before, 'posts、meta、term、analysis 各一条 SQL' );
 
-		assertSame( array( 1, 2, 5 ), postsQueryIds( $rows ) );
-		assertSame( 4, $after - $before, 'posts、meta、term、analysis 各一条 SQL' );
+	$news     = array( 'term_id' => 10, 'name' => 'News', 'slug' => 'news' );
+	$featured = array( 'term_id' => 11, 'name' => 'Featured', 'slug' => 'featured' );
+	$reads    = $wpdb->medoo()->queryCount();
+	$attached = $loader->attach( $rows );
 
-		$news     = array( 'term_id' => 10, 'name' => 'News', 'slug' => 'news' );
-		$featured = array( 'term_id' => 11, 'name' => 'Featured', 'slug' => 'featured' );
-		$reads    = $wpdb->medoo()->queryCount();
-		$attached = $loader->attach( $rows );
-
-		assertSame( array( 'color' => array( 'blue' ), 'price' => array( '10' ) ), $attached[0]['meta'] );
-		assertSame( array( 'color' => array( 'red' ), 'price' => array( '20' ) ), $attached[1]['meta'] );
-		assertSame( array(), $attached[2]['meta'], 'post 5 无 meta' );
-		assertSame( array( $news, $featured ), $loader->getTerms( 1, 'category' ) );
-		assertSame( array( $featured ), $loader->getTerms( 2, 'category' ) );
-		assertSame( array(), $loader->getTerms( 5, 'category' ) );
-		assertSame( array( 'category' => array( $news, $featured ) ), $loader->getTerms( 1 ) );
-		assertSame( $reads, $wpdb->medoo()->queryCount(), '预取命中后不再查库' );
-	} finally {
-		remove_filter( 'wkr_posts_public_meta', $allow );
-	}
+	assertSame( array( 'color' => array( 'blue' ), 'price' => array( '10' ) ), $attached[0]['meta'] );
+	assertSame( array( 'color' => array( 'red' ), 'price' => array( '20' ) ), $attached[1]['meta'] );
+	assertSame( array(), $attached[2]['meta'], 'post 5 无 meta' );
+	assertSame( array( $news, $featured ), $loader->getTerms( 1, 'category' ) );
+	assertSame( array( $featured ), $loader->getTerms( 2, 'category' ) );
+	assertSame( array(), $loader->getTerms( 5, 'category' ) );
+	assertSame( array( 'category' => array( $news, $featured ) ), $loader->getTerms( 1 ) );
+	assertSame( $reads, $wpdb->medoo()->queryCount(), '预取命中后不再查库' );
 } );
 
 test( '预取开关：关闭后不额外查询，读取按 post 单查回填', static function (): void {
-	$allow = static fn (): array => array( 'color' );
-	add_filter( 'wkr_posts_public_meta', $allow );
+	$wpdb   = postsQueryFixture();
+	$query  = new PostsQuery();
+	$loader = new PostDataLoader();
 
-	try {
-		$wpdb   = postsQueryFixture();
-		$query  = new PostsQuery();
-		$loader = new PostDataLoader();
+	$before = $wpdb->medoo()->queryCount();
+	$query->query( array( 'posts_per_page' => -1, 'order' => 'ASC', 'update_post_meta_cache' => false, 'update_post_term_cache' => false, 'cache_thumbnails' => false, 'cache_views' => false ) );
+	assertSame( $before + 1, $wpdb->medoo()->queryCount(), '两开关关闭时只查 posts' );
 
-		$before = $wpdb->medoo()->queryCount();
-		$query->query( array( 'posts_per_page' => -1, 'order' => 'ASC', 'update_post_meta_cache' => false, 'update_post_term_cache' => false, 'cache_thumbnails' => false, 'cache_views' => false ) );
-		assertSame( $before + 1, $wpdb->medoo()->queryCount(), '两开关关闭时只查 posts' );
-
-		$attached = $loader->attach( array( array( 'ID' => 1 ) ) );
-		assertSame( $before + 4, $wpdb->medoo()->queryCount(), 'meta、term、浏览量各单查一次' );
-		assertSame( array( 'color' => array( 'blue' ) ), $attached[0]['meta'] );
-		assertSame( array(
-			array( 'term_id' => 10, 'name' => 'News', 'slug' => 'news' ),
-			array( 'term_id' => 11, 'name' => 'Featured', 'slug' => 'featured' ),
-		), $attached[0]['terms']['category'] );
-	} finally {
-		remove_filter( 'wkr_posts_public_meta', $allow );
-	}
+	$attached = $loader->attach( array( array( 'ID' => 1 ) ) );
+	assertSame( $before + 4, $wpdb->medoo()->queryCount(), 'meta、term、浏览量各单查一次' );
+	assertSame( array( 'color' => array( 'blue' ), 'price' => array( '10' ) ), $attached[0]['meta'], 'loader 返回全量 meta，白名单在 API 出口收窄' );
+	assertSame( array(
+		array( 'term_id' => 10, 'name' => 'News', 'slug' => 'news' ),
+		array( 'term_id' => 11, 'name' => 'Featured', 'slug' => 'featured' ),
+	), $attached[0]['terms']['category'] );
 } );
 
 test( '预取基于结果钩子改写后的行', static function (): void {
-	$allow = static fn (): array => array( 'color' );
-	add_filter( 'wkr_posts_public_meta', $allow );
+	$wpdb   = postsQueryFixture();
+	$query  = new PostsQuery();
+	$loader = new PostDataLoader();
+
+	$onlySecond = static fn ( array $rows ): array => array_slice( $rows, 1, 1 );
+	add_filter( 'wkr_posts_results', $onlySecond, 10, 1 );
 
 	try {
-		$wpdb   = postsQueryFixture();
-		$query  = new PostsQuery();
-		$loader = new PostDataLoader();
-
-		$onlySecond = static fn ( array $rows ): array => array_slice( $rows, 1, 1 );
-		add_filter( 'wkr_posts_results', $onlySecond, 10, 1 );
-
-		try {
-			$rows = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC' ) );
-		} finally {
-			remove_filter( 'wkr_posts_results', $onlySecond, 10 );
-		}
-
-		assertSame( array( 2 ), postsQueryIds( $rows ) );
-		$before   = $wpdb->medoo()->queryCount();
-		$attached = $loader->attach( $rows );
-		assertSame( array( 'color' => array( 'red' ) ), $attached[0]['meta'] );
-		assertSame( $before, $wpdb->medoo()->queryCount(), '只有改写后的行被预取' );
+		$rows = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC' ) );
 	} finally {
-		remove_filter( 'wkr_posts_public_meta', $allow );
+		remove_filter( 'wkr_posts_results', $onlySecond, 10 );
 	}
+
+	assertSame( array( 2 ), postsQueryIds( $rows ) );
+	$before   = $wpdb->medoo()->queryCount();
+	$attached = $loader->attach( $rows );
+	assertSame( array( 'color' => array( 'red' ), 'price' => array( '20' ) ), $attached[0]['meta'], 'loader 返回全量 meta' );
+	assertSame( $before, $wpdb->medoo()->queryCount(), '只有改写后的行被预取' );
 } );
 
 test( 'tax_query：IN / NOT IN / AND 与 relation 组合', static function (): void {

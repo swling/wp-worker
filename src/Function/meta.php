@@ -1,6 +1,7 @@
 <?php
 declare( strict_types=1 );
 
+use App\DB\Loader\MetaDataLoader;
 use App\DB\Table\PostMeta;
 use App\DB\Table\UserMeta;
 
@@ -101,13 +102,22 @@ function maybe_unserialize( mixed $data ): mixed {
 /**
  * 读取独立 post meta，对齐 WP get_post_meta 的签名与语义。
  *
+ * 走 MetaDataLoader 的请求内缓存，与 PostDataLoader 的预热共用同一 cache_group：
+ * 列表预热过的 post 在本函数直接命中，不再逐条查库；未预热时按 post 单查并回填。
+ * 读全量再按 key 取值，$single 语义与 Meta::getValue() 一致。
+ *
  * @param int    $postId 文章 ID。
  * @param string $key    meta 键名。
  * @param bool   $single true 返回单值（未命中 null），false 返回该键全部值的数组。
  * @return mixed 已经反序列化还原的值。
  */
 function get_post_meta( int $postId, string $key, bool $single = true ): mixed {
-	return ( new PostMeta() )->getValue( $postId, $key, $single );
+	$loader = new MetaDataLoader( new PostMeta(), array(
+		'field'       => 'post_id',
+		'cache_group' => PostMeta::CACHE_GROUP,
+	) );
+
+	return $loader->meta( $postId, $key, $single );
 }
 
 /**
@@ -136,13 +146,21 @@ function delete_post_meta( int $postId, string $key ): int {
 /**
  * 读取独立 user meta，对齐 WP get_user_meta 的签名与语义。
  *
+ * 走 MetaDataLoader 的请求内缓存，与 UserDataLoader 的预热共用同一 cache_group，
+ * 语义与 get_post_meta() 对称。
+ *
  * @param int    $userId 用户 ID。
  * @param string $key    meta 键名。
  * @param bool   $single true 返回单值（未命中 null），false 返回该键全部值的数组。
  * @return mixed 已经反序列化还原的值。
  */
 function get_user_meta( int $userId, string $key, bool $single = true ): mixed {
-	return ( new UserMeta() )->getValue( $userId, $key, $single );
+	$loader = new MetaDataLoader( new UserMeta(), array(
+		'field'       => 'user_id',
+		'cache_group' => UserMeta::CACHE_GROUP,
+	) );
+
+	return $loader->meta( $userId, $key, $single );
 }
 
 /**
@@ -171,12 +189,18 @@ function delete_user_meta( int $userId, string $key ): int {
 /**
  * 读取 wnd_meta 数组的子键，对齐插件 wnd_get_post_meta 的语义。
  *
+ * 复用 get_post_meta() 的 loader 链路读整行 wnd_meta，再取子键，与列表预热
+ * 共用同一缓存组；子键不存在、值不是数组时返回 null，语义与 Meta::getWndMeta()
+ * 一致。
+ *
  * @param int    $postId 文章 ID。
  * @param string $key    wnd_meta 数组内的子键。
  * @return mixed 子键值，wnd_meta 行不存在、值不是数组或子键不存在时为 null。
  */
 function wkr_get_post_meta( int $postId, string $key ): mixed {
-	return ( new PostMeta() )->getWndMeta( $postId, $key );
+	$wndMeta = get_post_meta( $postId, 'wnd_meta' );
+
+	return is_array( $wndMeta ) ? ( $wndMeta[ $key ] ?? null ) : null;
 }
 
 /**
@@ -205,12 +229,16 @@ function wkr_delete_post_meta( int $postId, string $key ): int {
 /**
  * 读取 user wnd_meta 数组的子键，对齐插件 wnd_get_user_meta 的语义。
  *
+ * 与 post 侧对称，复用 get_user_meta() 的 loader 链路读整行 wnd_meta 再取子键。
+ *
  * @param int    $userId 用户 ID。
  * @param string $key    wnd_meta 数组内的子键。
  * @return mixed 子键值，wnd_meta 行不存在、值不是数组或子键不存在时为 null。
  */
 function wkr_get_user_meta( int $userId, string $key ): mixed {
-	return ( new UserMeta() )->getWndMeta( $userId, $key );
+	$wndMeta = get_user_meta( $userId, 'wnd_meta' );
+
+	return is_array( $wndMeta ) ? ( $wndMeta[ $key ] ?? null ) : null;
 }
 
 /**

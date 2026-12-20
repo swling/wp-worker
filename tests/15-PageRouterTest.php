@@ -318,45 +318,31 @@ test( '根目录页面按 post_name 命中，数字 slug 也可访问', function
 	assertTrue( str_contains( frontendBody( '/page/gamma' ), 'default · 404' ) );
 } );
 
-test( '详情页输出公开 meta，白名单外的键不展示', function (): void {
-	$allow = static fn (): array => array( 'color' );
-	add_filter( 'wkr_posts_public_meta', $allow );
+test( '详情页输出全量 meta，白名单由 API 出口负责', function (): void {
+	$body = frontendBody( '/post/1' );
 
-	try {
-		$body = frontendBody( '/post/1' );
-
-		assertTrue( str_contains( $body, 'color: blue' ) );
-		assertFalse( str_contains( $body, 'price: 10' ) );
-	} finally {
-		remove_filter( 'wkr_posts_public_meta', $allow );
-	}
+	assertTrue( str_contains( $body, 'color: blue' ) );
+	assertTrue( str_contains( $body, 'price: 10' ) );
 } );
 
-test( '首页与归档列表展示每篇文章的公开 meta 与 terms', function (): void {
-	$allow = static fn (): array => array( 'color' );
-	add_filter( 'wkr_posts_public_meta', $allow );
+test( '首页与归档列表展示每篇文章的全量 meta 与 terms', function (): void {
+	// 首页取 radio 类型，额外给它补一条 color meta 再断言两种展示。
+	$rows = array(
+		'postmeta' => array(
+			array( 'meta_id' => 900, 'post_id' => 95, 'meta_key' => 'color', 'meta_value' => 'green' ),
+		),
+	);
+	$home = responseBody( frontendResponse( '/', 'default', array( 'rows' => $rows ) ) );
 
-	try {
-		// 首页取 radio 类型，额外给它补一条 color meta 再断言两种展示。
-		$rows = array(
-			'postmeta' => array(
-				array( 'meta_id' => 900, 'post_id' => 95, 'meta_key' => 'color', 'meta_value' => 'green' ),
-			),
-		);
-		$home = responseBody( frontendResponse( '/', 'default', array( 'rows' => $rows ) ) );
+	assertTrue( str_contains( $home, '<a class="tag is-link is-light" href="/category/news">News</a>' ) );
+	assertTrue( str_contains( $home, '<span class="tag is-info is-light">color=green</span>' ) );
 
-		assertTrue( str_contains( $home, '<a class="tag is-link is-light" href="/category/news">News</a>' ) );
-		assertTrue( str_contains( $home, '<span class="tag is-info is-light">color=green</span>' ) );
+	$archive = frontendBody( '/category/news' );
 
-		$archive = frontendBody( '/category/news' );
-
-		assertTrue( str_contains( $archive, '<a class="tag is-link is-light" href="/category/news">News</a>' ) );
-		assertTrue( str_contains( $archive, '<a class="tag is-link is-light" href="/category/featured">Featured</a>' ) );
-		assertTrue( str_contains( $archive, '<span class="tag is-info is-light">color=blue</span>' ) );
-		assertFalse( str_contains( $archive, 'price=10' ), '白名单外的 meta 键不展示' );
-	} finally {
-		remove_filter( 'wkr_posts_public_meta', $allow );
-	}
+	assertTrue( str_contains( $archive, '<a class="tag is-link is-light" href="/category/news">News</a>' ) );
+	assertTrue( str_contains( $archive, '<a class="tag is-link is-light" href="/category/featured">Featured</a>' ) );
+	assertTrue( str_contains( $archive, '<span class="tag is-info is-light">color=blue</span>' ) );
+	assertTrue( str_contains( $archive, '<span class="tag is-info is-light">price=10</span>' ), '前端模板展示全量 meta，白名单由 API 出口负责' );
 } );
 
 test( '首页与归档列表展示缩略图与浏览量，缺缩略图回退占位', function (): void {

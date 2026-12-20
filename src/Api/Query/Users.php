@@ -102,6 +102,7 @@ final class Users extends QueryApi {
 		}
 
 		$rows = $query->attachMeta( $rows );
+		$rows = static::filterPublicMeta( $rows );
 
 		return array(
 			'items'    => $rows,
@@ -109,5 +110,33 @@ final class Users extends QueryApi {
 			'page'     => $queryArgs['page'],
 			'per_page' => $queryArgs['per_page'],
 		);
+	}
+
+	/**
+	 * 按 wkr_users_public_meta 收窄结果行的 meta，只对外公开白名单内的键。
+	 *
+	 * 底层 loader 返回全量 meta，本方法在 attach 之后调用。filter 在一次调用里
+	 * 只取一份白名单，不逐行触发。
+	 *
+	 * @param array<int, array<string, mixed>> $rows 已挂 meta 的结果行
+	 * @return array<int, array<string, mixed>> meta 已收窄的结果行
+	 */
+	private static function filterPublicMeta( array $rows ): array {
+		$keys  = apply_filters( 'wkr_users_public_meta', array() );
+		$allow = array();
+		if ( is_array( $keys ) ) {
+			foreach ( $keys as $key ) {
+				if ( is_string( $key ) && $key !== '' ) {
+					$allow[ $key ] = true;
+				}
+			}
+		}
+
+		foreach ( $rows as &$row ) {
+			$row['meta'] = array_intersect_key( $row['meta'] ?? array(), $allow );
+		}
+		unset( $row );
+
+		return $rows;
 	}
 }

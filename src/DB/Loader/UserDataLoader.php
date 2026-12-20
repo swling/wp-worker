@@ -8,10 +8,11 @@ use App\DB\Table\Wpdb;
 use LogicException;
 
 /**
- * users 结果集的 usermeta 批量预取与公开 meta 附加。
+ * users 结果集的 usermeta 批量预取与附加。
  *
- * meta 的批量预取、请求内缓存与白名单收窄统一交给 MetaDataLoader；本类只负责
- * 按查询参数决定是否预取、以及给结果行挂上公开 meta。terms 不属于 user，无对应链路。
+ * meta 的批量预取与请求内缓存统一交给 MetaDataLoader；本类只负责按查询参数
+ * 决定是否预取、以及给结果行挂上全量 meta。对外白名单由 API 出口处理，
+ * terms 不属于 user，无对应链路。
  */
 final class UserDataLoader {
 	private readonly MetaDataLoader $metaLoader;
@@ -28,8 +29,7 @@ final class UserDataLoader {
 
 		$this->metaLoader = new MetaDataLoader( new UserMeta(), array(
 			'field'       => 'user_id',
-			'cache_group' => 'wkr_user_meta',
-			'filter'      => 'wkr_users_public_meta',
+			'cache_group' => UserMeta::CACHE_GROUP,
 		) );
 	}
 
@@ -60,7 +60,7 @@ final class UserDataLoader {
 	}
 
 	/**
-	 * 给结果行挂上公开 meta，供接口直接输出。
+	 * 给结果行挂上全量 meta。
 	 *
 	 * 默认开关下 prime() 已把数据放进请求内 store，这里只读内存；若调用方关闭了
 	 * 预热开关，读取会按 user 单查并回填，输出契约不随缓存开关变化。

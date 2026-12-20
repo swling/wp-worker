@@ -112,8 +112,9 @@ final class Posts extends QueryApi {
 		}
 
 		// 展示字段由 attachRelatedData() 在同一遍循环内补齐（meta / terms / 缩略图 / 浏览量），
-		// 与前端模板共用；预热已在 PostsQuery::afterQuery() 完成。
+		// 预热已在 PostsQuery::afterQuery() 完成。
 		$rows = $query->attachRelatedData( $rows );
+		$rows = static::filterPublicMeta( $rows );
 		$rows = array_map( static::buildListRow(...), $rows );
 
 		return array(
@@ -122,6 +123,35 @@ final class Posts extends QueryApi {
 			'page'     => $queryArgs['page'],
 			'per_page' => $queryArgs['per_page'],
 		);
+	}
+
+	/**
+	 * 按 wkr_posts_public_meta 收窄结果行的 meta，只对外公开白名单内的键。
+	 *
+	 * 底层 loader 返回全量 meta，缩略图等展示字段要从 wnd_meta 读 ID，故本方法
+	 * 在 attach 之后调用：先过滤会在白名单不含 wnd_meta 时丢缩略图。filter 在
+	 * 一次调用里只取一份白名单，不逐行触发。
+	 *
+	 * @param array<int, array<string, mixed>> $rows 已挂 meta 的结果行
+	 * @return array<int, array<string, mixed>> meta 已收窄的结果行
+	 */
+	private static function filterPublicMeta( array $rows ): array {
+		$keys  = apply_filters( 'wkr_posts_public_meta', array() );
+		$allow = array();
+		if ( is_array( $keys ) ) {
+			foreach ( $keys as $key ) {
+				if ( is_string( $key ) && $key !== '' ) {
+					$allow[ $key ] = true;
+				}
+			}
+		}
+
+		foreach ( $rows as &$row ) {
+			$row['meta'] = array_intersect_key( $row['meta'] ?? array(), $allow );
+		}
+		unset( $row );
+
+		return $rows;
 	}
 
 	/**
