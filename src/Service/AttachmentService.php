@@ -106,14 +106,36 @@ final class AttachmentService {
 			return;
 		}
 
+		$attachment = $this->deleteRecord( $attachmentId );
+		if ( $attachment !== null ) {
+			$this->detachFromOwner( $attachment );
+		}
+	}
+
+	/**
+	 * 删除附件记录并返回被删记录，供调用方决定是否清理归属 meta。
+	 *
+	 * 物理文件由 Row::delete 发出的 wkr_before_attachment_delete 通知驱动处理。
+	 * 替换同键附件时只调本方法、不清理归属 meta，由调用方直接覆盖写新 ID，
+	 * 避免多一轮先清后写的往返。记录不存在时返回 null，不触发任何删除。
+	 *
+	 * @param int $attachmentId 附件记录 ID
+	 * @return array<string, mixed>|null 被删附件记录；ID 无效或记录不存在为 null
+	 */
+	private function deleteRecord( int $attachmentId ): ?array {
+		if ( $attachmentId <= 0 ) {
+			return null;
+		}
+
 		$attachments = new WndAttachments();
 		$attachment  = $attachments->get( $attachmentId );
 		if ( $attachment === null ) {
-			return;
+			return null;
 		}
 
 		$attachments->delete( array( 'ID' => $attachmentId ) );
-		$this->detachFromOwner( $attachment );
+
+		return $attachment;
 	}
 
 	/**
@@ -184,7 +206,7 @@ final class AttachmentService {
 	 *
 	 * post_parent 大于零时归属文章写 post meta，否则归属用户写 user meta（头像等资料场景）。
 	 * 归属关系不需要按 meta_key 单独查询，与插件 wnd_get_post_meta 同口径存进 wnd_meta 子键；
-	 * 替换前经门面删除旧附件，触发存储驱动清理物理文件。
+	 * 替换前只删旧记录清理物理文件，同键 ID 由随后的覆盖写直接更新，不再先清 meta。
 	 *
 	 * @param int    $postParent   归属文章 ID，0 表示归属用户
 	 * @param int    $userId       归属用户 ID
@@ -205,7 +227,7 @@ final class AttachmentService {
 		}
 
 		if ( $oldId > 0 && $oldId !== $attachmentId ) {
-			$this->deleteAttachment( $oldId );
+			$this->deleteRecord( $oldId );
 		}
 
 		if ( $postParent > 0 ) {
