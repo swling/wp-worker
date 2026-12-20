@@ -5,6 +5,7 @@ use App\Api\Module\Post\PostForm;
 use App\Auth\Auth;
 use App\Auth\Token;
 use App\DB\Database;
+use App\DB\Table\Posts;
 use App\Http\Request;
 use App\Router;
 
@@ -316,14 +317,57 @@ test( '未覆写的 term 分区返回 null，避免空数组被后端当成显�
 	assertTrue( str_contains( $js, "\t\treturn null;" ) );
 } );
 
-test( 'posts 列表的 New/Edit 打开 post-form 模块，Status/Info 仍走弹窗 TODO', function (): void {
+test( 'posts 列表的 New/Edit 打开 post-form 模块，Status 经弹窗加载状态表单', function (): void {
 	$vue = (string) file_get_contents( dirname( __DIR__ ) . '/src/Api/ModuleVue/posts.vue' );
 
 	assertTrue( str_contains( $vue, 'open_post_form(0)' ) );
 	assertTrue( str_contains( $vue, 'open_post_form(item.ID)' ) );
 	assertTrue( str_contains( $vue, "{ module: 'post/post-form'" ) );
 	assertTrue( str_contains( $vue, 'wkr_update_url_hash(' ) );
-	assertTrue( str_contains( $vue, "ajax_modal('post/wnd_post_status_form'" ) );
+	assertTrue( str_contains( $vue, "ajax_modal('post/post-status-form'" ) );
+	assertTrue( str_contains( $vue, "addEventListener('wkr:post-status-changed'" ) );
+} );
+
+test( '弹窗壳：wkr_ajax_modal 走 wkr_ajax_embed 到 modal-entry，关闭按钮与遮罩复位', function (): void {
+	$js = (string) file_get_contents( dirname( __DIR__ ) . '/assets/wkr.js' );
+
+	assertTrue( str_contains( $js, 'function wkr_reset_modal()' ) );
+	assertTrue( str_contains( $js, "wkr_ajax_embed( '#modal .modal-entry', modulePath, params )" ) );
+	assertTrue( str_contains( $js, "classList.contains( 'modal-close' )" ) );
+	assertTrue( str_contains( $js, "classList.contains( 'modal-background' )" ) );
+} );
+
+test( '状态表单模块：下发可写状态与当前状态，提交走 post/update-status', function (): void {
+	$database = postActionFixture( array( 7 => array( 'author' ) ) );
+	$postId   = ( new Posts() )->insert( array(
+		'post_title'  => 'Status target',
+		'post_author' => 7,
+		'post_type'   => 'post',
+		'post_status' => 'draft',
+	) );
+
+	$body = postFormDispatch( $database, '/api/module/post/post-status-form', 7, array( 'post_id' => (string) $postId ) );
+
+	assertSame( 200, $body['status'] );
+	assertSame( 'html', $body['data']['type'] );
+	assertTrue( str_contains( $body['data']['structure'], 'id="post-status-form-app"' ) );
+	assertTrue( str_contains( $body['data']['structure'], '"current_status":"draft"' ) );
+	assertTrue( str_contains( $body['data']['structure'], '"value":"publish"' ) );
+
+	$vue = (string) file_get_contents( dirname( __DIR__ ) . '/src/Api/ModuleVue/post/post-status-form.vue' );
+	assertTrue( str_contains( $vue, "wkr_action('post/update-status'" ) );
+	assertTrue( str_contains( $vue, "post_status: this.selected" ) );
+	assertTrue( str_contains( $vue, "wkr:post-status-changed" ) );
+} );
+
+test( '状态表单模块：匿名被挡 401，无 ID 返回 422', function (): void {
+	$database = postActionFixture( array( 7 => array( 'author' ) ) );
+
+	$anonymous = postFormDispatch( $database, '/api/module/post/post-status-form', null, array( 'post_id' => '1' ) );
+	assertSame( 401, $anonymous['status'] );
+
+	$missingId = postFormDispatch( $database, '/api/module/post/post-status-form', 7 );
+	assertSame( 422, $missingId['status'] );
 } );
 
 test( '模块本身不注册钩子', function (): void {

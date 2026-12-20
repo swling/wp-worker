@@ -269,7 +269,7 @@ test( '匿名传不存在的 ID 一律 401，不泄露文章是否存在', funct
 	$delete = postAction( $database, '/api/action/post/delete', null, array( 'post' => array( 'ID' => '999' ) ) );
 	assertSame( 401, $delete['status'] );
 
-	$status = postAction( $database, '/api/action/post/status', null, array( 'post' => array( 'ID' => '999', 'post_status' => 'draft' ) ) );
+	$status = postAction( $database, '/api/action/post/update-status', null, array( 'post' => array( 'ID' => '999', 'post_status' => 'draft' ) ) );
 	assertSame( 401, $status['status'] );
 } );
 
@@ -793,11 +793,11 @@ test( 'editor 通过 revision 后正文/meta/分类恢复到原文，副本删�
 	);
 	$revisionId = (int) $created['data']['ID'];
 
-	$denied = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'ID' => (string) $revisionId, 'post_status' => 'publish' ) ) );
+	$denied = postAction( $database, '/api/action/post/update-status', 7, array( 'post' => array( 'ID' => (string) $revisionId, 'post_status' => 'publish' ) ) );
 	assertSame( 403, $denied['status'] );
 	assertSame( 'publish_denied', $denied['error']['code'] );
 
-	$review = postAction( $database, '/api/action/post/status', 8, array( 'post' => array( 'ID' => (string) $revisionId, 'post_status' => 'publish' ) ) );
+	$review = postAction( $database, '/api/action/post/update-status', 8, array( 'post' => array( 'ID' => (string) $revisionId, 'post_status' => 'publish' ) ) );
 
 	assertSame( 200, $review['status'] );
 	assertSame( 101, (int) $review['data']['ID'] );
@@ -852,11 +852,11 @@ test( '编辑 revision 时按原文类型返回分类选项', function (): void 
 test( '状态动作：缺 ID 与非法状态返回 422 并定位字段', function (): void {
 	$database = postActionFixture( array( 7 => array( 'editor' ) ) );
 
-	$missing = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'post_status' => 'publish' ) ) );
+	$missing = postAction( $database, '/api/action/post/update-status', 7, array( 'post' => array( 'post_status' => 'publish' ) ) );
 	assertSame( 422, $missing['status'] );
 	assertTrue( isset( $missing['error']['errors']['post'] ) );
 
-	$invalid = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'ID' => '101', 'post_status' => 'trash' ) ) );
+	$invalid = postAction( $database, '/api/action/post/update-status', 7, array( 'post' => array( 'ID' => '101', 'post_status' => 'trash' ) ) );
 	assertSame( 422, $invalid['status'] );
 	assertTrue( isset( $invalid['error']['errors']['post_status'] ) );
 } );
@@ -867,13 +867,13 @@ test( '状态动作：未登录 401、他人文章 403、不存在的 ID 400', f
 		array( array( 'ID' => 101, 'post_title' => 'Mine', 'post_author' => 7, 'post_status' => 'pending', 'post_type' => 'post' ) )
 	);
 
-	$anonymous = postAction( $database, '/api/action/post/status', null, array( 'post' => array( 'ID' => '101', 'post_status' => 'draft' ) ) );
+	$anonymous = postAction( $database, '/api/action/post/update-status', null, array( 'post' => array( 'ID' => '101', 'post_status' => 'draft' ) ) );
 	assertSame( 401, $anonymous['status'] );
 
-	$foreign = postAction( $database, '/api/action/post/status', 8, array( 'post' => array( 'ID' => '101', 'post_status' => 'draft' ) ) );
+	$foreign = postAction( $database, '/api/action/post/update-status', 8, array( 'post' => array( 'ID' => '101', 'post_status' => 'draft' ) ) );
 	assertSame( 403, $foreign['status'] );
 
-	$missing = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'ID' => '999', 'post_status' => 'draft' ) ) );
+	$missing = postAction( $database, '/api/action/post/update-status', 7, array( 'post' => array( 'ID' => '999', 'post_status' => 'draft' ) ) );
 	assertSame( 400, $missing['status'] );
 	assertSame( 'post_not_found', $missing['error']['code'] );
 } );
@@ -884,16 +884,16 @@ test( '状态动作：作者不能把待审内容直接改为发布或定时，�
 		array( array( 'ID' => 101, 'post_title' => 'Mine', 'post_author' => 7, 'post_status' => 'pending', 'post_type' => 'post' ) )
 	);
 
-	$publish = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'ID' => '101', 'post_status' => 'publish' ) ) );
+	$publish = postAction( $database, '/api/action/post/update-status', 7, array( 'post' => array( 'ID' => '101', 'post_status' => 'publish' ) ) );
 	assertSame( 403, $publish['status'] );
 	assertSame( 'publish_denied', $publish['error']['code'] );
 	assertSame( 'pending', ( new Posts() )->get( 101 )['post_status'] );
 
-	$future = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'ID' => '101', 'post_status' => 'future' ) ) );
+	$future = postAction( $database, '/api/action/post/update-status', 7, array( 'post' => array( 'ID' => '101', 'post_status' => 'future' ) ) );
 	assertSame( 403, $future['status'] );
 	assertSame( 'pending', ( new Posts() )->get( 101 )['post_status'] );
 
-	$draft = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'ID' => '101', 'post_status' => 'draft' ) ) );
+	$draft = postAction( $database, '/api/action/post/update-status', 7, array( 'post' => array( 'ID' => '101', 'post_status' => 'draft' ) ) );
 	assertSame( 200, $draft['status'] );
 	assertSame( 'draft', ( new Posts() )->get( 101 )['post_status'] );
 } );
@@ -909,7 +909,7 @@ test( '状态动作：revision 禁止 future 定时发布，返回 422 且副本
 	foreach ( array( 7, 8 ) as $userId ) {
 		$body = postAction(
 			$database,
-			'/api/action/post/status',
+			'/api/action/post/update-status',
 			$userId,
 			array( 'post' => array( 'ID' => (string) $revisionId, 'post_status' => 'future' ) )
 		);
@@ -954,7 +954,7 @@ test( '状态动作：编辑可发布他人待审内容，只改状态不动正�
 	);
 	( new PostMeta() )->setValue( 102, 'views', '9' );
 
-	$body = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'ID' => '102', 'post_status' => 'publish' ) ) );
+	$body = postAction( $database, '/api/action/post/update-status', 7, array( 'post' => array( 'ID' => '102', 'post_status' => 'publish' ) ) );
 
 	assertSame( 200, $body['status'] );
 	assertSame( 'publish', $body['data']['post_status'] );
@@ -988,11 +988,11 @@ test( '状态动作：主题新增的公开状态自动进发布态，作者不�
 	try {
 		assertSame( array( 'publish', 'future', 'closed' ), PostStatuses::getPublicationNames() );
 
-		$denied = postAction( $database, '/api/action/post/status', 7, array( 'post' => array( 'ID' => '101', 'post_status' => 'closed' ) ) );
+		$denied = postAction( $database, '/api/action/post/update-status', 7, array( 'post' => array( 'ID' => '101', 'post_status' => 'closed' ) ) );
 		assertSame( 403, $denied['status'] );
 		assertSame( 'publish_denied', $denied['error']['code'] );
 
-		$approved = postAction( $database, '/api/action/post/status', 8, array( 'post' => array( 'ID' => '101', 'post_status' => 'closed' ) ) );
+		$approved = postAction( $database, '/api/action/post/update-status', 8, array( 'post' => array( 'ID' => '101', 'post_status' => 'closed' ) ) );
 		assertSame( 200, $approved['status'] );
 
 		$public = queryAction( $database, '/api/query/post', null, array( 'id' => '101' ) );
@@ -1123,7 +1123,7 @@ test( '待审副本提交空分类，审核通过后原文分类被清空', func
 
 	$approved = postAction(
 		$database,
-		'/api/action/post/status',
+		'/api/action/post/update-status',
 		8,
 		array( 'post' => array( 'ID' => $revisionId, 'post_status' => 'publish' ) )
 	);

@@ -83,7 +83,7 @@ namespace {
 			assertSame( array( 'post' ), $types );
 
 			$types     = array();
-			$anonymous = postAction( $database, '/api/action/post/status', null, array( 'post' => array( 'ID' => '101', 'post_status' => 'draft' ) ) );
+			$anonymous = postAction( $database, '/api/action/post/update-status', null, array( 'post' => array( 'ID' => '101', 'post_status' => 'draft' ) ) );
 			assertSame( 401, $anonymous['status'] );
 			assertSame( array(), $types );
 		} finally {

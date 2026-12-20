@@ -495,9 +495,78 @@ function wkr_escape_html( value ) {
 	} );
 }
 
-// TODO: 插件 wnd_ajax_modal 的弹窗壳尚未移植到面板，posts 列表的 Edit/Status/Info 先保留调用不报错。
-// 后续补 #modal 容器与 wkr_alert_modal 后，这里改为 wkr_ajax_embed('#modal .modal-entry', path, params, signal)。
-async function wkr_ajax_modal( modulePath, params = {}, callback = '' ) {
-	console.info( 'wkr_ajax_modal is not available yet:', modulePath, params );
-	return false;
+// 与插件 wnd_reset_modal 对齐：确保 #modal 存在并复位到关闭态。
+// 容器按需 append 到 body（而非写死在面板外壳），使任意页面都能弹窗复用同一份模块。
+function wkr_reset_modal() {
+	let modal = document.querySelector( '#modal' );
+
+	if ( ! modal ) {
+		modal = document.createElement( 'div' );
+		modal.id        = 'modal';
+		modal.className = 'modal';
+		modal.innerHTML = '<div class="modal-background"></div>' +
+			'<div class="modal-content"><div class="modal-entry content"></div></div>' +
+			'<button class="modal-close is-large" aria-label="close"></button>';
+		document.body.appendChild( modal );
+	}
+
+	const modalEntry = modal.querySelector( '.modal-entry' );
+
+	modalEntry.innerHTML = '';
+	modal.classList.remove( 'is-active' );
+	modalEntry.classList.remove( 'box' );
+	modalEntry.style.height = '0';
 }
+
+// 与插件 wnd_alert_modal 对齐：把内容塞进弹窗并打开；box=false 用于纯消息、不带白底边框。
+function wkr_alert_modal( content, box = true ) {
+	wkr_reset_modal();
+
+	const modal      = document.querySelector( '#modal' );
+	const modalEntry = modal.querySelector( '.modal-entry' );
+
+	modal.classList.add( 'is-active' );
+	if ( box ) {
+		modalEntry.classList.add( 'box' );
+	}
+
+	wkr_inner_html( modalEntry, content );
+	wkr_transition_height( modalEntry, wkr_transition_time );
+}
+
+// 与插件 wnd_ajax_modal 对齐：请求模块并把结构以弹窗呈现，本质是 wkr_ajax_embed 到 '#modal .modal-entry'。
+// 加载期间先显示 loading；失败时 wkr_ajax_embed 已清空容器，这里把原因显示在弹窗内，保持打开供用户知晓。
+// callback 在模块落地后调用，形状与插件一致（函数或全局函数名）。
+async function wkr_ajax_modal( modulePath, params = {}, callback = '' ) {
+	wkr_alert_modal( '<div class="has-text-centered"><span class="icon"><i class="fa-solid fa-circle-notch fa-spin"></i></span> Loading…</div>', true );
+
+	const ok = await wkr_ajax_embed( '#modal .modal-entry', modulePath, params );
+
+	if ( ! ok ) {
+		const message = wkr_escape_html( wkr_embed_last_error || 'Module load failed' );
+		wkr_alert_modal( '<div class="notification is-danger is-light">' + message + '</div>', false );
+		return false;
+	}
+
+	if ( callback ) {
+		if ( typeof callback === 'function' ) {
+			callback();
+		} else if ( typeof window[callback] === 'function' ) {
+			window[callback]();
+		}
+	}
+
+	return true;
+}
+
+// 与插件 main.js 的全局 click 对齐：点关闭按钮或遮罩关闭弹窗。
+document.addEventListener( 'click', function ( event ) {
+	const target = event.target;
+	if ( ! target || ! target.classList ) {
+		return;
+	}
+
+	if ( target.classList.contains( 'modal-close' ) || target.classList.contains( 'modal-background' ) ) {
+		wkr_reset_modal();
+	}
+} );

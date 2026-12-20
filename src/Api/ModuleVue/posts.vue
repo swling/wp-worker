@@ -82,7 +82,7 @@
 					<i class="fas fa-tag mr-1"></i> {{ term.name }}
 				</span>
 			</div>
-			<!-- 第三行：操作按钮；Edit 走 post-form 模块，Status/Info 仍等弹窗壳落地。 -->
+			<!-- 第三行：操作按钮；Edit 走 post-form 模块，Status 经弹窗加载状态表单，Info 仍待落地。 -->
 			<div class="mt-1 is-flex is-justify-content-space-between">
 				<div class="is-size-7 mr-1">
 					<span class="mr-3">
@@ -96,7 +96,7 @@
 					<span class="tag is-link is-light is-clickable mr-1 mb-0" @click="open_post_form(item.ID)">
 						<i class="fa-solid fa-pen-to-square"></i>Edit
 					</span>
-					<span class="tag is-link is-light is-clickable mr-1 mb-0" @click="ajax_modal('post/wnd_post_status_form', { post_id: item.ID })">
+					<span class="tag is-link is-light is-clickable mr-1 mb-0" @click="ajax_modal('post/post-status-form', { post_id: item.ID })">
 						<i class="fas fa-cog mr-1"></i>Status
 					</span>
 					<a class="tag is-link is-light is-small mr-1 mb-0" @click="ajax_modal('post/wnd_post_detail', { post_id: item.ID })">
@@ -122,6 +122,19 @@
 			return { ...base, ...data };
 		}
 
+		// 状态表单弹窗提交成功后广播 wkr:post-status-changed，列表原地刷新（不换 hash、不重挂模块）。
+		mounted() {
+			super.mounted();
+			window.addEventListener('wkr:post-status-changed', this.refresh_after_status);
+		}
+		beforeUnmount() {
+			window.removeEventListener('wkr:post-status-changed', this.refresh_after_status);
+			super.beforeUnmount();
+		}
+		refresh_after_status() {
+			this.query();
+		}
+
 		// 查询：插件 wnd_query('wnd_posts', param, {Container}) → 本项目 wkr_query('posts', param)。
 		// 返回的 items 由 query 层补齐为插件同形：results / number、以及每行的 thumbnail / link / terms。
 		async query() {
@@ -133,7 +146,7 @@
 			this.data = res || { results: [], number: 0 };
 		}
 		// 打开 post-form 模块：换 module 段让外壳重新 embed，post_id 随 hash 一起传入；
-		// 列表筛选参数清掉，避免残留到表单模块。Status/Info 仍走弹窗 TODO。
+		// 列表筛选参数清掉，避免残留到表单模块。Status 走弹窗模块，不换 hash。
 		open_post_form(postId) {
 			wkr_update_url_hash(
 				{ module: 'post/post-form', post_id: postId > 0 ? postId : null },

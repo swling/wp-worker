@@ -12,16 +12,23 @@ use App\Service\PostWriteData;
 use function __;
 
 /**
- * POST /api/action/post/status
+ * POST /api/action/post/update-status
  *
  * 只改 post_status 的单点动作，作为审核流转的入口：不触碰正文、meta 与 term。
  * 请求体沿用 post 分区 { post: { ID, post_status } }；权限在 checkAccess 阶段由 PPC 按
  * 内容类型裁决，execute 只转交 PostService 改状态。删除仍走 post/delete。
  */
-final class Status extends ActionApiPost {
+final class UpdateStatus extends ActionApiPost {
 	// 状态更新按 IP 限流防刷；部署可用 wkr_rate_limit_params 按类名调整。
 	protected int $rateLimitMax    = 10;
 	protected int $rateLimitWindow = 60;
+
+	/** @var int 目标文章 ID */
+	private int $id = 0;
+
+	/** @var string 目标状态 */
+	private string $status = '';
+
 	/**
 	 * 权限在框架的权限阶段裁决：先挡匿名，再按原文内容类型判对象级编辑权与发布门槛。
 	 * 原文在这里装载一次并记为属性，execute 只按校验结果写库。
@@ -39,12 +46,6 @@ final class Status extends ActionApiPost {
 		$ppc->guardRevisionFuture( $this->post, $input['post_status'] );
 		$ppc->checkStatusUpdate( $this->post, $input['post_status'] );
 	}
-
-	/** @var int 目标文章 ID */
-	private int $id = 0;
-
-	/** @var string 目标状态 */
-	private string $status = '';
 
 	/**
 	 * 解析并校验 ID 与状态，写入属性。
