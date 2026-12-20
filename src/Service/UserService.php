@@ -7,6 +7,7 @@ use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
 use InvalidArgumentException;
 use LogicException;
+use function update_user_meta;
 
 /**
  * 用户写入服务：用户核心列与 usermeta 一起更新。
@@ -162,9 +163,8 @@ final class UserService extends AbstractService {
 
 		global $wpdb;
 
-		$table = new UserMeta();
-		$table->setValue( $userId, $wpdb->prefix . 'capabilities', array( $role => true ) );
-		$table->setValue( $userId, $wpdb->prefix . 'user_level', static::ROLE_LEVELS[ $role ] );
+		update_user_meta( $userId, $wpdb->prefix . 'capabilities', array( $role => true ) );
+		update_user_meta( $userId, $wpdb->prefix . 'user_level', static::ROLE_LEVELS[ $role ] );
 	}
 
 	/**
@@ -179,7 +179,6 @@ final class UserService extends AbstractService {
 			return;
 		}
 
-		$table = new UserMeta();
 		foreach ( $meta as $key => $value ) {
 			if ( ! is_string( $key ) ) {
 				continue;
@@ -190,7 +189,7 @@ final class UserService extends AbstractService {
 			if ( ! $this->isWritableMetaKey( $key ) ) {
 				continue;
 			}
-			$table->setValue( $userId, $key, $value );
+			update_user_meta( $userId, $key, $value );
 		}
 	}
 

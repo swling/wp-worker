@@ -3,19 +3,23 @@ declare( strict_types=1 );
 
 namespace App\Service;
 
-use App\DB\Table\PostMeta;
-use App\DB\Table\UserMeta;
 use App\DB\Table\WndAttachments;
 use InvalidArgumentException;
 
 use function apply_filters;
 use function do_action;
+use function wkr_delete_post_meta;
+use function wkr_delete_user_meta;
+use function wkr_get_post_meta;
+use function wkr_get_user_meta;
+use function wkr_update_post_meta;
+use function wkr_update_user_meta;
 
 /**
  * 附件领域门面：与存储后端无关，只认附件 ID 与相对文件路径。
  *
- * 对齐 wnd-frontend 的分工：附件表只存相对路径，归属由 post meta / user meta
- * 记录；URL 如何生成、文件如何删除这两条扩展点交给 wkr_attachment_url /
+ * 对齐 wnd-frontend 的分工：附件表只存相对路径，归属由 post / user 的 wnd_meta
+ * 子键记录；URL 如何生成、文件如何删除这两条扩展点交给 wkr_attachment_url /
  * wkr_before_delete_attachment 钩子，由具体存储驱动实现。上传签名是 OSS 特有动作，
  * 由上传动作直接调用存储驱动，不经门面。业务层只调用本门面，不感知 OSS。
  */
@@ -114,7 +118,7 @@ final class AttachmentService {
 	}
 
 	/**
-	 * 清理指向被删附件的归属 meta，避免 meta 残留指向已不存在的附件。
+	 * 清理指向被删附件的归属 wnd_meta 子键，避免残留指向已不存在的附件。
 	 *
 	 * 与 attachToOwner 对称：post_parent 大于零删 post meta，否则删 user meta。
 	 *
@@ -133,8 +137,11 @@ final class AttachmentService {
 			return;
 		}
 
-		$meta = $postParent > 0 ? new PostMeta() : new UserMeta();
-		$meta->deleteValue( $ownerId, $metaKey );
+		if ( $postParent > 0 ) {
+			wkr_delete_post_meta( $ownerId, $metaKey );
+		} else {
+			wkr_delete_user_meta( $ownerId, $metaKey );
+		}
 	}
 
 	/**
@@ -174,14 +181,15 @@ final class AttachmentService {
 	}
 
 	/**
-	 * 把附件 ID 写入归属对象（文章或用户）的 meta，并清掉同键旧附件。
+	 * 把附件 ID 写入归属对象（文章或用户）的 wnd_meta，并清掉同键旧附件。
 	 *
 	 * post_parent 大于零时归属文章写 post meta，否则归属用户写 user meta（头像等资料场景）。
+	 * 归属关系不需要按 meta_key 单独查询，与插件 wnd_get_post_meta 同口径存进 wnd_meta 子键；
 	 * 替换前经门面删除旧附件，触发存储驱动清理物理文件。
 	 *
 	 * @param int    $postParent   归属文章 ID，0 表示归属用户
 	 * @param int    $userId       归属用户 ID
-	 * @param string $metaKey      meta 键名
+	 * @param string $metaKey      wnd_meta 数组内的子键名
 	 * @param int    $attachmentId 新附件 ID
 	 * @return void
 	 */
@@ -190,14 +198,21 @@ final class AttachmentService {
 			return;
 		}
 
-		$meta    = $postParent > 0 ? new PostMeta() : new UserMeta();
 		$ownerId = $postParent > 0 ? $postParent : $userId;
-		$oldId   = (int) $meta->getValue( $ownerId, $metaKey );
+		if ( $postParent > 0 ) {
+			$oldId = (int) wkr_get_post_meta( $ownerId, $metaKey );
+		} else {
+			$oldId = (int) wkr_get_user_meta( $ownerId, $metaKey );
+		}
 
 		if ( $oldId > 0 && $oldId !== $attachmentId ) {
 			$this->deleteAttachment( $oldId );
 		}
 
-		$meta->setValue( $ownerId, $metaKey, $attachmentId );
+		if ( $postParent > 0 ) {
+			wkr_update_post_meta( $ownerId, $metaKey, $attachmentId );
+		} else {
+			wkr_update_user_meta( $ownerId, $metaKey, $attachmentId );
+		}
 	}
 }

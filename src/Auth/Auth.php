@@ -6,11 +6,11 @@ namespace App\Auth;
 use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
-use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
 use App\DB\Table\WndAuths;
 use App\Http\HttpException;
 use App\Http\Request;
+use function get_user_meta;
 
 /**
  * 登录与 WP 用户鉴权。
@@ -54,7 +54,7 @@ final class Auth {
 
 	/**
 	 * 按 ID 取指定用户的身份，供权限函数判断非当前用户。
-	 * 走 UserMeta 读 capabilities；当前用户直接复用请求级缓存，不重复查库。
+	 * 走 get_user_meta 读 capabilities；当前用户直接复用请求级缓存，不重复查库。
 	 *
 	 * @param int $userId 用户 ID
 	 * @return ?AuthUser 指定用户的身份，不存在或无有效角色返回 null
@@ -64,7 +64,7 @@ final class Auth {
 			return static::$current;
 		}
 
-		$caps = ( new UserMeta() )->getValue( $userId, static::$capabilitiesKey );
+		$caps = get_user_meta( $userId, static::$capabilitiesKey );
 		if ( ! is_array( $caps ) ) {
 			return null;
 		}

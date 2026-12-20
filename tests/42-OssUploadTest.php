@@ -305,7 +305,7 @@ test( 'attachment/sign-upload 签发票据、登记附件并把附件 ID 写入�
 	assertTrue( str_starts_with( $data['url'], 'https://cdn.example.com/site/' ) );
 	assertSame( '', $data['signed_url'] );
 	assertTrue( isset( $data['headers']['authorization'] ) );
-	assertSame( $data['id'], (int) ( new PostMeta() )->getValue( 42, '_thumbnail_id' ) );
+	assertSame( $data['id'], (int) ( new PostMeta() )->getWndMeta( 42, '_thumbnail_id' ) );
 	assertSame( 'image/png', $database->connection()->get( 'wnd_attachments', 'mime_type', array( 'ID' => $data['id'] ) ) );
 } );
 
@@ -338,7 +338,7 @@ test( '重复上传同一 meta 会清掉旧附件记录并触发删除钩子', f
 	assertSame( 200, $first['status'] );
 	assertSame( 200, $second['status'] );
 	assertTrue( $first['data']['id'] !== $second['data']['id'] );
-	assertSame( $second['data']['id'], (int) ( new PostMeta() )->getValue( 42, 'file' ) );
+	assertSame( $second['data']['id'], (int) ( new PostMeta() )->getWndMeta( 42, 'file' ) );
 
 	// 旧附件在替换 meta 前经门面触发一次删除钩子，闭包拿到完整旧附件行。
 	assertSame( 1, count( $deleted ) );
@@ -367,7 +367,7 @@ test( '删除钩子回调失败不影响新附件写入', function (): void {
 
 	assertSame( 200, $result['status'] );
 	assertSame( 1, count( $database->connection()->select( 'wnd_attachments', 'ID' ) ) );
-	assertSame( $result['data']['id'], (int) ( new PostMeta() )->getValue( 42, '_thumbnail_id' ) );
+	assertSame( $result['data']['id'], (int) ( new PostMeta() )->getWndMeta( 42, '_thumbnail_id' ) );
 } );
 
 test( 'attachment/sign-upload 匿名 401、缺扩展名 422、私有节点返回签名链接', function (): void {
@@ -483,6 +483,19 @@ test( 'post/edit 经 URL 钩子回填附件 URL：公开拼 base_url，私有签
 	assertTrue( str_contains( $data['data']['file_url'], 'x-oss-signature=' ) );
 } );
 
+test( '附件归属写进 wnd_meta 子键，不再是独立 postmeta 行', function (): void {
+	ossFixture();
+	$attachments = new AttachmentService();
+	$thumbnailId = $attachments->createAttachment( '2026/12/19/cover.png', 'image/png', '_thumbnail_id', 42, 0 );
+
+	assertSame( $thumbnailId, (int) ( new PostMeta() )->getWndMeta( 42, '_thumbnail_id' ) );
+	assertSame( null, ( new PostMeta() )->getValue( 42, '_thumbnail_id' ) );
+
+	// 替换同键附件时旧值从 wnd_meta 子键读出，清理走的也是 wnd_meta。
+	$newId = $attachments->createAttachment( '2026/12/19/cover2.png', 'image/png', '_thumbnail_id', 42, 0 );
+	assertSame( $newId, (int) ( new PostMeta() )->getWndMeta( 42, '_thumbnail_id' ) );
+} );
+
 test( '门面 url 无驱动时返回相对路径，完全不感知 OSS', function (): void {
 	ossFixture( array( 'enable_oss' => 0 ) );
 	$id = ( new AttachmentService() )->createAttachment( '2026/12/19/wkr-7.png', 'image/png', 'avatar', 0, 7 );
@@ -503,7 +516,7 @@ test( 'attachment/delete 删除附件记录、清归属 meta 并触发远端删�
 			array( 'extension' => 'pdf', 'mime_type' => 'application/pdf', 'post_parent' => 42, 'meta_key' => 'file' )
 		);
 		$id = (int) $upload['data']['id'];
-		assertSame( $id, (int) ( new PostMeta() )->getValue( 42, 'file' ) );
+		assertSame( $id, (int) ( new PostMeta() )->getWndMeta( 42, 'file' ) );
 
 		$result = postAction( $database, '/api/action/attachment/delete', 7, array( 'file_id' => $id ) );
 	} finally {
@@ -513,7 +526,7 @@ test( 'attachment/delete 删除附件记录、清归属 meta 并触发远端删�
 	assertSame( 200, $result['status'] );
 	assertSame( $id, (int) $result['data']['ID'] );
 	assertSame( 0, count( $database->connection()->select( 'wnd_attachments', 'ID', array( 'ID' => $id ) ) ) );
-	assertSame( null, ( new PostMeta() )->getValue( 42, 'file' ) );
+	assertSame( null, ( new PostMeta() )->getWndMeta( 42, 'file' ) );
 	assertSame( 1, count( $deleted ) );
 	assertSame( $id, (int) $deleted[0]['ID'] );
 } );
@@ -587,7 +600,7 @@ test( 'user 归属附件的删除会清 user meta，正文图片无 meta 时不�
 	}
 
 	assertSame( 200, $result['status'] );
-	assertSame( null, ( new UserMeta() )->getValue( 7, 'avatar' ) );
+	assertSame( null, ( new UserMeta() )->getWndMeta( 7, 'avatar' ) );
 
 	// 正文图片：post_parent>0 且 meta_key 为空，删除时不应触碰任何 meta。
 	$medoo->insert( 'wnd_attachments', array(
@@ -683,7 +696,7 @@ test( '缺 post_parent 时归属用户：写 user meta，附件记录带 user_id
 
 	assertSame( 200, $body['status'] );
 	$id = $body['data']['id'];
-	assertSame( $id, (int) ( new UserMeta() )->getValue( 7, 'avatar' ) );
+	assertSame( $id, (int) ( new UserMeta() )->getWndMeta( 7, 'avatar' ) );
 	assertSame( 7, (int) $database->connection()->get( 'wnd_attachments', 'user_id', array( 'ID' => $id ) ) );
 	assertSame( 0, (int) $database->connection()->get( 'wnd_attachments', 'post_id', array( 'ID' => $id ) ) );
 } );
@@ -702,7 +715,7 @@ test( '用户归属重复上传头像会触发删除钩子并清掉旧记录', f
 	}
 
 	assertTrue( $first['data']['id'] !== $second['data']['id'] );
-	assertSame( $second['data']['id'], (int) ( new UserMeta() )->getValue( 7, 'avatar' ) );
+	assertSame( $second['data']['id'], (int) ( new UserMeta() )->getWndMeta( 7, 'avatar' ) );
 	assertSame( 1, count( $deleted ) );
 	assertSame( 1, count( $database->connection()->select( 'wnd_attachments', 'ID' ) ) );
 } );

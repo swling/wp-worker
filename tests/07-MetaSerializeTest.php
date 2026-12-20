@@ -50,3 +50,87 @@ test( '还原失败时原样返回，对象不允许自动实例化', function (
 	assertTrue( is_object( $object ) );
 	assertSame( '__PHP_Incomplete_Class', get_class( $object ) );
 } );
+
+/**
+ * 建只含 postmeta / usermeta 的内存库，供 meta 读写函数测试。
+ */
+function metaFunctionFixture(): void {
+	$medoo = new App\DB\LoggedMedoo(
+		array(
+			'type'     => 'sqlite',
+			'database' => ':memory:',
+			'prefix'   => 'wp_',
+			'logging'  => true,
+		)
+	);
+	$GLOBALS['wpdb'] = new App\DB\Table\Wpdb( $medoo, 'wp_', 'utf8mb4' );
+
+	$medoo->exec( 'CREATE TABLE wp_postmeta ( meta_id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER, meta_key TEXT, meta_value TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
+}
+
+test( '独立 post meta 函数读写删：对齐 WP 同名语义，值与数组往返', function (): void {
+	metaFunctionFixture();
+
+	assertSame( null, get_post_meta( 7, 'views' ) );
+	assertSame( array(), get_post_meta( 7, 'views', false ) );
+
+	update_post_meta( 7, 'views', '5' );
+	assertSame( '5', get_post_meta( 7, 'views' ) );
+	assertSame( array( '5' ), get_post_meta( 7, 'views', false ) );
+
+	update_post_meta( 7, 'views', '9' );
+	assertSame( '9', get_post_meta( 7, 'views' ), '同键更新覆盖旧值' );
+
+	update_post_meta( 7, 'data', array( 'a' => 1 ) );
+	assertSame( array( 'a' => 1 ), get_post_meta( 7, 'data' ), '数组值自动序列化往返' );
+
+	assertSame( 1, delete_post_meta( 7, 'views' ) );
+	assertSame( null, get_post_meta( 7, 'views' ) );
+} );
+
+test( '独立 user meta 函数读写删：与 post meta 隔离', function (): void {
+	metaFunctionFixture();
+
+	update_user_meta( 7, 'locale', 'zh_CN' );
+	assertSame( 'zh_CN', get_user_meta( 7, 'locale' ) );
+	assertSame( null, get_post_meta( 7, 'locale' ), 'user meta 不落在 postmeta 表' );
+
+	update_user_meta( 7, 'locale', 'en_US' );
+	assertSame( 'en_US', get_user_meta( 7, 'locale' ) );
+	assertSame( 1, delete_user_meta( 7, 'locale' ) );
+	assertSame( null, get_user_meta( 7, 'locale' ) );
+} );
+
+test( 'wnd post meta 函数读写子键：保留同数组其他子键，删空后移除整行', function (): void {
+	metaFunctionFixture();
+
+	assertSame( null, wkr_get_post_meta( 7, '_thumbnail_id' ) );
+
+	wkr_update_post_meta( 7, '_thumbnail_id', 55 );
+	wkr_update_post_meta( 7, 'file', 66 );
+	assertSame( 55, wkr_get_post_meta( 7, '_thumbnail_id' ) );
+	assertSame( 66, wkr_get_post_meta( 7, 'file' ) );
+	assertSame( null, get_post_meta( 7, '_thumbnail_id' ), '子键不写成独立 postmeta 行' );
+
+	$wndMeta = get_post_meta( 7, 'wnd_meta' );
+	assertSame( array( '_thumbnail_id' => 55, 'file' => 66 ), $wndMeta, '两个子键共存于同一个 wnd_meta 数组' );
+
+	wkr_delete_post_meta( 7, '_thumbnail_id' );
+	assertSame( null, wkr_get_post_meta( 7, '_thumbnail_id' ) );
+	assertSame( 66, wkr_get_post_meta( 7, 'file' ), '删一个子键不影响另一个' );
+
+	wkr_delete_post_meta( 7, 'file' );
+	assertSame( null, get_post_meta( 7, 'wnd_meta' ), '删空后整行移除' );
+} );
+
+test( 'wnd user meta 函数读写子键：与 post 侧隔离', function (): void {
+	metaFunctionFixture();
+
+	wkr_update_user_meta( 7, 'avatar', 88 );
+	assertSame( 88, wkr_get_user_meta( 7, 'avatar' ) );
+	assertSame( null, wkr_get_post_meta( 7, 'avatar' ), 'user wnd_meta 不落在 postmeta 表' );
+
+	assertSame( 1, wkr_delete_user_meta( 7, 'avatar' ) );
+	assertSame( null, wkr_get_user_meta( 7, 'avatar' ) );
+} );

@@ -19,6 +19,7 @@ use App\Service\PostService;
 use function apply_filters;
 use function __;
 use function maybe_unserialize;
+use function wkr_get_post_meta;
 
 /**
  * GET /api/query/post/edit?id=1&post_type=post
@@ -138,8 +139,8 @@ final class Edit extends QueryApi {
 		$postType   = $this->contentTypeOf( $post );
 		$taxonomies = PostTypes::getTaxonomiesFor( $postType );
 		$meta        = $this->metaOf( $postId );
-		$thumbnailId = $this->metaId( $meta, '_thumbnail_id' );
-		$fileId      = $this->metaId( $meta, 'file' );
+		$thumbnailId = (int) wkr_get_post_meta( $postId, '_thumbnail_id' );
+		$fileId      = (int) wkr_get_post_meta( $postId, 'file' );
 		$thumbnail   = '';
 		$fileUrl     = '';
 
@@ -161,22 +162,6 @@ final class Edit extends QueryApi {
 		);
 
 		return (array) apply_filters( 'wkr_get_post_edit', $data, $postId );
-	}
-
-	/**
-	 * 从 meta 映射里取附件 ID：同键多行时取第一行，非数字按未设置处理。
-	 *
-	 * @param array<string, mixed> $meta post meta 映射
-	 * @param string               $key  附件 ID 所在的 meta 键
-	 * @return int 附件 ID，0 表示未设置
-	 */
-	private function metaId( array $meta, string $key ): int {
-		$value = $meta[ $key ] ?? 0;
-		if ( is_array( $value ) ) {
-			$value = reset( $value );
-		}
-
-		return is_numeric( $value ) ? (int) $value : 0;
 	}
 
 	/**

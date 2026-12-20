@@ -3,12 +3,13 @@ declare( strict_types=1 );
 
 namespace App\Auth;
 
-use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
 use App\DB\Table\WndAuths;
 use App\Service\UserService;
 use PDOException;
 use Exception;
+use function update_user_meta;
+use function wkr_update_user_meta;
 
 /**
  * 第三方 openID 与 WordPress 用户的绑定、创建与登录。
@@ -161,18 +162,17 @@ final class SocialLogin {
 	 * @return void 无返回值
 	 */
 	private static function writeMeta( int $userId, string $name, string $avatarUrl ): void {
-		$meta   = new UserMeta();
 		$prefix = $GLOBALS['wpdb']->prefix;
 
-		$meta->setValue( $userId, $prefix . 'capabilities', array( 'author' => true ) );
-		$meta->setValue( $userId, $prefix . 'user_level', 0 );
-		$meta->setValue( $userId, 'nickname', $name );
+		update_user_meta( $userId, $prefix . 'capabilities', array( 'author' => true ) );
+		update_user_meta( $userId, $prefix . 'user_level', 0 );
+		update_user_meta( $userId, 'nickname', $name );
 
 		if ( $avatarUrl === '' ) {
 			return;
 		}
 
-		$meta->setWndMeta( $userId, 'avatar_url', $avatarUrl );
+		wkr_update_user_meta( $userId, 'avatar_url', $avatarUrl );
 	}
 
 	/**
@@ -187,8 +187,7 @@ final class SocialLogin {
 			return;
 		}
 
-		$meta = new UserMeta();
-		$meta->setWndMeta( $userId, 'avatar_url', $avatarUrl );
+		wkr_update_user_meta( $userId, 'avatar_url', $avatarUrl );
 	}
 
 	/**

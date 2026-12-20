@@ -1,12 +1,17 @@
 <?php
 declare( strict_types=1 );
 
+use App\DB\Table\PostMeta;
+use App\DB\Table\UserMeta;
+
 /**
- * WordPress 序列化函数兼容层。
+ * WordPress 序列化函数兼容层 + post / user meta 读写函数层。
  *
- * 对照 wp-includes/functions.php 的函数名与语义，供 meta / option 数据访问类做
- * 值的序列化往返：数组与对象写入前 serialize，读出时若是序列化串则还原，标量
- * 原样存取。仅在独立服务中使用：与 WordPress 核心同时加载会产生同名函数冲突。
+ * 序列化函数对照 wp-includes/functions.php；meta 读写按对象类型与存放位置分组：
+ * 独立 meta 用 WP 核心同名函数（get_post_meta 等），wnd_meta 数组子键用 wkr_ 前缀
+ * （wkr_get_post_meta 等，对齐插件 wnd_get_* 的语义）。两组都是对 PostMeta / UserMeta
+ * 表类的薄封装，业务代码统一走函数，不直接 new 表类。仅在独立服务中使用：与 WordPress
+ * 核心同时加载会产生同名函数冲突。
  */
 
 /**
@@ -91,4 +96,142 @@ function maybe_unserialize( mixed $data ): mixed {
 	$value = @unserialize( $data, array( 'allowed_classes' => false ) );
 
 	return $value === false ? $data : $value;
+}
+
+/**
+ * 读取独立 post meta，对齐 WP get_post_meta 的签名与语义。
+ *
+ * @param int    $postId 文章 ID。
+ * @param string $key    meta 键名。
+ * @param bool   $single true 返回单值（未命中 null），false 返回该键全部值的数组。
+ * @return mixed 已经反序列化还原的值。
+ */
+function get_post_meta( int $postId, string $key, bool $single = true ): mixed {
+	return ( new PostMeta() )->getValue( $postId, $key, $single );
+}
+
+/**
+ * 写入独立 post meta，同键已有行则全部更新，没有则插入。
+ *
+ * @param int    $postId 文章 ID。
+ * @param string $key    meta 键名。
+ * @param mixed  $value  值，数组与对象自动序列化。
+ * @return int 插入时为新行主键；更新时为受影响行数，值未变时为 0。
+ */
+function update_post_meta( int $postId, string $key, mixed $value ): int {
+	return ( new PostMeta() )->setValue( $postId, $key, $value );
+}
+
+/**
+ * 删除独立 post meta 的一个键及其全部行。
+ *
+ * @param int    $postId 文章 ID。
+ * @param string $key    meta 键名。
+ * @return int 删除的行数，0 表示没有匹配行。
+ */
+function delete_post_meta( int $postId, string $key ): int {
+	return ( new PostMeta() )->deleteValue( $postId, $key );
+}
+
+/**
+ * 读取独立 user meta，对齐 WP get_user_meta 的签名与语义。
+ *
+ * @param int    $userId 用户 ID。
+ * @param string $key    meta 键名。
+ * @param bool   $single true 返回单值（未命中 null），false 返回该键全部值的数组。
+ * @return mixed 已经反序列化还原的值。
+ */
+function get_user_meta( int $userId, string $key, bool $single = true ): mixed {
+	return ( new UserMeta() )->getValue( $userId, $key, $single );
+}
+
+/**
+ * 写入独立 user meta，同键已有行则全部更新，没有则插入。
+ *
+ * @param int    $userId 用户 ID。
+ * @param string $key    meta 键名。
+ * @param mixed  $value  值，数组与对象自动序列化。
+ * @return int 插入时为新行主键；更新时为受影响行数，值未变时为 0。
+ */
+function update_user_meta( int $userId, string $key, mixed $value ): int {
+	return ( new UserMeta() )->setValue( $userId, $key, $value );
+}
+
+/**
+ * 删除独立 user meta 的一个键及其全部行。
+ *
+ * @param int    $userId 用户 ID。
+ * @param string $key    meta 键名。
+ * @return int 删除的行数，0 表示没有匹配行。
+ */
+function delete_user_meta( int $userId, string $key ): int {
+	return ( new UserMeta() )->deleteValue( $userId, $key );
+}
+
+/**
+ * 读取 wnd_meta 数组的子键，对齐插件 wnd_get_post_meta 的语义。
+ *
+ * @param int    $postId 文章 ID。
+ * @param string $key    wnd_meta 数组内的子键。
+ * @return mixed 子键值，wnd_meta 行不存在、值不是数组或子键不存在时为 null。
+ */
+function wkr_get_post_meta( int $postId, string $key ): mixed {
+	return ( new PostMeta() )->getWndMeta( $postId, $key );
+}
+
+/**
+ * 写入 wnd_meta 数组的子键，保留同数组其他子键。
+ *
+ * @param int    $postId 文章 ID。
+ * @param string $key    wnd_meta 数组内的子键。
+ * @param mixed  $value  值，数组与对象由表类负责序列化。
+ * @return int 新写入时为 meta 行主键；值未变时为 0。
+ */
+function wkr_update_post_meta( int $postId, string $key, mixed $value ): int {
+	return ( new PostMeta() )->setWndMeta( $postId, $key, $value );
+}
+
+/**
+ * 删除 wnd_meta 数组的子键，删空后移除整个 wnd_meta 行。
+ *
+ * @param int    $postId 文章 ID。
+ * @param string $key    wnd_meta 数组内的子键。
+ * @return int 受影响行数；子键不存在时为 0。
+ */
+function wkr_delete_post_meta( int $postId, string $key ): int {
+	return ( new PostMeta() )->deleteWndMeta( $postId, $key );
+}
+
+/**
+ * 读取 user wnd_meta 数组的子键，对齐插件 wnd_get_user_meta 的语义。
+ *
+ * @param int    $userId 用户 ID。
+ * @param string $key    wnd_meta 数组内的子键。
+ * @return mixed 子键值，wnd_meta 行不存在、值不是数组或子键不存在时为 null。
+ */
+function wkr_get_user_meta( int $userId, string $key ): mixed {
+	return ( new UserMeta() )->getWndMeta( $userId, $key );
+}
+
+/**
+ * 写入 user wnd_meta 数组的子键，保留同数组其他子键。
+ *
+ * @param int    $userId 用户 ID。
+ * @param string $key    wnd_meta 数组内的子键。
+ * @param mixed  $value  值，数组与对象由表类负责序列化。
+ * @return int 新写入时为 meta 行主键；值未变时为 0。
+ */
+function wkr_update_user_meta( int $userId, string $key, mixed $value ): int {
+	return ( new UserMeta() )->setWndMeta( $userId, $key, $value );
+}
+
+/**
+ * 删除 user wnd_meta 数组的子键，删空后移除整个 wnd_meta 行。
+ *
+ * @param int    $userId 用户 ID。
+ * @param string $key    wnd_meta 数组内的子键。
+ * @return int 受影响行数；子键不存在时为 0。
+ */
+function wkr_delete_user_meta( int $userId, string $key ): int {
+	return ( new UserMeta() )->deleteWndMeta( $userId, $key );
 }

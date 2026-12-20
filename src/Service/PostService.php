@@ -9,7 +9,9 @@ use App\DB\Table\TermRelationships;
 use App\DB\Table\TermTaxonomy;
 use InvalidArgumentException;
 use LogicException;
+use function delete_post_meta;
 use function maybe_unserialize;
+use function update_post_meta;
 
 /**
  * 文章写入服务：一次写入覆盖 post 核心列、postmeta 与 term 关联。
@@ -107,7 +109,7 @@ final class PostService extends AbstractService {
 
 			$metas = new PostMeta();
 			foreach ( $metas->select( array( 'post_id' => $postId ), array( 'meta_key' ) ) as $row ) {
-				$metas->deleteValue( $postId, (string) $row['meta_key'] );
+				delete_post_meta( $postId, (string) $row['meta_key'] );
 			}
 
 			return $postId;
@@ -386,10 +388,9 @@ final class PostService extends AbstractService {
 			return;
 		}
 
-		$table = new PostMeta();
 		foreach ( $meta as $key => $value ) {
 			if ( is_string( $key ) && $key !== '' ) {
-				$table->setValue( $postId, $key, $value );
+				update_post_meta( $postId, $key, $value );
 			}
 		}
 	}
