@@ -541,11 +541,11 @@ test( '批量预取：posts + meta + term 各一条 SQL，后续逐条读取不�
 		$loader = new PostDataLoader();
 
 		$before = $wpdb->medoo()->queryCount();
-		$rows   = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC', 'cache_thumbnails' => false, 'cache_views' => false ) );
+		$rows   = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC' ) );
 		$after  = $wpdb->medoo()->queryCount();
 
 		assertSame( array( 1, 2, 5 ), postsQueryIds( $rows ) );
-		assertSame( 3, $after - $before, 'posts、meta、term 各一条 SQL' );
+		assertSame( 4, $after - $before, 'posts、meta、term、analysis 各一条 SQL' );
 
 		$news     = array( 'term_id' => 10, 'name' => 'News', 'slug' => 'news' );
 		$featured = array( 'term_id' => 11, 'name' => 'Featured', 'slug' => 'featured' );
@@ -579,7 +579,7 @@ test( '预取开关：关闭后不额外查询，读取按 post 单查回填', s
 		assertSame( $before + 1, $wpdb->medoo()->queryCount(), '两开关关闭时只查 posts' );
 
 		$attached = $loader->attach( array( array( 'ID' => 1 ) ) );
-		assertSame( $before + 3, $wpdb->medoo()->queryCount(), 'meta、term 各单查一次' );
+		assertSame( $before + 4, $wpdb->medoo()->queryCount(), 'meta、term、浏览量各单查一次' );
 		assertSame( array( 'color' => array( 'blue' ) ), $attached[0]['meta'] );
 		assertSame( array(
 			array( 'term_id' => 10, 'name' => 'News', 'slug' => 'news' ),

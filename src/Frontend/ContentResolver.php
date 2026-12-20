@@ -21,18 +21,20 @@ use App\Permission\PostQueryPermission;
  *
  * 列表查询与公开列表接口共用 QueryCache：首页、归档按路由参数缓存查询结果，
  * 表写入递增的代际键与接口侧相同，不需要单独的前端失效入口。列表行附带公开
- * meta 与 terms 快照并随缓存条目一起保存，命中零 SQL；因此依赖表恒含五张，
- * 不按本次筛选收窄。详情页单条查询一次主键读取比两次 Redis 往返更快，沿用
- * 原有路径，不进缓存。
+ * meta 与 terms 快照并随缓存条目一起保存，命中零 SQL；缩略图 URL 也随行进快照，
+ * 因此依赖表含 wnd_attachments，不按本次筛选收窄。浏览量按约定不列入依赖表，
+ * 缓存里的 total_views 短暂滞后可接受。详情页单条查询一次主键读取比两次 Redis
+ * 往返更快，沿用原有路径，不进缓存。
  */
 final class ContentResolver {
 	/**
-	 * 列表缓存条目附带 meta / terms 快照，依赖表必须恒含 postmeta 与 term 三表：
-	 * 这些表写入后快照过期，不能按本次筛选收窄，否则展示的关联数据会过期。
+	 * 列表缓存条目附带 meta / terms / 缩略图 URL 快照，依赖表必须恒含 postmeta、
+	 * term 三表与 wnd_attachments：这些表写入后快照过期，不能按本次筛选收窄。
+	 * wnd_analyses 刻意不列入：浏览量短暂滞后可接受，列入会让列表缓存频繁失效。
 	 *
 	 * @var array<int, string>
 	 */
-	private const CACHE_TABLES = array( 'posts', 'postmeta', 'term_relationships', 'term_taxonomy', 'terms' );
+	private const CACHE_TABLES = array( 'posts', 'postmeta', 'term_relationships', 'term_taxonomy', 'terms', 'wnd_attachments' );
 
 	private readonly Posts $posts;
 
@@ -106,8 +108,8 @@ final class ContentResolver {
 	/**
 	 * 查分类项下公开的文章列表；复用 posts 查询类的 tax_query 与分页。
 	 *
-	 * 每行附带公开 meta 与 terms 快照，缓存命中时这些关联数据随结果一起返回，
-	 * 不再执行查询；首页、归档与公开列表接口按各自的入口名与参数隔离缓存。
+	 * 每行附带公开 meta、terms 与缩略图 / 浏览量快照，缓存命中时这些关联数据随结果
+	 * 一起返回，不再执行查询；首页、归档与公开列表接口按各自的入口名与参数隔离缓存。
 	 *
 	 * @param array<string, mixed> $term getTerm() 返回的分类项行
 	 * @param array<int, string> $postTypes 该 taxonomy 在主题中关联的文章类型
@@ -135,7 +137,7 @@ final class ContentResolver {
 	}
 
 	/**
-	 * 取首页最新的公开文章；列表不取正文，附带 meta 与 terms 快照，缓存策略与归档一致。
+	 * 取首页最新的公开文章；列表不取正文，附带 meta、terms 与缩略图 / 浏览量快照，缓存策略与归档一致。
 	 *
 	 * @param array<int, string> $postTypes 主题配置的首页文章类型
 	 * @param int $perPage 条数，由主题 config.php 的 per_page.home 提供
@@ -159,7 +161,7 @@ final class ContentResolver {
 	 *
 	 * 键与查询共用 resolveArgs() 的返回值，钩子改写（含读取请求状态的改写）进键；
 	 * method 只用于隔离归档与首页入口，不参与查询。缓存条目含 attach 后的 meta /
-	 * terms 快照，命中时零 SQL 直接返回，依赖表由 CACHE_TABLES 恒声明为五张。
+	 * terms 与缩略图快照，命中时零 SQL 直接返回，依赖表由 CACHE_TABLES 恒声明。
 	 *
 	 * @param string $method 入口名，区分归档与首页
 	 * @param array<string, mixed> $args 查询参数
@@ -186,10 +188,10 @@ final class ContentResolver {
 	}
 
 	/**
-	 * 跑一次查询并按本页条数裁剪，再给本页行挂上公开 meta / terms 快照。
+	 * 跑一次查询并按本页条数裁剪，再给本页行挂上公开 meta / terms 与缩略图 / 浏览量快照。
 	 *
-	 * queryResolved() 已把结果的 meta / term 预热进 runtime，attach 只读内存、不重复
-	 * 查库；快照随缓存条目一起保存，命中时零 SQL 直接返回。
+	 * queryResolved() 已把结果的 meta / term / 附件 / 统计预热进 runtime，attach 与补字段
+	 * 只读内存、不重复查库；快照随缓存条目一起保存，命中时零 SQL 直接返回。
 	 *
 	 * @param PostsQuery $query 已解析参数的查询实例
 	 * @param array<string, mixed> $resolved resolveArgs() 返回的最终参数
@@ -198,7 +200,7 @@ final class ContentResolver {
 	 */
 	private function pageWithData( PostsQuery $query, array $resolved, int $perPage ): array {
 		$page          = $this->page( $query->queryResolved( $resolved ), $perPage );
-		$page['items'] = $query->attachMetaAndTerms( $page['items'] );
+		$page['items'] = $query->attachRelatedData( $page['items'] );
 
 		return $page;
 	}

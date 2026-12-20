@@ -19,6 +19,14 @@ main {
 	margin-bottom: 0.5rem;
 }
 
+.post-thumb img {
+	border-radius: 4px;
+}
+
+.post-views {
+	margin-top: 0.25rem;
+}
+
 .post-terms,
 .post-meta {
 	display: flex;

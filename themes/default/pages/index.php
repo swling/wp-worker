@@ -19,10 +19,28 @@
 <div class="post-list">
 <?php foreach ( $view['posts'] as $post ) : ?>
 	<article class="box post-item">
-		<h2 class="title is-5">
-			<a href="<?= wkr_permalink( $post ) ?>"><?= htmlspecialchars( (string) $post['post_title'], ENT_QUOTES, 'UTF-8' ) ?></a>
-		</h2>
-		<div class="post-terms">
+		<div class="is-flex is-align-items-start">
+			<div class="mr-3 post-thumb" style="flex-shrink:0;">
+			<?php if ( ! empty( $post['thumbnail'] ) ) : ?>
+				<figure class="image is-48x48">
+					<img src="<?= htmlspecialchars( (string) $post['thumbnail'], ENT_QUOTES, 'UTF-8' ) ?>" alt="<?= htmlspecialchars( (string) $post['post_title'], ENT_QUOTES, 'UTF-8' ) ?>" width="48" height="48" style="object-fit:cover;">
+				</figure>
+			<?php else : ?>
+				<div class="has-background-light has-text-grey is-flex is-align-items-center is-justify-content-center" style="width:48px;height:48px;">
+					<i class="fas fa-image"></i>
+				</div>
+			<?php endif; ?>
+			</div>
+			<div style="min-width:0;">
+				<h2 class="title is-5">
+					<a href="<?= wkr_permalink( $post ) ?>"><?= htmlspecialchars( (string) $post['post_title'], ENT_QUOTES, 'UTF-8' ) ?></a>
+				</h2>
+				<div class="post-views is-size-7 has-text-grey">
+					<span class="mr-3"><i class="fas fa-eye mr-1"></i><?= (int) ( $post['total_views'] ?? 0 ) ?></span>
+				</div>
+			</div>
+		</div>
+		<div class="post-terms mt-2">
 		<?php foreach ( $post['terms'] ?? array() as $taxonomy => $terms ) : ?>
 			<?php foreach ( $terms as $term ) : ?>
 				<?php $term['taxonomy'] = $taxonomy; ?>

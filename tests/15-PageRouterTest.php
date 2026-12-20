@@ -119,11 +119,11 @@ function dashboardAdminIdentity(): void {
 }
 
 /**
- * 分发出一个前端响应；options 可补 query 与额外夹具行（表名 => 行列表）。
+ * 分发出一个前端响应；options 可补 query、建表 sql 与额外夹具行（表名 => 行列表）。
  *
  * @param string $uri 请求路径
  * @param string $theme 主题名
- * @param array<string, mixed> $options query 查询串与 rows 额外夹具行
+ * @param array<string, mixed> $options query 查询串、sql 建表语句与 rows 额外夹具行
  * @return Response 前端响应
  */
 function frontendResponse( string $uri, string $theme = 'default', array $options = array() ): Response {
@@ -163,6 +163,10 @@ function frontendResponse( string $uri, string $theme = 'default', array $option
 			'post_status' => 'publish',
 		)
 	);
+
+	foreach ( $options['sql'] ?? array() as $statement ) {
+		$wpdb->medoo()->exec( $statement );
+	}
 
 	foreach ( $options['rows'] ?? array() as $table => $rows ) {
 		foreach ( $rows as $row ) {
@@ -353,6 +357,36 @@ test( '首页与归档列表展示每篇文章的公开 meta 与 terms', functio
 	} finally {
 		remove_filter( 'wkr_posts_public_meta', $allow );
 	}
+} );
+
+test( '首页与归档列表展示缩略图与浏览量，缺缩略图回退占位', function (): void {
+	$attachTable = 'CREATE TABLE wp_wnd_attachments ( ID INTEGER PRIMARY KEY, post_id INTEGER, user_id INTEGER, file_path TEXT, mime_type TEXT, meta_key TEXT, created_at INTEGER )';
+	$optionTable = 'CREATE TABLE wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )';
+	// 首页只显示 radio 95，归档 /category/news 含 post 1：两者都挂缩略图，post 2 无缩略图回退占位。
+	$rows = array(
+		'wnd_attachments' => array(
+			array( 'ID' => 61, 'post_id' => 95, 'file_path' => '2026/12/20/home-cover.png', 'mime_type' => 'image/png' ),
+			array( 'ID' => 62, 'post_id' => 1, 'file_path' => '2026/12/20/archive-cover.png', 'mime_type' => 'image/png' ),
+		),
+		'postmeta' => array(
+			array( 'post_id' => 95, 'meta_key' => 'wnd_meta', 'meta_value' => serialize( array( '_thumbnail_id' => 61 ) ) ),
+			array( 'post_id' => 1, 'meta_key' => 'wnd_meta', 'meta_value' => serialize( array( '_thumbnail_id' => 62 ) ) ),
+		),
+	);
+
+	$home = responseBody( frontendResponse( '/', 'default', array( 'sql' => array( $optionTable, $attachTable ), 'rows' => $rows ) ) );
+	assertTrue( str_contains( $home, 'src="/2026/12/20/home-cover.png"' ), '首页展示 radio 95 缩略图 URL' );
+	assertTrue( str_contains( $home, 'class="fas fa-eye mr-1"' ), '首页展示浏览量图标' );
+	assertTrue( str_contains( $home, '>1000</span>' ), '首页展示 radio 95 浏览量 1000' );
+
+	$archive = responseBody( frontendResponse( '/category/news', 'default', array( 'sql' => array( $optionTable, $attachTable ), 'rows' => $rows ) ) );
+	assertTrue( str_contains( $archive, 'src="/2026/12/20/archive-cover.png"' ), '归档展示 post 1 缩略图 URL' );
+	assertTrue( str_contains( $archive, 'class="fas fa-eye mr-1"' ), '归档展示浏览量图标' );
+	assertTrue( str_contains( $archive, '>10</span>' ), '归档展示 post 1 浏览量 10' );
+
+	// 无缩略图的行回退占位：不带 wnd_meta 的归档列表。
+	$plain = responseBody( frontendResponse( '/category/news', 'default' ) );
+	assertTrue( str_contains( $plain, 'class="fas fa-image"' ), '无缩略图的行回退占位图标' );
 } );
 
 test( '详情页形态按 post_type 声明匹配', function (): void {
@@ -1027,7 +1061,7 @@ test( 'pre_query 按 GET type 的改写进缓存键：不同 type 分键，相�
 	}
 } );
 
-test( '列表缓存含 meta/terms 快照，首页与归档均恒依赖五表', function (): void {
+test( '列表缓存含 meta/terms/缩略图快照，首页与归档均恒依赖六表', function (): void {
 	postsQueryFixture();
 	resetCacheState();
 	useConfig( cacheFixture() );
@@ -1037,9 +1071,9 @@ test( '列表缓存含 meta/terms 快照，首页与归档均恒依赖五表', f
 		$resolver  = new ContentResolver();
 		$postTypes = array( 'post' );
 		$term      = array( 'taxonomy' => 'category', 'term_id' => 10 );
-		$tables    = array( 'posts', 'postmeta', 'term_relationships', 'term_taxonomy', 'terms' );
+		$tables    = array( 'posts', 'postmeta', 'term_relationships', 'term_taxonomy', 'terms', 'wnd_attachments' );
 
-		// 首页行带 meta / terms 快照，五张表任一写入都使缓存失效。
+		// 首页行带 meta / terms / 缩略图快照，六张表任一写入都使缓存失效。
 		QueryCache::resetStats();
 		$resolver->getPostsForHome( $postTypes, 10, 1 );
 		assertSame( 'miss', QueryCache::meta()['cache'] );

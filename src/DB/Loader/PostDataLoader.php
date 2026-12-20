@@ -6,6 +6,7 @@ namespace App\DB\Loader;
 use App\DB\Table\PostMeta;
 use App\DB\Table\Wpdb;
 use LogicException;
+use function wkr_decorate_post_row;
 
 /**
  * posts 结果集的 meta / term 预取编排与附加。
@@ -94,14 +95,15 @@ final class PostDataLoader {
 	}
 
 	/**
-	 * 给结果行挂上公开 meta / term，供接口直接输出。
+	 * 给结果行挂上公开 meta / term 与列表展示字段（缩略图 / 浏览量），供接口与模板直接输出。
 	 *
-	 * 默认开关下 prime() 已把数据放进请求内 store，这里只读内存；若调用方关闭了
-	 * 预热开关，读取会按 post 单查并回填，输出契约不随缓存开关变化。
-	 * 已存在的 meta / terms 键会被覆盖，避免调用方误认为命中了旧数据。
+	 * 四类字段在同一遍循环内补齐：先挂 meta / terms，再由 wkr_decorate_post_row() 从
+	 * 刚挂好的 meta 读 _thumbnail_id 补 thumbnail、并补 total_views。默认开关下 prime()
+	 * 已把数据放进请求内 store，这里只读内存；若调用方关闭预热开关，读取会按 post 单查
+	 * 并回填，输出契约不随缓存开关变化。已存在的同名键会被覆盖，避免命中旧数据。
 	 *
 	 * @param array<int, array<string, mixed>> $rows 查询结果行。
-	 * @return array<int, array<string, mixed>> 附加了 meta / terms 的结果行。
+	 * @return array<int, array<string, mixed>> 附加了 meta / terms / thumbnail / total_views 的结果行。
 	 */
 	public function attach( array $rows ): array {
 		foreach ( $rows as &$row ) {
@@ -117,6 +119,7 @@ final class PostDataLoader {
 
 			$row['meta']  = $this->metaLoader->meta( $id );
 			$row['terms'] = $this->termLoader->getTerms( $id );
+			$row         = wkr_decorate_post_row( $row );
 		}
 
 		unset( $row );

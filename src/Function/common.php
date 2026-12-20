@@ -35,3 +35,30 @@ function wkr_get_attachment_url( int $attachmentId ): string {
 	// URL 的唯一实现在 AttachmentService：取行与拼 URL 不在这里重复，模板与接口共用同一条路径。
 	return ( new AttachmentService() )->getAttachmentUrl( $attachmentId );
 }
+
+/**
+ * 给一条列表结果行补展示字段：缩略图 URL 与浏览量。
+ *
+ * 由 PostDataLoader::attach() 在挂上该行 meta / terms 后、于同一遍循环内调用，
+ * 接口列表与前端主题列表共用这一条路径，不各写一套。缩略图 ID 从 wnd_meta 的
+ * _thumbnail_id 子键取（与插件 wnd_get_post_meta 同口径，非数字按未设置处理）。
+ * 两个读取函数命中 PostsQuery 的预热缓存，逐条补字段不重复查库。
+ *
+ * @param array<string, mixed> $row 已挂 meta / terms 的 posts 结果行
+ * @return array<string, mixed> 补好 thumbnail / total_views 的结果行
+ */
+function wkr_decorate_post_row( array $row ): array {
+	$wndMeta     = $row['meta']['wnd_meta'][0] ?? null;
+	$thumbnailId = 0;
+	if ( is_array( $wndMeta ) ) {
+		$thumbnailId = $wndMeta['_thumbnail_id'] ?? 0;
+	}
+
+	$row['thumbnail'] = '';
+	if ( is_numeric( $thumbnailId ) && (int) $thumbnailId > 0 ) {
+		$row['thumbnail'] = wkr_get_attachment_url( (int) $thumbnailId );
+	}
+	$row['total_views'] = wkr_get_views( (int) ( $row['ID'] ?? 0 ) );
+
+	return $row;
+}

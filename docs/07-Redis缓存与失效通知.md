@@ -42,11 +42,14 @@ loader 用同一份参数执行。因此 `pre_query` 对参数的改写——包
 
 依赖表按"缓存条目实际含什么"声明：
 
-- **公开列表接口**（`QueryApi` 的 `Posts` / `Users`）：`query()` 会把 meta / term 预取结果
-  attach 进结果行，缓存条目含这些快照，所以恒声明主表加 postmeta / term 三表（Users 为
-  users + usermeta），不按本次筛选或预热开关收窄，否则快照过期会漏失效。
-- **前台首页与归档**（`ContentResolver`）：列表行同样 attach meta / term，缓存条目含快照供模板
-  展示，因此与公开列表接口一样恒依赖 posts + postmeta + term 三表，不按本次筛选收窄。
+- **公开列表接口**（`QueryApi` 的 `Posts` / `Users`）：`query()` 后由 `attachRelatedData()`
+  经 `PostDataLoader::attach()` 在同一遍循环里挂上 meta / term 并补缩略图 URL 与浏览量，缓存
+  条目含这些快照，所以恒声明主表加 postmeta / term 三表（Users 为 users + usermeta），`Posts`
+  另加 wnd_attachments（缩略图不允许滞后）；不按本次筛选或预热开关收窄，否则快照过期会漏失效。
+  wnd_analyses 刻意不列入，浏览量短暂滞后可接受。
+- **前台首页与归档**（`ContentResolver`）：列表行同样经一次 `attachRelatedData()` 补上 meta /
+  term / 缩略图 / 浏览量快照供模板展示，因此与公开列表接口一样恒依赖 posts + postmeta + term
+  三表加 wnd_attachments，不按本次筛选收窄；wnd_analyses 不列入。
 
 读取缓存时先 `MGET` 代际键，再 `GET` 缓存正文。单次查询要两次 Redis 往返，
 因此只对数据库成本明显高于这两次往返的查询启用缓存。
@@ -66,10 +69,10 @@ loader 用同一份参数执行。因此 `pre_query` 对参数的改写——包
 `query()` 再用 `queryResolved()` 执行这份参数，保证键与查询同源。两者用实例字段传递最终参数，
 不改 `query()` 签名，主题等外部子类按单参数实现即可。
 
-前台归档与首页走 `ContentResolver::postsForTerm()` / `postsForHome()`：拼出查询参数后先
+前台归档与首页走 `ContentResolver::getPostsForTerm()` / `getPostsForHome()`：拼出查询参数后先
 `resolveArgs()` 拿最终参数，用它算键（`method` 仅隔离归档与首页入口），命中直接把含 meta /
-terms 快照的结果交给模板，未命中才执行 `queryResolved()`、`attachMetaAndTerms()` 并回填。
-详情页单条查询不走缓存。
+terms 与缩略图 / 浏览量快照的结果交给模板，未命中才执行 `queryResolved()` 与
+`attachRelatedData()` 并回填。详情页单条查询不走缓存。
 
 只有成功返回的数组会被缓存。查不到资源时抛出的 `HttpException` 不写入缓存，
 下次请求仍会重新查库。默认不缓存的接口（单条查询等）始终直接查库，响应的

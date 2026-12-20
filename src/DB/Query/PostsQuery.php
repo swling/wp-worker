@@ -269,14 +269,15 @@ final class PostsQuery extends AbstractQuery {
 	}
 
 	/**
-	 * 给已经查出的结果行挂上 meta / term，供接口输出。
+	 * 给结果行挂上全部列表展示字段：meta / terms / 缩略图 / 浏览量。
 	 *
-	 * 与 query() 分开，保留查询类返回原始 posts 行的语义；调用方决定是否附带关联数据。
+	 * 与 query() 分开，保留查询类返回原始 posts 行的语义。四类字段由 loader 在同一遍
+	 * 循环内补齐，调用点不再逐项追加。
 	 *
 	 * @param array<int, array<string, mixed>> $rows query() 的返回行。
-	 * @return array<int, array<string, mixed>> 附加 meta / terms 的结果行。
+	 * @return array<int, array<string, mixed>> 附带展示字段的结果行。
 	 */
-	public function attachMetaAndTerms( array $rows ): array {
+	public function attachRelatedData( array $rows ): array {
 		return $this->loader->attach( $rows );
 	}
 

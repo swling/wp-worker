@@ -10,9 +10,7 @@ use App\DB\Query\PostsQuery;
 use App\Api\Query\PostsQueryParamsParser;
 use App\Permission\PostQueryPermission;
 use InvalidArgumentException;
-use function wkr_get_attachment_url;
 use function wkr_get_permalink;
-use function wkr_get_views;
 
 /**
  * GET /api/query/posts
@@ -113,11 +111,9 @@ final class Posts extends QueryApi {
 			array_pop( $rows );
 		}
 
-		// 缩略图 / 浏览量预热已在 PostsQuery::afterQuery() 与 meta / term 一并完成，
-		// API 与前端模板查询共用；这里把展示字段一次补进 items 行，不再另出一份 results。
-		$rows = $query->attachMetaAndTerms( $rows );
-		$rows = static::attachThumbnails( $rows );
-		$rows = static::attachViews( $rows );
+		// 展示字段由 attachRelatedData() 在同一遍循环内补齐（meta / terms / 缩略图 / 浏览量），
+		// 与前端模板共用；预热已在 PostsQuery::afterQuery() 完成。
+		$rows = $query->attachRelatedData( $rows );
 		$rows = array_map( static::buildListRow(...), $rows );
 
 		return array(
@@ -129,65 +125,8 @@ final class Posts extends QueryApi {
 	}
 
 	/**
-	 * 给结果行补缩略图 URL：从 wnd_meta 的 _thumbnail_id 子键取附件 ID，走全局读取函数。
-	 *
-	 * wkr_get_attachment_url() 与 PostsQuery 预热共用同一份请求内缓存，逐条读命中、不重复查库；
-	 * 附件 ID 缺失或记录不存在时保持空串，前端回退到占位图。
-	 *
-	 * @param array<int, array<string, mixed>> $rows 已挂 meta / terms 的结果行
-	 * @return array<int, array<string, mixed>> 补好 thumbnail 的结果行
-	 */
-	private static function attachThumbnails( array $rows ): array {
-		foreach ( $rows as &$row ) {
-			$thumbnailId      = static::readThumbnailId( $row );
-			$row['thumbnail'] = $thumbnailId > 0 ? wkr_get_attachment_url( $thumbnailId ) : '';
-		}
-		unset( $row );
-
-		return $rows;
-	}
-
-	/**
-	 * 给结果行补浏览量：走全局读取函数，命中 PostsQuery 预热缓存，不重复查库。
-	 *
-	 * 字段名 total_views 与统计列、排序参数、wkr_get_views() 默认 period 三处一致；
-	 * 统计缺行时该函数返回 0，列表不会出现 null。
-	 *
-	 * @param array<int, array<string, mixed>> $rows 已挂 meta / terms 的结果行
-	 * @return array<int, array<string, mixed>> 补好 total_views 的结果行
-	 */
-	private static function attachViews( array $rows ): array {
-		foreach ( $rows as &$row ) {
-			$row['total_views'] = wkr_get_views( (int) ( $row['ID'] ?? 0 ) );
-		}
-		unset( $row );
-
-		return $rows;
-	}
-
-	/**
-	 * 从结果行的 wnd_meta 读取缩略图附件 ID：值列表取首行，数组取 _thumbnail_id 子键。
-	 *
-	 * 与插件 wnd_get_post_meta( $id, '_thumbnail_id' ) 同口径：缩略图 ID 存在
-	 * wnd_meta 数组的同名子键，不是独立 postmeta 行。非数字按未设置处理。
-	 *
-	 * @param array<string, mixed> $row 已挂 meta 的结果行
-	 * @return int 缩略图附件 ID，0 表示未设置
-	 */
-	private static function readThumbnailId( array $row ): int {
-		$wndMeta = $row['meta']['wnd_meta'][0] ?? null;
-		if ( ! is_array( $wndMeta ) ) {
-			return 0;
-		}
-
-		$thumbnailId = $wndMeta['_thumbnail_id'] ?? 0;
-
-		return is_numeric( $thumbnailId ) ? (int) $thumbnailId : 0;
-	}
-
-	/**
 	 * 给 items 行补列表展示字段：link 与 term 的 id 别名。
-	 * thumbnail / total_views 由 attachThumbnails() / attachViews() 补好，这里不再改写；
+	 * thumbnail / total_views 由 wkr_decorate_post_row() 补好，这里不再改写；
 	 * terms 保持 taxonomy => term 列表的分组结构，交由模板 flatTerms 展平。
 	 *
 	 * @param array<string, mixed> $row posts 查询行（已带 meta / terms / thumbnail / total_views）
