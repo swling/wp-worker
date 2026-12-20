@@ -168,7 +168,7 @@ test( '安装表单渲染包含全部字段并转义错误提示', static functi
 	assertTrue( str_contains( $html, 'name="admin_password"' ) );
 	assertTrue( str_contains( $html, '&lt;bad&gt;' ) );
 	assertTrue( str_contains( $html, 'value="a&quot;b"' ) );
-	assertTrue( str_contains( $html, 'bulma@1.0.2/css/bulma.min.css' ) );
+	assertTrue( str_contains( $html, '/assets/css/bulma.min.css' ) );
 	assertTrue( str_contains( $html, 'class="box"' ) );
 	// 两步向导：单表单，数据库/管理员两组字段分步显示，由前端切换。
 	assertTrue( str_contains( $html, 'id="step-1"' ) && str_contains( $html, 'id="step-2"' ), '应有两步面板' );

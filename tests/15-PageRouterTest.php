@@ -424,9 +424,9 @@ test( '管理面板统一走根目录入口，不随主题变化', function (): 
 test( '管理面板外壳引入 Bulma 与前端架构资源', function (): void {
 	$body = frontendBody( PageRouter::ADMIN_PATH );
 
-	// CDN 与静态资源。
-	assertTrue( str_contains( $body, 'bulma@1.0.2/css/bulma.min.css' ) );
-	assertTrue( str_contains( $body, 'fontawesome-free@6.7.2/css/all.min.css' ) );
+	// 本地静态资源。
+	assertTrue( str_contains( $body, '/assets/css/bulma.min.css' ) );
+	assertTrue( str_contains( $body, '/assets/fontawesome/7.3.1/css/all.min.css' ) );
 	assertTrue( str_contains( $body, 'vue.global.prod.js' ) );
 	assertTrue( str_contains( $body, PageRouter::ADMIN_PATH . '/dashboard.css' ) );
 	assertTrue( str_contains( $body, '/assets/wkr.js' ) );

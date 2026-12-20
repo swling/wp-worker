@@ -115,3 +115,16 @@ function wkr_get_paged_url( int $page ): string {
 function wkr_paged_url( int $page ): string {
 	return htmlspecialchars( wkr_get_paged_url( $page ), ENT_QUOTES, 'UTF-8' );
 }
+
+/**
+ * 输出 /assets 下本地静态资源的站点路径，附带文件修改时间作为版本戳。
+ *
+ * 入参为以 / 开头的站内路径，同时用作相对 WKR_ROOT 的磁盘路径（两者同形）。
+ * 文件缺失时版本戳回落为 0，不影响资源本身路径。
+ *
+ * @param string $path 形如 /assets/... 的站内路径
+ * @return string 带 ?v= 版本戳的相对 URL，可直接放进 href/src
+ */
+function wkr_asset( string $path ): string {
+	return $path . '?v=' . (string) ( filemtime( WKR_ROOT . $path ) ?: 0 );
+}

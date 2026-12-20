@@ -70,8 +70,8 @@ foreach ( wkr_locales() as $locale ) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= esc_html__( 'Dashboard', 'wkr' ) ?></title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bulma@1.0.2/css/bulma.min.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.7.2/css/all.min.css">
+<link rel="stylesheet" href="<?= wkr_asset( '/assets/css/bulma.min.css' ) ?>">
+<link rel="stylesheet" href="<?= wkr_asset( '/assets/fontawesome/7.3.1/css/all.min.css' ) ?>">
 <link rel="stylesheet" href="<?= $adminPathAttr ?>/dashboard.css">
 </head>
 <body>
@@ -170,10 +170,10 @@ const dashboard_data = <?= $jsonEncode( array(
 	'query'    => $_GET,
 ) ) ?>;
 </script>
-<script src="https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.global.prod.js"></script>
-<script src="/assets/wkr.js?v=<?= (string) (filemtime( WKR_ROOT . '/assets/wkr.js' ) ?: 0) ?>"></script>
-<script src="/assets/filter.js?v=<?= (string) (filemtime( WKR_ROOT . '/assets/filter.js' ) ?: 0) ?>"></script>
-<script src="/assets/post-form.js?v=<?= (string) (filemtime( WKR_ROOT . '/assets/post-form.js' ) ?: 0) ?>"></script>
+<script src="<?= wkr_asset( '/assets/lib/vue.global.prod.js' ) ?>"></script>
+<script src="<?= wkr_asset( '/assets/wkr.js' ) ?>"></script>
+<script src="<?= wkr_asset( '/assets/filter.js' ) ?>"></script>
+<script src="<?= wkr_asset( '/assets/post-form.js' ) ?>"></script>
 <script src="<?= $adminPathAttr ?>/dashboard.js?v=<?= (string) (filemtime( WKR_ROOT . '/dashboard/dashboard.js' ) ?: 0) ?>"></script>
 </body>
 </html>
