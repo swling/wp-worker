@@ -48,6 +48,7 @@ require_once __DIR__ . '/src/Function/cache.php';
 require_once __DIR__ . '/src/Function/frontend.php';
 require_once __DIR__ . '/src/Function/hook.php';
 require_once __DIR__ . '/src/Function/i18n.php';
+require_once __DIR__ . '/src/Function/common.php';
 require_once __DIR__ . '/src/Function/meta.php';
 require_once __DIR__ . '/src/Function/permission.php';
 

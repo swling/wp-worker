@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Service;
 
+use App\DB\Query\AttachmentLoader;
 use App\DB\Table\WndAttachments;
 use InvalidArgumentException;
 
@@ -58,6 +59,7 @@ final class AttachmentService {
 	 * 由附件 ID 取可访问 URL：先把相对路径拼成默认 URL，再交给 URL 钩子改写。
 	 *
 	 * 默认 URL 供本地存储直用（相对路径），OSS 驱动会在钩子里换成节点地址或私有签名链接。
+	 * 取行走 AttachmentLoader，与列表预热和全局 wkr_get_attachment_url() 共用同一份请求内缓存。
 	 *
 	 * @param int $attachmentId 附件记录 ID
 	 * @return string 附件 URL，记录不存在返回空串
@@ -67,7 +69,7 @@ final class AttachmentService {
 			return '';
 		}
 
-		$attachment = ( new WndAttachments() )->get( $attachmentId );
+		$attachment = ( new AttachmentLoader() )->getAttachment( $attachmentId );
 
 		return $attachment === null ? '' : static::buildAttachmentUrl( $attachment );
 	}

@@ -221,8 +221,8 @@ test( 'Posts 接口：默认不公开 meta，terms 仍输出', static function (
 
 	assertSame( array(), $item['meta'] );
 	assertSame( array( 'category' => array(
-		array( 'term_id' => 10, 'name' => 'News', 'slug' => 'news' ),
-		array( 'term_id' => 11, 'name' => 'Featured', 'slug' => 'featured' ),
+		array( 'term_id' => 10, 'name' => 'News', 'slug' => 'news', 'id' => 10 ),
+		array( 'term_id' => 11, 'name' => 'Featured', 'slug' => 'featured', 'id' => 11 ),
 	) ), $item['terms'] );
 } );
 
@@ -236,8 +236,8 @@ test( 'Posts 接口：白名单决定公开哪些 meta，缓存开关不影响�
 		$item = postsApiResponse( array( 'post__in' => '1' ) )['data']['items'][0];
 		assertSame( array( 'color' => array( 'blue' ) ), $item['meta'] );
 		assertSame( array( 'category' => array(
-			array( 'term_id' => 10, 'name' => 'News', 'slug' => 'news' ),
-			array( 'term_id' => 11, 'name' => 'Featured', 'slug' => 'featured' ),
+			array( 'term_id' => 10, 'name' => 'News', 'slug' => 'news', 'id' => 10 ),
+			array( 'term_id' => 11, 'name' => 'Featured', 'slug' => 'featured', 'id' => 11 ),
 		) ), $item['terms'] );
 
 		$noCache = postsApiResponse( array(

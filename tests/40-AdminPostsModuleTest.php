@@ -177,7 +177,7 @@ test( '管理员可查到全部作者的文章：query 层对 manage_others 放�
 	);
 
 	assertSame( 200, $body['status'] );
-	$ids = array_column( $body['data']['results'], 'ID' );
+	$ids = array_column( $body['data']['items'], 'ID' );
 	assertContains( 401, array_map( 'intval', $ids ), '管理员应看到其他作者的文章' );
 	assertContains( 402, array_map( 'intval', $ids ) );
 } );

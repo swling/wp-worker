@@ -2,11 +2,12 @@
 declare( strict_types=1 );
 
 use App\Api\Module\Posts;
+use App\Cache\ObjectCache;
 use App\Frontend\DashboardMenu;
 
 /**
  * 插件 posts 列表移植：模块照搬插件的结构（module_data + 自挂载模板 + Filter 基类），
- * query 输出补插件同形字段；缩略图等未补齐能力按约定占位并标 TODO。
+ * query 输出补插件同形字段；缩略图从 wnd_meta 的 _thumbnail_id 解析附件 URL。
  */
 
 test( 'Posts 是 Vue 模块：Router 命中后返回 module_data + posts.vue + wkr_mount_vue', function (): void {
@@ -22,6 +23,18 @@ test( 'Posts 是 Vue 模块：Router 命中后返回 module_data + posts.vue + w
 	assertTrue( str_contains( $body, 'class App_Filter extends Filter' ) );
 	assertTrue( str_contains( $body, "wkr_query('posts'" ) );
 	assertTrue( str_contains( $body, 'wkr_ajax_modal' ) );
+	// 列表逐行展示浏览量：取结果行的 total_views，缺行回退 0。
+	assertTrue( str_contains( $body, 'item.total_views ?? 0' ) );
+	assertTrue( str_contains( $body, 'fa-eye' ) );
+	// 布局参考 radio-hub：状态色左边框、图标化元信息、term 分组、浏览量缩写、空状态。
+	assertTrue( str_contains( $body, 'statusItemClass(item.post_status)' ) );
+	assertTrue( str_contains( $body, 'termGroups(item.terms)' ) );
+	assertTrue( str_contains( $body, 'formatViews(item.total_views ?? 0)' ) );
+	assertTrue( str_contains( $body, 'No posts found' ) );
+	// radio-hub 是流媒体专用模板：radio/tv 类型、parent 信息、Submit 按钮不引入通用 posts。
+	assertTrue( ! str_contains( $body, 'fa-broadcast-tower' ) );
+	assertTrue( ! str_contains( $body, 'parent_link' ) );
+	assertTrue( ! str_contains( $body, 'Submit radio' ) );
 } );
 
 test( '匿名访问 posts 模块返回 401（与插件 Wnd_User_Posts::check 同口径）', function (): void {
@@ -99,13 +112,19 @@ test( '面板外壳在 wkr.js 之后引入 filter.js，Filter 基类可被模块
 	assertTrue( str_contains( $js, 'async function wkr_ajax_modal' ) );
 } );
 
-test( 'query/posts 输出插件同形 results/number，缩略图占位且 link 按主题声明生成', function (): void {
+test( 'query/posts 输出 items 契约，缩略图从 wnd_meta 补齐且 link 按主题声明生成', function (): void {
 	$database = postActionFixture( array( 7 => array( 'author' ) ) );
 	$wpdb     = postsQueryFixture();
-	$wpdb->medoo()->insert(
+	$medoo    = $wpdb->medoo();
+	$medoo->insert(
 		'posts',
 		array( 'ID' => 201, 'post_author' => 7, 'post_status' => 'publish', 'post_title' => 'List row', 'post_name' => 'list-row', 'post_date' => '2026-01-01 00:00:00' )
 	);
+	$medoo->exec( 'CREATE TABLE wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_wnd_attachments ( ID INTEGER PRIMARY KEY, post_id INTEGER, user_id INTEGER, file_path TEXT, attachment_id INTEGER, mime_type TEXT, meta_key TEXT, created_at INTEGER, status INTEGER )' );
+	$medoo->insert( 'wnd_attachments', array( 'ID' => 55, 'post_id' => 201, 'file_path' => '2026/12/20/cover.png', 'mime_type' => 'image/png', 'meta_key' => '_thumbnail_id' ) );
+	// 与插件 wnd_get_post_meta 同口径：缩略图 ID 存在 wnd_meta 数组的子键里。
+	$medoo->insert( 'postmeta', array( 'post_id' => 201, 'meta_key' => 'wnd_meta', 'meta_value' => serialize( array( '_thumbnail_id' => 55 ) ) ) );
 
 	// 前端列表查询固定带 omit_content，查询层连 post_content 都不读。
 	$body = queryAction( $database, '/api/query/posts', 7, array( 'context' => 'admin', 'omit_content' => 'true' ) );
@@ -113,20 +132,84 @@ test( 'query/posts 输出插件同形 results/number，缩略图占位且 link �
 	assertSame( 200, $body['status'] );
 	$data = $body['data'];
 
-	// 原契约不破坏。
+	// 列表契约：items / has_more / page / per_page，无冗余的 results / number。
 	assertTrue( isset( $data['items'], $data['has_more'], $data['page'], $data['per_page'] ) );
-	// 插件同形字段。
-	assertTrue( isset( $data['results'], $data['number'] ) );
-	assertSame( count( $data['items'] ), $data['number'] );
-	assertSame( count( $data['items'] ), count( $data['results'] ) );
+	assertFalse( array_key_exists( 'results', $data ), '不再输出第二份 results' );
+	assertFalse( array_key_exists( 'number', $data ), '不再输出 number' );
 
-	$row = $data['results'][0];
+	$row = $data['items'][0];
 	assertSame( 201, (int) $row['ID'] );
-	assertSame( '', $row['thumbnail'], '缩略图尚未补齐，先占位空串' );
-	assertSame( '/post/201', $row['link'] );
+	assertSame( '/2026/12/20/cover.png', $row['thumbnail'], '缩略图 URL 由附件相对路径拼出' );
+	assertSame( 0, $row['total_views'], '统计缺行时浏览量为 0 而非 null' );
+	assertSame( '/post/201', $row['link'], '展示字段已合并进 items 行' );
 	assertTrue( is_array( $row['terms'] ) );
 	assertFalse( array_key_exists( 'post_content', $row ), 'omit_content 开启后不带正文' );
-	assertFalse( array_key_exists( 'post_content', $data['items'][0] ), 'items 同受 omit_content 控制' );
+} );
+
+test( 'query/posts 缩略图缺 wnd_meta 或附件记录时留空串，不误用其他文章的图', function (): void {
+	$database = postActionFixture( array( 7 => array( 'author' ) ) );
+	$wpdb     = postsQueryFixture();
+	$medoo    = $wpdb->medoo();
+	$medoo->exec( 'CREATE TABLE wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_wnd_attachments ( ID INTEGER PRIMARY KEY, post_id INTEGER, user_id INTEGER, file_path TEXT, attachment_id INTEGER, mime_type TEXT, meta_key TEXT, created_at INTEGER, status INTEGER )' );
+	// 201 带 _thumbnail_id 但指向不存在的附件；202 完全没有 wnd_meta。
+	$medoo->insert( 'posts', array( 'ID' => 201, 'post_author' => 7, 'post_status' => 'publish', 'post_title' => 'Missing attachment', 'post_name' => 'missing', 'post_date' => '2026-01-01 00:00:00' ) );
+	$medoo->insert( 'posts', array( 'ID' => 202, 'post_author' => 7, 'post_status' => 'publish', 'post_title' => 'No meta', 'post_name' => 'no-meta', 'post_date' => '2026-01-02 00:00:00' ) );
+	$medoo->insert( 'postmeta', array( 'post_id' => 201, 'meta_key' => 'wnd_meta', 'meta_value' => serialize( array( '_thumbnail_id' => 999 ) ) ) );
+
+	$body = queryAction( $database, '/api/query/posts', 7, array( 'context' => 'admin', 'omit_content' => 'true' ) );
+
+	assertSame( 200, $body['status'] );
+	$thumbnails = array_column( $body['data']['items'], 'thumbnail', 'ID' );
+	assertSame( '', $thumbnails[201] );
+	assertSame( '', $thumbnails[202] );
+} );
+
+test( 'query/posts 默认预热缩略图附件与浏览量统计进请求内缓存，可用开关关闭', function (): void {
+	$database = postActionFixture( array( 7 => array( 'author' ) ) );
+	$wpdb     = postsQueryFixture();
+	$medoo    = $wpdb->medoo();
+	$medoo->exec( 'CREATE TABLE wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_wnd_attachments ( ID INTEGER PRIMARY KEY, post_id INTEGER, user_id INTEGER, file_path TEXT, attachment_id INTEGER, mime_type TEXT, meta_key TEXT, created_at INTEGER, status INTEGER )' );
+	$medoo->insert( 'posts', array( 'ID' => 301, 'post_author' => 7, 'post_status' => 'publish', 'post_title' => 'Prime row', 'post_name' => 'prime-row', 'post_date' => '2026-01-01 00:00:00' ) );
+	$medoo->insert( 'wnd_attachments', array( 'ID' => 61, 'post_id' => 301, 'file_path' => '2026/12/20/prime.png', 'mime_type' => 'image/png', 'meta_key' => '_thumbnail_id' ) );
+	$medoo->insert( 'postmeta', array( 'post_id' => 301, 'meta_key' => 'wnd_meta', 'meta_value' => serialize( array( '_thumbnail_id' => 61 ) ) ) );
+	$medoo->insert( 'wnd_analyses', array( 'post_id' => 301, 'total_views' => 3010 ) );
+
+	$params = array( 'context' => 'admin', 'omit_content' => 'true' );
+	$body   = queryAction( $database, '/api/query/posts', 7, $params );
+	assertSame( 200, $body['status'] );
+	assertSame( '/2026/12/20/prime.png', $body['data']['items'][0]['thumbnail'] );
+
+	// 默认预热：附件行按 ID、统计行按 post_id 写进请求内缓存，后续逐条读取直接命中。
+	$found = false;
+	$attachment = ObjectCache::getRuntime( 61, 'wkr_attachments', $found );
+	assertTrue( $found, '默认预热缩略图附件行' );
+	assertSame( '2026/12/20/prime.png', $attachment['file_path'] );
+	$found = false;
+	$views = ObjectCache::getRuntime( 301, 'wkr_analyses', $found );
+	assertTrue( $found, '默认预热浏览量统计行' );
+	assertSame( 3010, (int) $views['total_views'] );
+
+	// 关闭开关：结果行仍带缩略图 URL 与浏览量；附件 / 统计图由逐条读回填，
+	// 与 meta/term 关预热后单查回填同口径。
+	$wpdb2 = postsQueryFixture();
+	$medoo2 = $wpdb2->medoo();
+	$medoo2->exec( 'CREATE TABLE wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )' );
+	$medoo2->exec( 'CREATE TABLE wp_wnd_attachments ( ID INTEGER PRIMARY KEY, post_id INTEGER, user_id INTEGER, file_path TEXT, attachment_id INTEGER, mime_type TEXT, meta_key TEXT, created_at INTEGER, status INTEGER )' );
+	$medoo2->insert( 'posts', array( 'ID' => 301, 'post_author' => 7, 'post_status' => 'publish', 'post_title' => 'No prime', 'post_name' => 'no-prime', 'post_date' => '2026-01-01 00:00:00' ) );
+	$medoo2->insert( 'wnd_attachments', array( 'ID' => 61, 'post_id' => 301, 'file_path' => '2026/12/20/prime.png', 'mime_type' => 'image/png', 'meta_key' => '_thumbnail_id' ) );
+	$medoo2->insert( 'postmeta', array( 'post_id' => 301, 'meta_key' => 'wnd_meta', 'meta_value' => serialize( array( '_thumbnail_id' => 61 ) ) ) );
+	$medoo2->insert( 'wnd_analyses', array( 'post_id' => 301, 'total_views' => 3010 ) );
+
+	$offParams = $params + array( 'cache_thumbnails' => 'false', 'cache_views' => 'false' );
+	$offBody   = queryAction( $database, '/api/query/posts', 7, $offParams );
+	assertSame( 200, $offBody['status'] );
+	assertSame( '/2026/12/20/prime.png', $offBody['data']['items'][0]['thumbnail'], '关闭预热不影响缩略图 URL' );
+	assertSame( 3010, $offBody['data']['items'][0]['total_views'], '关闭预热不影响浏览量字段' );
+	$found = false;
+	ObjectCache::getRuntime( 301, 'wkr_analyses', $found );
+	assertTrue( $found, '关闭预热后浏览量由逐条读回填' );
 } );
 
 test( 'query/posts 归一化「全部」哨兵值：status=any 交给上下文、post_type=any 展开为全部声明类型', function (): void {
@@ -145,8 +228,8 @@ test( 'query/posts 归一化「全部」哨兵值：status=any 交给上下文�
 	);
 
 	assertSame( 200, $body['status'] );
-	assertSame( 1, $body['data']['number'] );
-	assertSame( 202, (int) $body['data']['results'][0]['ID'] );
+	assertSame( 1, count( $body['data']['items'] ) );
+	assertSame( 202, (int) $body['data']['items'][0]['ID'] );
 } );
 
 test( 'query/posts post_type=any 由查询层识别，查到全部类型而非只查 post', function (): void {
@@ -165,7 +248,7 @@ test( 'query/posts post_type=any 由查询层识别，查到全部类型而非�
 	$body = queryAction( $database, '/api/query/posts', 7, array( 'context' => 'admin', 'post_type' => 'any' ) );
 
 	assertSame( 200, $body['status'] );
-	assertSame( 3, $body['data']['number'], 'any 应查到全部类型，而非只查 post' );
+	assertSame( 3, count( $body['data']['items'] ), 'any 应查到全部类型，而非只查 post' );
 } );
 
 test( 'query/posts revision 具体类型带 status=inherit 可查（类型本身不设白名单）', function (): void {
@@ -184,7 +267,7 @@ test( 'query/posts revision 具体类型带 status=inherit 可查（类型本身
 	);
 
 	assertSame( 200, $body['status'] );
-	assertSame( 203, (int) $body['data']['results'][0]['ID'] );
+	assertSame( 203, (int) $body['data']['items'][0]['ID'] );
 } );
 
 test( 'query/posts 浏览量排序：语义值经默认钩子 JOIN 统计表按 views 倒序', function (): void {
@@ -208,8 +291,8 @@ test( 'query/posts 浏览量排序：语义值经默认钩子 JOIN 统计表按 
 	);
 
 	assertSame( 200, $body['status'] );
-	assertSame( 302, (int) $body['data']['results'][0]['ID'], '浏览量高的排在前面' );
-	assertSame( 301, (int) $body['data']['results'][1]['ID'] );
+	assertSame( 302, (int) $body['data']['items'][0]['ID'], '浏览量高的排在前面' );
+	assertSame( 301, (int) $body['data']['items'][1]['ID'] );
 } );
 
 test( '状态筛选按面板 param 查询：draft 不再被公开白名单拒绝返回 400', function (): void {
@@ -225,6 +308,6 @@ test( '状态筛选按面板 param 查询：draft 不再被公开白名单拒绝
 	$body  = queryAction( $database, '/api/query/posts', 7, $param );
 
 	assertSame( 200, $body['status'] );
-	assertSame( 203, (int) $body['data']['results'][0]['ID'] );
-	assertSame( 'draft', $body['data']['results'][0]['post_status'] );
+	assertSame( 203, (int) $body['data']['items'][0]['ID'] );
+	assertSame( 'draft', $body['data']['items'][0]['post_status'] );
 } );

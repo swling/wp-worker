@@ -104,13 +104,15 @@ test( 'Attachments 是 Vue 模块：module_data + attachments.vue + wkr_query/wk
 	assertTrue( str_contains( $body, "wkr_action('attachment/delete'" ) );
 	assertTrue( str_contains( $body, 'wkr_mount_vue' ) );
 	// 分页与 posts 共用同一组件：模板里只有一行标签，不再各写一份导航 HTML。
+	// attachments 接口仍返回 number，posts 接口已收敛到 items，number 由 items.length 现算。
 	$template = file_get_contents( dirname( __DIR__ ) . '/src/Api/ModuleVue/attachments.vue' );
 	$postsTemplate = file_get_contents( dirname( __DIR__ ) . '/src/Api/ModuleVue/posts.vue' );
 	assertNotSame( false, $template );
 	assertNotSame( false, $postsTemplate );
-	$tag = '<wkr-pagination :paged="param.paged" :number="data.number" :per-page="param.number" @turn="update_filter(\'paged\', $event)"></wkr-pagination>';
-	assertTrue( str_contains( $template, $tag ) );
-	assertTrue( str_contains( $postsTemplate, $tag ) );
+	$attachmentTag = '<wkr-pagination :paged="param.paged" :number="data.number" :per-page="param.number" @turn="update_filter(\'paged\', $event)"></wkr-pagination>';
+	$postsTag      = '<wkr-pagination :paged="param.paged" :number="data.items.length" :per-page="param.number" @turn="update_filter(\'paged\', $event)"></wkr-pagination>';
+	assertTrue( str_contains( $template, $attachmentTag ) );
+	assertTrue( str_contains( $postsTemplate, $postsTag ) );
 	assertTrue( ! str_contains( $template, 'class="pagination-previous"' ) );
 	assertTrue( ! str_contains( $postsTemplate, 'class="pagination-previous"' ) );
 } );

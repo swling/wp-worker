@@ -343,6 +343,8 @@ test( '前置参数钩子：改写参数后下游钩子与预取都收到最终�
 		$args['post_type']              = 'page';
 		$args['update_post_meta_cache'] = false;
 		$args['update_post_term_cache'] = false;
+		$args['cache_thumbnails']       = false;
+		$args['cache_views']            = false;
 
 		return $args;
 	};
@@ -370,6 +372,8 @@ test( '前置参数钩子：改写参数后下游钩子与预取都收到最终�
 	assertSame( 'page', $seen[1]['post_type'] );
 	assertFalse( $seen[1]['update_post_meta_cache'] );
 	assertFalse( $seen[1]['update_post_term_cache'] );
+	assertFalse( $seen[1]['cache_thumbnails'] );
+	assertFalse( $seen[1]['cache_views'] );
 	assertSame( 2, $sqls, '改写后的开关跳过预取，只剩取 ID 与回表两条 SQL' );
 } );
 
@@ -537,7 +541,7 @@ test( '批量预取：posts + meta + term 各一条 SQL，后续逐条读取不�
 		$loader = new PostDataLoader();
 
 		$before = $wpdb->medoo()->queryCount();
-		$rows   = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC' ) );
+		$rows   = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC', 'cache_thumbnails' => false, 'cache_views' => false ) );
 		$after  = $wpdb->medoo()->queryCount();
 
 		assertSame( array( 1, 2, 5 ), postsQueryIds( $rows ) );
@@ -571,7 +575,7 @@ test( '预取开关：关闭后不额外查询，读取按 post 单查回填', s
 		$loader = new PostDataLoader();
 
 		$before = $wpdb->medoo()->queryCount();
-		$query->query( array( 'posts_per_page' => -1, 'order' => 'ASC', 'update_post_meta_cache' => false, 'update_post_term_cache' => false ) );
+		$query->query( array( 'posts_per_page' => -1, 'order' => 'ASC', 'update_post_meta_cache' => false, 'update_post_term_cache' => false, 'cache_thumbnails' => false, 'cache_views' => false ) );
 		assertSame( $before + 1, $wpdb->medoo()->queryCount(), '两开关关闭时只查 posts' );
 
 		$attached = $loader->attach( array( array( 'ID' => 1 ) ) );
@@ -971,4 +975,38 @@ test( 'AbstractQuery：另一份绑定直接复用分页、排序与四组钩子
 	} finally {
 		remove_filter( 'wkr_user_fixture_pre_query', $pre );
 	}
+} );
+
+test( '全局读取函数命中 PostsQuery 预热：浏览量与附件 URL 逐条读不再查库', static function (): void {
+	$wpdb  = postsQueryFixture();
+	$medoo = $wpdb->medoo();
+	$medoo->exec( 'CREATE TABLE wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_wnd_attachments ( ID INTEGER PRIMARY KEY, post_id INTEGER, user_id INTEGER, file_path TEXT, mime_type TEXT, meta_key TEXT, created_at INTEGER )' );
+	$medoo->insert( 'wnd_attachments', array( 'ID' => 61, 'post_id' => 1, 'file_path' => '2026/12/20/cover.png', 'mime_type' => 'image/png' ) );
+	$medoo->insert( 'postmeta', array( 'post_id' => 1, 'meta_key' => 'wnd_meta', 'meta_value' => serialize( array( '_thumbnail_id' => 61 ) ) ) );
+
+	$query = new PostsQuery();
+	$query->query( array( 'posts_per_page' => -1 ) );
+
+	$before = $medoo->queryCount();
+	assertSame( 10, wkr_get_views( 1 ), '命中 fixture 已有的统计行' );
+	assertSame( $before, $medoo->queryCount(), '浏览量预热命中后不查库' );
+	assertSame( '/2026/12/20/cover.png', wkr_get_attachment_url( 61 ) );
+} );
+
+test( '全局读取函数未预热时单查回填：浏览量缺行返回 0，附件 URL 走相对路径', static function (): void {
+	$wpdb  = postsQueryFixture();
+	$medoo = $wpdb->medoo();
+	$medoo->exec( 'CREATE TABLE wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_wnd_attachments ( ID INTEGER PRIMARY KEY, post_id INTEGER, user_id INTEGER, file_path TEXT, mime_type TEXT, meta_key TEXT, created_at INTEGER )' );
+	$medoo->insert( 'wnd_attachments', array( 'ID' => 61, 'post_id' => 1, 'file_path' => '2026/12/20/cover.png', 'mime_type' => 'image/png' ) );
+
+	// 不经 PostsQuery 预热，直接读：首次各查一次，之后命中。
+	assertSame( 0, wkr_get_views( 999 ), '统计缺行返回 0' );
+	assertSame( '/2026/12/20/cover.png', wkr_get_attachment_url( 61 ) );
+
+	$before = $medoo->queryCount();
+	assertSame( 0, wkr_get_views( 999 ) );
+	assertSame( '/2026/12/20/cover.png', wkr_get_attachment_url( 61 ) );
+	assertSame( $before, $medoo->queryCount(), '回填后逐条读不再查库' );
 } );

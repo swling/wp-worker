@@ -74,11 +74,13 @@ final class PostsQueryParamsParser {
 		'date_query',
 		'update_post_meta_cache',
 		'update_post_term_cache',
+		'cache_thumbnails',
+		'cache_views',
 		'omit_content',
 	);
 
 	/** @var array<int, string> */
-	private const BOOL_KEYS = array( 'update_post_meta_cache', 'update_post_term_cache', 'omit_content' );
+	private const BOOL_KEYS = array( 'update_post_meta_cache', 'update_post_term_cache', 'cache_thumbnails', 'cache_views', 'omit_content' );
 
 	/** @var array<int, string> */
 	private const JSON_KEYS = array( 'meta_query', 'tax_query', 'date_query' );

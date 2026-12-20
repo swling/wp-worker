@@ -52,7 +52,7 @@ $posts = $query->query( array(
 
 ## 3. 查询参数与 SQL 钩子
 
-最终参数存为基类的 `$args` 属性，下游各环节直接读取，不再层层传参。默认值合并后，`query()` 先调用 `parseArgs()` 原地规整 `$args`，posts 在此把 `omit_content` 归一成布尔，再过 `wkr_posts_pre_query` 改写。基类默认不处理，新增查询类可覆写。前置钩子看到的是规整后的参数，写入时按最终形态给值（布尔就给 `true` / `false`），不会再二次规整。一次查询只对应一个实例，不要用同一实例嵌套执行两次查询。
+最终参数存为基类的 `$args` 属性，下游各环节直接读取，不再层层传参。默认值合并后，`query()` 先调用 `parseArgs()` 原地规整 `$args`，posts 在此把 `omit_content`、`cache_thumbnails`、`cache_views` 归一成布尔（API 参数经转换器已是布尔，前端模板直传数组时可能是字符串），再过 `wkr_posts_pre_query` 改写。基类默认不处理，新增查询类可覆写。前置钩子看到的是规整后的参数，写入时按最终形态给值（布尔就给 `true` / `false`），不会再二次规整。一次查询只对应一个实例，不要用同一实例嵌套执行两次查询。
 
 四个过滤器按触发顺序：
 
@@ -63,7 +63,7 @@ $posts = $query->query( array(
 
 后三个回调的第二个参数是最终查询参数，需要 `acceptedArgs=2`。前置钩子只触发一次，两步查询的空 ID 分支也一样。
 
-`update_post_meta_cache`、`update_post_term_cache` 默认 `true`。结果钩子执行后，`PostsQuery` 按最终参数里的这两个开关对结果行批量预取 meta / term，做法见第 10 节。关闭开关只跳过预取，不会跳过结果钩子。
+`update_post_meta_cache`、`update_post_term_cache` 默认 `true`。结果钩子执行后，`PostsQuery` 按最终参数里的开关对结果行批量预取 meta / term，做法见第 10 节。缩略图附件与浏览量统计也在这里与 meta / term 并列预热：开关 `cache_thumbnails`、`cache_views` 默认均为 `true`；缩略图先从已预热的 meta 读 `wnd_meta._thumbnail_id`，再按附件 ID 预热附件行，浏览量按文章 ID 预热统计行，分别由 `AttachmentLoader` / `AnalysisLoader` 写入请求内 store，逐条读取函数直接命中。关闭开关只跳过预取，不会跳过结果钩子；关掉后读取端按单条查询回填，字段仍按第 9 节规则输出。前端模板查询与接口共用这套预热。
 
 在 `default-hooks.php` 中追加自定义过滤条件：
 
@@ -185,7 +185,7 @@ $where = ( new App\DB\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
 
 - 短别名：`type`→`post_type`、`status`→`post_status`、`search`→`s`、`pages` / `page`→`paged`、`number` / `per_page`→`posts_per_page`。
 - 前缀：`_post_{field}` 映射 posts 字段，`_meta_{key}` 映射等值或存在性条款（值 `exists` / `not_exists` 转 `EXISTS` / `NOT EXISTS`），`_term_{taxonomy}` 映射分类条款（数字按 `term_id`，否则按 `slug`）。
-- 白名单键透传：`p`、`author`、`post__in`（逗号分隔转整数数组）、`orderby`、`order`、`offset`、`omit_content`，以及三组查询参数。
+- 白名单键透传：`p`、`author`、`post__in`（逗号分隔转整数数组）、`orderby`、`order`、`offset`、`omit_content`、`cache_thumbnails`、`cache_views`，以及三组查询参数。
 - `meta_query` / `tax_query` / `date_query` 传 JSON 字符串，结构与第 4 / 5 / 6 节的 PHP 数组相同，字段名一致；带 `relation` 时顶层用 JSON 对象、条款放在数字键下：
   `{"relation":"AND","0":{"key":"color","value":"blue"},"1":{"key":"price","value":100,"compare":"<","type":"NUMERIC"}}`。
 - 字符串 `true` / `false` 转成布尔值；白名单之外的键忽略，避免客户端任意键进入查询层。
@@ -201,10 +201,10 @@ $where = ( new App\DB\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
 `GET /api/query/posts` 已接入：`validate()` 先调转换器再应用查询权限，`query()` 调 `PostsQuery` 并给结果行挂上关联数据。对外返回 `items` / `has_more` / `page` / `per_page`，其中 `items` 每行在 posts 字段之外附带 `meta` 与 `terms`：
 
 ```json
-{"ID": 1, "post_title": "Alpha", "meta": {"color": ["blue"]}, "terms": {"category": [{"term_id": 10, "name": "News", "slug": "news"}, {"term_id": 11, "name": "Featured", "slug": "featured"}]}}
+{"ID": 1, "post_title": "Alpha", "link": "/post/1", "thumbnail": "", "total_views": 0, "meta": {"color": ["blue"]}, "terms": {"category": [{"term_id": 10, "name": "News", "slug": "news", "id": 10}, {"term_id": 11, "name": "Featured", "slug": "featured", "id": 11}]}}
 ```
 
-`meta` 是 `meta_key => 值列表`，默认不公开任何键，由白名单 filter 决定输出哪些，见第 10 节；`terms` 是 `taxonomy => term 列表`，每项含 `term_id`、`name`、`slug`，始终输出。传 `omit_content=true` 时结果行不含 `post_content`，默认保留。多取一条判断 `has_more`，显式传 `offset` 避免翻页偏移被放大。列表缓存依赖 posts / postmeta / term 相关表。
+`meta` 是 `meta_key => 值列表`，默认不公开任何键，由白名单 filter 决定输出哪些，见第 10 节；`terms` 是 `taxonomy => term 列表`，每项含 `term_id`、`name`、`slug`，并补 `id` 别名（同 `term_id`，供前端列表作 key），始终输出。`link` 按主题声明生成。`thumbnail` 从 `wnd_meta` 的 `_thumbnail_id` 子键解析附件 URL，缺 meta 或附件记录时为空串，前端回退占位图；`total_views` 取 `wnd_analyses.total_views`，统计缺行为 0。传 `omit_content=true` 时结果行不含 `post_content`，默认保留。多取一条判断 `has_more`，显式传 `offset` 避免翻页偏移被放大。列表缓存依赖 posts / postmeta / term 相关表及 `wnd_attachments`；`wnd_analyses` 刻意不列入，浏览量短暂滞后可接受，实时值由模板 / 接口逐条调 `wkr_get_views()` 读取。
 
 真机示例：
 
@@ -231,7 +231,7 @@ loader 对外只有两个方法：`prime()` 按开关批量预取，`attach()` �
 
 postmeta 默认一个都不对外公开。要放行某些键，在 `default-hooks.php` 注册 `wkr_posts_public_meta` filter 返回 meta_key 数组，如 `array( 'color' )`。过滤发生在 `meta()` 读取处，只影响对外输出，内部读取仍可读全部 meta；白名单为空时 `meta` 为空数组。`terms` 不属于 meta，不受这个 filter 影响，始终输出。详见 `docs/14-Hooks清单.md` 第 3 节。
 
-不读取 meta / term 的接口可把 `update_post_meta_cache` / `update_post_term_cache` 传 `false`，省掉这两条预取 SQL。关掉开关后读取端会按 post 单查回填，`meta` / `terms` 仍按上面的规则输出，只是失去批量预取的收益。
+不读取 meta / term 的接口可把 `update_post_meta_cache` / `update_post_term_cache` 传 `false`，省掉这两条预取 SQL；不展示缩略图 / 浏览量的接口可把 `cache_thumbnails` / `cache_views` 传 `false`，省掉附件行与统计行的预取。关掉开关后读取端会按单条查询回填，`meta` / `terms` / `thumbnail` / `total_views` 仍按上面的规则输出，只是失去批量预取的收益。
 
 ## 11. 异常与日志
 

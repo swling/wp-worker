@@ -33,6 +33,8 @@ final class PostsQuery extends AbstractQuery {
 		'post_status'            => 'publish',
 		'update_post_meta_cache' => true,
 		'update_post_term_cache' => true,
+		'cache_thumbnails'       => true,
+		'cache_views'            => true,
 		'omit_content'           => false,
 		'order'                  => 'DESC',
 		'posts_per_page'         => 10,
@@ -93,19 +95,30 @@ final class PostsQuery extends AbstractQuery {
 	}
 
 	/**
-	 * 把 omit_content 归一成布尔，供无参的 selectColumns() 读取。
+	 * 把 omit_content 与两个预热开关归一成布尔，供无参方法读取。
+	 *
+	 * API 参数经 parser 已是布尔，前端模板直接传数组时可能是 'true' / 'false' 字符串，这里统一。
 	 *
 	 * @return void
 	 */
 	#[\Override]
 	protected function parseArgs(): void {
-		if ( is_string( $this->args['omit_content'] ?? null ) ) {
-			$this->args['omit_content'] = $this->args['omit_content'] === 'true';
+		foreach ( array( 'omit_content', 'cache_thumbnails', 'cache_views' ) as $key ) {
+			$value = $this->args[ $key ] ?? null;
+			if ( is_string( $value ) ) {
+				$this->args[ $key ] = $value === 'true';
+			} elseif ( $value !== null ) {
+				$this->args[ $key ] = (bool) $value;
+			}
 		}
 	}
 
 	/**
-	 * 结果钩子之后按缓存开关分别预取 meta / term；参数已由基类规整。
+	 * 结果钩子之后按缓存开关预取关联数据；参数已由基类规整。
+	 *
+	 * meta / term 与缩略图附件、浏览量统计统一在这里预热：API 与前端模板查询都走
+	 * queryResolved()，因此两处共用同一份请求内缓存，逐条读取函数直接命中。
+	 * 顺序固定——先 meta，缩略图预热才能从 wnd_meta 读 _thumbnail_id。
 	 *
 	 * @param array<int, array<string, mixed>> $rows 经过 results 钩子的结果行
 	 * @return array<int, array<string, mixed>> 最终返回的结果行
@@ -118,6 +131,38 @@ final class PostsQuery extends AbstractQuery {
 
 		if ( ! empty( $this->args['update_post_term_cache'] ) ) {
 			$this->loader->primeTerms( $rows );
+		}
+
+		$ids = array();
+		foreach ( $rows as $row ) {
+			$id = (int) ( $row['ID'] ?? 0 );
+			if ( $id > 0 ) {
+				$ids[] = $id;
+			}
+		}
+
+		if ( $ids !== array() ) {
+			if ( ! empty( $this->args['cache_thumbnails'] ) ) {
+				$thumbnailIds = array();
+				foreach ( $ids as $id ) {
+					// meta 已由 primeMeta 预热进 runtime，这里只读内存，不逐条查库。
+					$wndMeta = $this->loader->getMeta( $id )['wnd_meta'][0] ?? null;
+					if ( ! is_array( $wndMeta ) ) {
+						continue;
+					}
+					$thumbnailId = (int) ( $wndMeta['_thumbnail_id'] ?? 0 );
+					if ( $thumbnailId > 0 ) {
+						$thumbnailIds[] = $thumbnailId;
+					}
+				}
+				if ( $thumbnailIds !== array() ) {
+					( new AttachmentLoader() )->prime( $thumbnailIds );
+				}
+			}
+
+			if ( ! empty( $this->args['cache_views'] ) ) {
+				( new AnalysisLoader() )->prime( $ids );
+			}
 		}
 
 		return $rows;
