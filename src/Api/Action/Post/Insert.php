@@ -48,6 +48,9 @@ final class Insert extends ActionApiPost {
 	/** @var bool 更新时是否延迟生成修订版本 */
 	private bool $deferRevision = false;
 
+	/** @var array<int, mixed> 正文引用的附件 ID，预留供后期清理未使用附件，不参与写入 */
+	private array $attachments = array();
+
 	/**
 	 * 权限在框架的权限阶段裁决：新建走部署写入门禁，更新先挡匿名再判对象级编辑权。
 	 * 目标文章在这里装载一次并记为属性，validate / execute 复用同一份行。
@@ -95,6 +98,7 @@ final class Insert extends ActionApiPost {
 		$this->postData       = (array) $result['post'];
 		$this->meta           = $partitions['meta'];
 		$this->term           = $partitions['term'];
+		$this->attachments    = $partitions['attachments'];
 		$this->deferRevision  = $id > 0 && $ppc->shouldDeferRevision( $this->post, $this->postData );
 
 		// 更新 revision 自身时守卫 future：defer 已排除 revision，此处只拦直接写副本的情况。
@@ -123,6 +127,15 @@ final class Insert extends ActionApiPost {
 		$service->update( $this->id, $serviceData, $this->post );
 
 		return array( 'ID' => $this->id );
+	}
+
+	/**
+	 * 取正文引用的附件 ID：预留给后期清理未使用附件的逻辑，本动作不据此写库。
+	 *
+	 * @return array<int, mixed> 附件 ID 列表
+	 */
+	public function getAttachments(): array {
+		return $this->attachments;
 	}
 
 	/**

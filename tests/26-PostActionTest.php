@@ -1131,3 +1131,23 @@ test( '待审副本提交空分类，审核通过后原文分类被清空', func
 	assertSame( array(), ( new TermRelationships() )->select( array( 'object_id' => $sourceId ) ) );
 	assertSame( 0, (int) ( new TermTaxonomy() )->get( $categoryId )['count'] );
 } );
+
+test( 'post/insert 接收正文附件 ID 列表：不写入 post 表，原样保留供后期清理', function (): void {
+	$database = postActionFixture( array( 7 => array( 'author' ) ) );
+
+	$body = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post'        => array( 'post_title' => 'With attachments' ),
+			'attachments' => array( '11', '22', '33' ),
+		)
+	);
+	assertSame( 200, $body['status'], '带 attachments 的写入正常完成' );
+
+	$postId = (int) $body['data']['ID'];
+	$row    = ( new Posts() )->get( $postId );
+	assertTrue( $row !== null, '文章已写入' );
+	assertFalse( array_key_exists( 'attachments', $row ), 'attachments 不写入 post 表' );
+} );

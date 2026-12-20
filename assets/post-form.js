@@ -919,6 +919,8 @@ class PostFormComponent extends VueClass {
 			post: post,
 			meta: this.get_meta_data(),
 			term: this.get_term_data(),
+			// 正文引用的附件 ID，供后端后期清理「已上传但正文未使用」的附件。
+			attachments: this.extractImageDataIds( post.post_content ),
 		};
 
 		this.submitting = true;
@@ -935,6 +937,22 @@ class PostFormComponent extends VueClass {
 		} finally {
 			this.submitting = false;
 		}
+	}
+
+	// 从正文提取所有 img[data-id]，后端据此清理已上传但正文未使用的附件。
+	extractImageDataIds( htmlString ) {
+		const parser = new DOMParser();
+		const doc = parser.parseFromString( htmlString || '', 'text/html' );
+		const images = doc.querySelectorAll( 'img[data-id]' );
+		const dataIds = [];
+		images.forEach( img => {
+			const id = img.getAttribute( 'data-id' );
+			if ( id !== null ) {
+				dataIds.push( id );
+			}
+		} );
+
+		return dataIds;
 	}
 
 	// 子类按表单字段返回 meta 分区。

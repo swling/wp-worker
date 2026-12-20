@@ -81,20 +81,23 @@ abstract class ActionApiPost extends ActionApi {
 	 * 故暂不区分，统一并入 meta。
 	 *
 	 * meta / term 未提交记为 null，与「提交了空分区」区分：前者保持现有数据，后者代表清空。
+	 * attachments 是正文引用的附件 ID 列表，原样保留供后期清理未使用附件，不参与文章写入。
 	 *
-	 * @return array{post: array<string, mixed>, meta: ?array<string, mixed>, term: ?array<string, mixed>}
+	 * @return array{post: array<string, mixed>, meta: ?array<string, mixed>, term: ?array<string, mixed>, attachments: array<int, mixed>}
 	 */
 	protected function parsePartitions( Request $request ): array {
 		if ( $this->partitions === null ) {
 			$body = $request->getBodyData();
 
-			$meta = array_key_exists( 'meta', $body ) && is_array( $body['meta'] ) ? $body['meta'] : null;
-			$term = array_key_exists( 'term', $body ) && is_array( $body['term'] ) ? $body['term'] : null;
+			$meta        = array_key_exists( 'meta', $body ) && is_array( $body['meta'] ) ? $body['meta'] : null;
+			$term        = array_key_exists( 'term', $body ) && is_array( $body['term'] ) ? $body['term'] : null;
+			$attachments = array_key_exists( 'attachments', $body ) && is_array( $body['attachments'] ) ? $body['attachments'] : array();
 
 			$this->partitions = array(
-				'post' => isset( $body['post'] ) && is_array( $body['post'] ) ? $body['post'] : array(),
-				'meta' => $meta,
-				'term' => $term,
+				'post'        => isset( $body['post'] ) && is_array( $body['post'] ) ? $body['post'] : array(),
+				'meta'        => $meta,
+				'term'        => $term,
+				'attachments' => $attachments,
 			);
 		}
 
