@@ -4,6 +4,7 @@ declare( strict_types=1 );
 use App\Config;
 use App\DB\Database;
 use App\DB\Table\PostMeta;
+use App\DB\Table\WndAttachments;
 use App\DB\Table\UserMeta;
 use App\Oss\ObjectStorageFactory;
 use App\Oss\OssOptions;
@@ -77,15 +78,19 @@ function ossOptionValues(): array {
  * @return Closure 还原函数
  */
 function spyAttachmentDelete( array &$deleted ): Closure {
-	remove_action( 'wkr_before_delete_attachment', array( OssService::class, 'deleteFile' ) );
-	$spy = static function ( array $attachment ) use ( &$deleted ): void {
-		$deleted[] = $attachment;
+	remove_action( 'wkr_before_attachment_delete', array( OssService::class, 'deleteFile' ) );
+	$spy = static function ( array $where ) use ( &$deleted ): void {
+		// Row 删除钩子只传 where，spy 按 ID 查回完整行，保持断言口径。
+		$attachment = ( new WndAttachments() )->get( (int) ( $where['ID'] ?? 0 ) );
+		if ( $attachment !== null ) {
+			$deleted[] = $attachment;
+		}
 	};
-	add_action( 'wkr_before_delete_attachment', $spy, 10, 1 );
+	add_action( 'wkr_before_attachment_delete', $spy, 10, 1 );
 
 	return static function () use ( $spy ): void {
-		remove_action( 'wkr_before_delete_attachment', $spy );
-		add_action( 'wkr_before_delete_attachment', array( OssService::class, 'deleteFile' ), 10, 1 );
+		remove_action( 'wkr_before_attachment_delete', $spy );
+		add_action( 'wkr_before_attachment_delete', array( OssService::class, 'deleteFile' ), 10, 1 );
 	};
 }
 
@@ -95,18 +100,21 @@ test( 'OSS 只有 URL/删除两条钩子，签名走具名参数且不设钩子'
 
 	// 对齐插件：只有 URL 重写与删除两条扩展点；签名是 OSS 特有动作，由 action 直接调具名方法。
 	assertTrue( str_contains( $service, "add_filter( 'wkr_attachment_url', array( static::class, 'rewriteUrl' ), 10, 2 )" ) );
-	assertTrue( str_contains( $service, "add_action( 'wkr_before_delete_attachment', array( static::class, 'deleteFile'" ) );
+	assertTrue( str_contains( $service, "add_action( 'wkr_before_attachment_delete', array( static::class, 'deleteFile'" ) );
 	assertFalse( str_contains( $service, 'wkr_attachment_sign' ) );
 	// URL 钩子只传 url + attachment 两参；门面已查好记录，不再多传一个不用的 attachmentId。
 	$attachmentService = (string) file_get_contents( dirname( __DIR__ ) . '/src/Service/AttachmentService.php' );
 	assertTrue( str_contains( $attachmentService, "apply_filters( 'wkr_attachment_url', \$url, \$attachment )" ) );
 	assertFalse( str_contains( $attachmentService, "apply_filters( 'wkr_attachment_url', \$url, \$attachmentId" ) );
 	assertFalse( str_contains( $service, 'unset( $attachmentId )' ) );
-	// 薄壳只做转发：整条 attachment 直接透传给业务方法，不在薄壳里掐字段、不写单行判断方法。
+	// URL 薄壳纯转发整条 attachment；删除钩子只给 where，薄壳按 ID 查回完整行再转业务方法。
 	assertTrue( str_contains( $service, '->resolveUrl( $url, $attachment )' ) );
 	assertTrue( str_contains( $service, '->deleteObject( $attachment )' ) );
+	assertTrue( str_contains( $service, "( new WndAttachments() )->get( (int) ( \$where['ID'] ?? 0 ) )" ) );
 	assertFalse( str_contains( $service, 'isPrivateAttachment' ) );
 	assertFalse( str_contains( $service, 'new static()' ) );
+	// 门面复用 Row 删除钩子，不自造 wkr_before_delete_attachment。
+	assertFalse( str_contains( $attachmentService, 'wkr_before_delete_attachment' ) );
 	// 私有判断下沉到业务方法，各自从附件记录取 meta_key。
 	assertSame( 2, substr_count( $service, "(string) \$attachment['meta_key'] === 'file'" ) );
 	assertTrue( str_contains( $service, 'public function resolveUrl( string $url, array $attachment ): string' ) );
@@ -352,17 +360,17 @@ test( '删除钩子回调失败不影响新附件写入', function (): void {
 	$fields   = array( 'extension' => 'png', 'mime_type' => 'image/png', 'post_parent' => 42, 'meta_key' => '_thumbnail_id' );
 	postAction( $database, '/api/action/attachment/sign-upload', 7, $fields );
 
-	remove_action( 'wkr_before_delete_attachment', array( OssService::class, 'deleteFile' ) );
+	remove_action( 'wkr_before_attachment_delete', array( OssService::class, 'deleteFile' ) );
 	$failing = static function (): void {
 		throw new RuntimeException( 'delete failed' );
 	};
-	add_action( 'wkr_before_delete_attachment', $failing, 10, 1 );
+	add_action( 'wkr_before_attachment_delete', $failing, 10, 1 );
 
 	try {
 		$result = postAction( $database, '/api/action/attachment/sign-upload', 7, $fields );
 	} finally {
-		remove_action( 'wkr_before_delete_attachment', $failing );
-		add_action( 'wkr_before_delete_attachment', array( OssService::class, 'deleteFile' ), 10, 1 );
+		remove_action( 'wkr_before_attachment_delete', $failing );
+		add_action( 'wkr_before_attachment_delete', array( OssService::class, 'deleteFile' ), 10, 1 );
 	}
 
 	assertSame( 200, $result['status'] );

@@ -16,7 +16,7 @@ use function is_manager;
  * POST /api/action/attachment/delete
  *
  * 删除单个附件：对齐插件 Wnd_Delete_File。先按附件 ID 读记录做对象级权限裁决，
- * 再经门面删记录（门面触发 wkr_before_delete_attachment 删除远端文件并清归属 meta）。
+ * 再经门面删记录（Row 删除钩子触发 OSS 删除远端文件，门面清归属 meta）。
  * 字段在 validate() 解析为带类型属性，execute() 直接消费属性。
  */
 final class Delete extends ActionApiUser {

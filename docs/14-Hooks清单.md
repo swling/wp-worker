@@ -73,10 +73,10 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定哪�
 - `wkr_redis_connection_params`（filter）：`src/Cache/RedisConnection.php` 每请求配置连接时调用，值为 `array( host, port, password, database )`，`acceptedArgs=2` 再收当前 `Config`。返回数组作为最终连接参数并参与连接标识；返回非数组按类内默认值处理。默认连接参数不进 `config.php`，详见 `docs/07-Redis缓存与失效通知.md`。
 - `wkr_response_ready`（action）：`src/Application.php` 响应已组装、尚未发送时触发，参数 `Request`、`Response`（`acceptedArgs=2`）。适合上报、通知等附加处理；要改响应请直接改接口类。预检请求短路时不触发。详见 `docs/10-Hook钩子.md` 第 5 节。
 
-附件存储另有两条扩展点，与 Row 的 `wkr_before_attachment_delete` 不同，前者面向物理文件，后者面向表记录：
+附件存储只有一条自有扩展点；物理文件删除复用 Row 自带的 `wkr_before_attachment_delete`：
 
 - `wkr_attachment_url`（filter）：`AttachmentService::getAttachmentUrl()` / `buildAttachmentUrl()` 拼出默认相对路径 URL 后触发，第一参数为 URL，`acceptedArgs=2` 再收附件记录数组，返回最终可访问 URL。OSS 驱动在 `default-hooks.php` 顶部由 `OssService::registerHooks()` 注册 `rewriteUrl()`，回调内按当前站点 option 判断是否改写；签名不设钩子。
-- `wkr_before_delete_attachment`（action）：`AttachmentService::deleteAttachment()` 删除记录前触发，参数为附件记录数组，供存储驱动删物理文件。OSS 驱动注册 `deleteFile()`；没有挂载驱动时记录仍会被清掉。
+- `wkr_before_attachment_delete`（action，Row 自带）：`WndAttachments::delete()` 删记录前触发，参数为删除条件数组（含 `ID`），供存储驱动删物理文件。OSS 驱动注册 `deleteFile()`，按 ID 查回完整附件行；没有挂载驱动时记录仍会被清掉。
 
 查询缓存另有 `Invalidator` 的对外失效方法，不是钩子，见 `docs/07-Redis缓存与失效通知.md`。
 

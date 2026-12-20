@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Service;
 
+use App\DB\Table\WndAttachments;
 use App\Http\HttpClient;
 use App\Oss\ObjectStorage;
 use App\Oss\ObjectStorageFactory;
@@ -36,7 +37,7 @@ final class OssService {
 	 */
 	public static function registerHooks(): void {
 		add_filter( 'wkr_attachment_url', array( static::class, 'rewriteUrl' ), 10, 2 );
-		add_action( 'wkr_before_delete_attachment', array( static::class, 'deleteFile' ), 10, 1 );
+		add_action( 'wkr_before_attachment_delete', array( static::class, 'deleteFile' ), 10, 1 );
 	}
 
 	/**
@@ -51,12 +52,16 @@ final class OssService {
 	}
 
 	/**
-	 * 删除钩子入口：新建实例后转给具名业务方法。
+	 * 删除钩子入口：Row 的删除钩子只传 where，按 ID 查回完整行后转给具名业务方法。
 	 *
-	 * @param array<string, mixed> $attachment 附件记录
+	 * @param array<string, mixed> $where 删除条件，含 ID
 	 * @return void 无返回值
 	 */
-	public static function deleteFile( array $attachment ): void {
+	public static function deleteFile( array $where ): void {
+		$attachment = ( new WndAttachments() )->get( (int) ( $where['ID'] ?? 0 ) );
+		if ( $attachment === null ) {
+			return;
+		}
 		( new self() )->deleteObject( $attachment );
 	}
 

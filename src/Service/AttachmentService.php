@@ -7,7 +7,6 @@ use App\DB\Table\WndAttachments;
 use InvalidArgumentException;
 
 use function apply_filters;
-use function do_action;
 use function wkr_delete_post_meta;
 use function wkr_delete_user_meta;
 use function wkr_get_post_meta;
@@ -19,9 +18,9 @@ use function wkr_update_user_meta;
  * 附件领域门面：与存储后端无关，只认附件 ID 与相对文件路径。
  *
  * 对齐 wnd-frontend 的分工：附件表只存相对路径，归属由 post / user 的 wnd_meta
- * 子键记录；URL 如何生成、文件如何删除这两条扩展点交给 wkr_attachment_url /
- * wkr_before_delete_attachment 钩子，由具体存储驱动实现。上传签名是 OSS 特有动作，
- * 由上传动作直接调用存储驱动，不经门面。业务层只调用本门面，不感知 OSS。
+ * 子键记录；URL 如何生成、文件如何删除这两条扩展点交给 wkr_attachment_url 过滤器与
+ * Row 自带的 wkr_before_attachment_delete 钩子，由具体存储驱动实现。上传签名是 OSS
+ * 特有动作，由上传动作直接调用存储驱动，不经门面。业务层只调用本门面，不感知 OSS。
  */
 final class AttachmentService {
 	/**
@@ -92,11 +91,12 @@ final class AttachmentService {
 	}
 
 	/**
-	 * 删除附件：先通知存储驱动删物理文件，再删记录并清归属 meta。
+	 * 删除附件：删记录并清归属 meta，物理文件由 Row 的删除钩子通知驱动处理。
 	 *
-	 * 记录删除是驱动无关的固定动作；物理文件删除交给 wkr_before_delete_attachment，
-	 * 没有挂载驱动时记录仍会被清掉，不会留下孤立记录。归属 meta 的清理对齐插件
-	 * wnd_delete_file 回调：meta_key 为空（正文内图片）时不写 meta，无需清理。
+	 * 记录删除是驱动无关的固定动作；Row::delete 发出 wkr_before_attachment_delete，
+	 * 驱动从 where 的 ID 查回完整行删远端文件，没有挂载驱动时记录仍会被清掉，
+	 * 不会留下孤立记录。归属 meta 的清理对齐插件 wnd_delete_file 回调：
+	 * meta_key 为空（正文内图片）时不写 meta，无需清理。
 	 *
 	 * @param int $attachmentId 附件记录 ID
 	 * @return void
@@ -112,7 +112,6 @@ final class AttachmentService {
 			return;
 		}
 
-		do_action( 'wkr_before_delete_attachment', $attachment );
 		$attachments->delete( array( 'ID' => $attachmentId ) );
 		$this->detachFromOwner( $attachment );
 	}
