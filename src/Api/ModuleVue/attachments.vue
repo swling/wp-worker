@@ -37,15 +37,15 @@
 	<div id="lists">
 		<div v-for="(item, index) in data.results" :key="item.ID" class="box mb-3 attachment-card" :class="{'is-selected': item.selected}">
 			<div class="is-flex is-align-items-center">
-				<label class="checkbox mr-3">
+				<label class="checkbox mr-2">
 					<input type="checkbox" v-model="item.selected">
 				</label>
 
-				<figure v-if="is_image(item) && item.url" class="mr-3" style="flex-shrink:0;">
+				<div v-if="is_image(item) && item.url" class="mr-3" style="flex-shrink:0;">
 					<p class="image is-48x48">
 						<img class="attachment-thumb" :src="item.url" :alt="file_name(item)" style="width:48px;height:48px;">
 					</p>
-				</figure>
+				</div>
 				<div v-else class="mr-3 has-background-light has-text-grey is-flex is-align-items-center is-justify-content-center" style="width:48px;height:48px;flex-shrink:0;">
 					<i class="fa-2x" :class="file_icon(item)"></i>
 				</div>
