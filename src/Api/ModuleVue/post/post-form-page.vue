@@ -22,8 +22,7 @@
 		<div class="field is-horizontal">
 			<div class="field-label is-normal"><label class="label"></label></div>
 			<div class="field-body">
-				<!-- TODO: TinyMCE 与正文内图片上传未移植，暂用 textarea -->
-				<rich-editor v-model="post.post_content"></rich-editor>
+				<rich-editor v-model="post.post_content" v-model:post_id="post.ID" :parent_node="parent_node"></rich-editor>
 			</div>
 		</div>
 		<div class="field is-horizontal">

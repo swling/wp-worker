@@ -1,10 +1,9 @@
 /**
  * @link https://www.tiny.cloud/docs/ui-components/dialog/#dialogdataandstate
- * 这不是一个标准的 Tinymce 插件
- * 仅适用于 WordPress 插件：Wnd-Frontend
+ * 自定义图片插件：随编辑器按需加载，依赖公共层已提供 wkr_upload_attachment / wkr_request_api。
  */
-tinymce.PluginManager.add('wndimage', function (editor, url) {
-	let config = editor.getParam('wnd_config');
+tinymce.PluginManager.add('wkrimage', function (editor, url) {
+	let config = editor.getParam('wkr_config');
 	let openDialog = function () {
 		return editor.windowManager.open({
 			title: '',
@@ -15,7 +14,7 @@ tinymce.PluginManager.add('wndimage', function (editor, url) {
 					name: 'fileinput'
 				}, {
 					type: 'htmlpanel', // A HTML panel component
-					html: '<div style="text-align:center;"><img id="wnd-single-img" src="" style="max-width: 100%;"></div>'
+					html: '<div style="text-align:center;"><img id="wkr-single-img" src="" style="max-width: 100%;"></div>'
 				}, {
 					type: 'input',
 					name: 'title',
@@ -49,7 +48,7 @@ tinymce.PluginManager.add('wndimage', function (editor, url) {
 				}
 
 				// 获取节点
-				img = document.querySelector('#wnd-single-img');
+				img = document.querySelector('#wkr-single-img');
 
 				let data = api.getData();
 
@@ -61,7 +60,7 @@ tinymce.PluginManager.add('wndimage', function (editor, url) {
 					let sign_data = {
 						'post_parent': config.post_parent,
 					};
-					let file_info = await wnd_upload_to_oss(file, sign_data);
+					let file_info = await wkr_upload_attachment(file, sign_data);
 					if (file_info) {
 						img.src = file_info.url;
 						img.dataset.id = file_info.id;
@@ -71,10 +70,11 @@ tinymce.PluginManager.add('wndimage', function (editor, url) {
 					}
 				} else {
 					let formdata = new FormData();
-					formdata.append('wnd_file', file);
+					formdata.append('wkr_file', file);
 					formdata.append('post_parent', config.post_parent);
 
-					let file_info = await upload_to_local_server(formdata);
+					// 本地上传预留：后端端点尚未实现，此处保留分支，改用 fetch 对齐项目 HTTP 栈。
+					let file_info = await wkr_upload_to_local_server(formdata, config.upload_url);
 					if (file_info) {
 						img.src = file_info.url;
 						img.dataset.id = file_info.id;
@@ -86,24 +86,19 @@ tinymce.PluginManager.add('wndimage', function (editor, url) {
 			},
 		});
 
-		// Ajax
-		async function upload_to_local_server(form_data) {
-			let file_info = axios({
-				url: config.upload_url,
+		// 本地上传预留：POST 到本地服务器，返回信封 { status, msg, data:{ id, url } }。
+		async function wkr_upload_to_local_server(form_data, upload_url) {
+			const response = await fetch(upload_url, {
 				method: 'POST',
-				data: form_data,
-			}).then(res => {
-				if (res.data.status <= 0) {
-					alert(res.data.msg);
-					return '';
-				} else {
-					return res.data.data;
-				}
-			}).catch(err => {
-				console.log(err);
+				body: form_data,
+				credentials: 'same-origin',
 			});
-
-			return file_info;
+			const result = await response.json();
+			if (!response.ok || result.status <= 0) {
+				alert(result.msg || 'Upload failed');
+				return '';
+			}
+			return result.data;
 		}
 	};
 
@@ -124,7 +119,7 @@ tinymce.PluginManager.add('wndimage', function (editor, url) {
 	}
 
 	// 注册一个工具栏按钮名称
-	editor.ui.registry.addButton('wndimage', {
+	editor.ui.registry.addButton('wkrimage', {
 		icon: 'image',
 		onAction: function () {
 			openDialog();
@@ -132,8 +127,8 @@ tinymce.PluginManager.add('wndimage', function (editor, url) {
 	});
 
 	// 注册一个菜单项名称 menu/menubar
-	editor.ui.registry.addMenuItem('wndimage', {
-		text: 'Wnd Image',
+	editor.ui.registry.addMenuItem('wkrimage', {
+		text: 'WKR Image',
 		onAction: function () {
 			openDialog();
 		}
@@ -143,7 +138,7 @@ tinymce.PluginManager.add('wndimage', function (editor, url) {
 		getMetadata: function () {
 			return {
 				//插件名和链接会显示在“帮助”→“插件”→“已安装的插件”中
-				name: 'Wnd Image', //插件名称
+				name: 'WKR Image', //插件名称
 				url: 'https://wndwp.com', //作者网址
 			};
 		}

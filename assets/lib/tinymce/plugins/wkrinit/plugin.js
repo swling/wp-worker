@@ -1,8 +1,8 @@
 /**
  * @link https://www.tiny.cloud/docs/ui-components/dialog/#dialogdataandstate
  **/
-tinymce.PluginManager.add('wndinit', function(editor, url) {
-	//  @link https://www.tiny.cloud/docs/ui-components/contexttoolbar/
+tinymce.PluginManager.add('wkrinit', function(editor, url) {
+	//  @link https://www.tiny.cloud/ui-components/contexttoolbar/
 	editor.ui.registry.addContextToolbar('imagealignment', {
 		predicate: function(node) {
 			return node.nodeName.toLowerCase() === 'img'
@@ -26,7 +26,7 @@ tinymce.PluginManager.add('wndinit', function(editor, url) {
 		getMetadata: function() {
 			return {
 				//插件名和链接会显示在“帮助”→“插件”→“已安装的插件”中
-				name: "Wnd Init", //插件名称
+				name: "WKR Init", //插件名称
 				url: "https://wndwp.com", //作者网址
 			};
 		}

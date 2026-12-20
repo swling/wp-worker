@@ -17,19 +17,119 @@
  * 附件 ID 由服务端写入 wnd_attachments 与文章 meta，前端不感知存储后端。
  *
  * TODO（尚未移植的能力，留空但不发无效请求）：
- * - 富文本编辑器：rich-editor 暂为 textarea，TinyMCE 与正文内图片上传未落地；
  * - 付费附件：SKU 弹窗未落地；
  * - 提交结果链接：post/insert 只返回 ID，详情链接待 permalink 层下发。
  */
 
-// ********************************* 富文本编辑器（TODO：TinyMCE 与图片上传未移植）
+// ********************************* 富文本编辑器
+// 静态资源只带 zh_CN 词表，英文用 TinyMCE 内置，避免请求不存在的语言包。
+function wkr_editor_language() {
+	const lang = ( typeof module_data !== 'undefined' && module_data.lang ) ? module_data.lang : '';
+	return lang === 'zh_CN' ? lang : 'en';
+}
+
 const RichEditor = {
+	name: 'RichEditor',
 	props: {
 		modelValue: { type: String, default: '' },
+		post_id: { type: [Number, String], default: 0 },
+		parent_node: { type: Object, default: null },
 	},
 	emits: ['update:modelValue'],
-	template: `
-<textarea class="textarea" :value="modelValue" placeholder="Content" @input="$emit('update:modelValue', $event.target.value)"></textarea>`,
+	data() {
+		return { editor: null, resizeObserver: null };
+	},
+	watch: {
+		modelValue( newVal ) {
+			if ( this.editor && this.editor.getContent() !== newVal ) {
+				this.editor.setContent( newVal );
+			}
+		},
+	},
+	mounted() {
+		this.initEditor();
+	},
+	beforeUnmount() {
+		if ( this.resizeObserver ) {
+			this.resizeObserver.disconnect();
+			this.resizeObserver = null;
+		}
+		if ( this.editor ) {
+			this.editor.destroy();
+			this.editor = null;
+		}
+	},
+	methods: {
+		async initEditor() {
+			if ( typeof tinymce === 'undefined' ) {
+				await wkr_load_script( '/assets/lib/tinymce/tinymce.min.js' );
+			}
+			this.buildEditor();
+		},
+		buildEditor() {
+			const selector = '#rich-editor';
+			const container = document.querySelector( selector );
+			const parentNode = this.parent_node || ( container ? container.parentNode : null );
+			const resizeObserver = new ResizeObserver( () => {
+				if ( parentNode ) {
+					wkr_transition_height( parentNode, wkr_transition_time );
+				}
+			} );
+			this.resizeObserver = resizeObserver;
+			if ( container ) {
+				resizeObserver.observe( container );
+			}
+
+			// 模块切换重挂时先销毁上一个实例，避免残留 iframe 与重复 id。
+			if ( tinymce.activeEditor ) {
+				tinymce.activeEditor.destroy();
+			}
+
+			tinymce.init( {
+				branding: false,
+				selector: selector,
+				menubar: false,
+				width: '100%',
+				language: wkr_editor_language(),
+				autosave_restore_when_empty: true,
+				autosave_prefix: 'tinymce-autosave-' + this.post_id,
+				autosave_ask_before_unload: false,
+				relative_urls: false,
+				remove_script_host: false,
+				pagebreak_separator: '<!--more-->',
+				pagebreak_split_block: true,
+				plugins: 'advlist autolink autoresize autosave code codesample fullscreen image link lists pagebreak wordcount wkrimage wkrinit',
+				// 静态插件没有 wndpaidcontent，本项目的付费内容是独立表单字段，故不放入工具栏。
+				toolbar: 'styles | alignleft aligncenter alignright bullist numlist | ' +
+					'blockquote wkrimage link codesample pagebreak | removeformat code fullscreen',
+				wkr_config: {
+					oss_direct_upload: true,
+					post_parent: Number( this.post_id ) || 0,
+					// 本地上传预留：后端端点尚未实现，oss_direct_upload 切 false 时才会用到。
+					upload_url: '/api/action/attachment/upload',
+				},
+				setup: ( editor ) => {
+					this.editor = editor;
+					editor.on( 'change', () => {
+						if ( parentNode ) {
+							parentNode.style.removeProperty( 'height' );
+						}
+						this.$emit( 'update:modelValue', editor.getContent() );
+					} );
+					editor.on( 'keyup', () => {
+						this.$emit( 'update:modelValue', editor.getContent() );
+					} );
+				},
+				init_instance_callback: ( editor ) => {
+					const editorFrame = parentNode ? parentNode.querySelector( '.tox-tinymce' ) : null;
+					if ( editorFrame ) {
+						resizeObserver.observe( editorFrame );
+					}
+				},
+			} );
+		},
+	},
+	template: `<textarea id="rich-editor" class="is-hidden" v-model="modelValue"></textarea>`,
 };
 
 // ********************************* 可搜索下拉
