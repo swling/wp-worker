@@ -52,8 +52,16 @@ final class PageRouter {
 			return $this->renderSettings( $request );
 		}
 
-		$segments = static::split( $path );
+		return $this->renderFront( $request, static::split( $path ) );
+	}
 
+	/**
+	 * 前端路径分发：首页、单段页面、两段归档/详情与 404。
+	 * @param Request $request 当前请求
+	 * @param array<int, string> $segments 解码后的路径段
+	 * @return Response 页面 HTML 响应
+	 */
+	private function renderFront( Request $request, array $segments ): Response {
 		if ( $segments === array() ) {
 			return $this->renderHome( $request );
 		}
@@ -67,7 +75,12 @@ final class PageRouter {
 		}
 
 		if ( count( $segments ) === 2 ) {
-			$response = $this->renderArchiveOrDetail( $request, $segments[0], $segments[1] );
+			// taxonomy 与 URL 段同名时 taxonomy 优先，该类型的详情页不可达。
+			if ( Taxonomies::has( $segments[0] ) ) {
+				$response = $this->renderArchive( $request, $segments[0], $segments[1] );
+			} else {
+				$response = $this->renderDetail( $request, $segments[0], $segments[1] );
+			}
 
 			if ( $response !== null ) {
 				return $response;
@@ -114,53 +127,48 @@ final class PageRouter {
 	}
 
 	/**
-	 * 两段路径：按主题声明判定 taxonomy 列表或 post_type 详情，再查数据；
-	 * 未声明段、标识形态不符或数据不存在时返回 null，由分发入口转 404。
-	 *
-	 * taxonomy 与 URL 段同名时 taxonomy 优先，该类型的详情页不可达。
+	 * taxonomy 归档页：taxonomy 与 URL 段同名时优先命中，该类型的详情页不可达。
 	 *
 	 * @param Request $request 当前请求
-	 * @param string $type 路径第一段，taxonomy 或主题声明的 URL 段
-	 * @param string $value 路径第二段，taxonomy 的 slug 或 post_type 声明的唯一标识
-	 * @return ?Response 匹配成功返回页面响应，未匹配返回 null
+	 * @param string $taxonomy 分类法名
+	 * @param string $slug 分类项 slug
+	 * @return ?Response 分类项不存在返回 null
 	 */
-	private function renderArchiveOrDetail( Request $request, string $type, string $value ): ?Response {
-		// taxonomy 与 URL 段同名时 taxonomy 优先，该类型的详情页不可达。
-		if ( Taxonomies::has( $type ) ) {
-			$term = $this->resolver->getTerm( $type, $value );
+	private function renderArchive( Request $request, string $taxonomy, string $slug ): ?Response {
+		$term = $this->resolver->getTerm( $taxonomy, $slug );
 
-			if ( $term === null ) {
-				return null;
-			}
-
-			$paged = static::paged( $request );
-			$vars  = static::makeVars(
-				$request,
-				'archive',
-				array(
-					'taxonomy' => $type,
-					'slug'     => $value,
-					'paged'    => $paged,
-				),
-				false
-			);
-			foreach ( $vars['route']['params'] as $key => $param ) {
-				$vars[ $key ] = $param;
-			}
-
-			$vars['term'] = $term;
-			$page         = $this->resolver->getPostsForTerm( $term, Taxonomies::getPostTypesFor( $type ), ContentSchema::getArchivePerPage(), $paged );
-			$vars         = static::withPage( $vars, $page, $paged );
-			$file         = Theme::getRootPath() . '/pages/' . $type . '.php';
-
-			if ( ! is_file( $file ) ) {
-				$file = Theme::getRootPath() . '/pages/archive.php';
-			}
-
-			return PageRenderer::renderTheme( $file, $vars );
+		if ( $term === null ) {
+			return null;
 		}
 
-		$postType = Permalink::typeForSegment( $type );
+		$paged = static::paged( $request );
+		$vars  = static::makeRouteVars(
+			$request,
+			'archive',
+			array(
+				'taxonomy' => $taxonomy,
+				'slug'     => $slug,
+				'paged'    => $paged,
+			)
+		);
+
+		$vars['term'] = $term;
+		$page         = $this->resolver->getPostsForTerm( $term, Taxonomies::getPostTypesFor( $taxonomy ), ContentSchema::getArchivePerPage(), $paged );
+		$vars         = static::withPage( $vars, $page, $paged );
+
+		return $this->renderThemeTemplate( $taxonomy, 'archive', $vars );
+	}
+
+	/**
+	 * 内容详情页：按主题声明的 URL 段与标识形态查文章，命中后渲染详情模板。
+	 *
+	 * @param Request $request 当前请求
+	 * @param string $segment 路径第一段，主题声明的 URL 段
+	 * @param string $value 路径第二段，id 或 post_name
+	 * @return ?Response 未声明、标识形态不符或文章不存在返回 null
+	 */
+	private function renderDetail( Request $request, string $segment, string $value ): ?Response {
+		$postType = Permalink::typeForSegment( $segment );
 
 		if ( $postType === '' ) {
 			return null;
@@ -191,24 +199,32 @@ final class PageRouter {
 	 * @return Response 详情页 HTML 响应
 	 */
 	private function renderSingle( Request $request, string $postType, array $params, array $post ): Response {
-		$vars = static::makeVars(
+		$vars = static::makeRouteVars(
 			$request,
 			'single',
-			array( 'post_type' => $postType ) + $params,
-			false
+			array( 'post_type' => $postType ) + $params
 		);
-
-		foreach ( $vars['route']['params'] as $key => $param ) {
-			$vars[ $key ] = $param;
-		}
 
 		$vars['post']  = $post;
 		$vars['meta']  = $this->resolver->getMetaForPost( (int) $post['ID'] );
 		$vars['terms'] = $this->resolver->getTermsForPost( (int) $post['ID'], Taxonomies::getNames() );
-		$file          = Theme::getRootPath() . '/pages/' . $postType . '.php';
+
+		return $this->renderThemeTemplate( $postType, 'single', $vars );
+	}
+
+	/**
+	 * 渲染主题页面模板；模板不存在时回退到通用模板。
+	 *
+	 * @param string $templateName 专属模板名（taxonomy 或 post_type 名）
+	 * @param string $fallbackName 回退模板名（archive / single）
+	 * @param array<string, mixed> $vars 模板变量
+	 * @return Response 页面 HTML 响应
+	 */
+	private function renderThemeTemplate( string $templateName, string $fallbackName, array $vars ): Response {
+		$file = Theme::getRootPath() . '/pages/' . $templateName . '.php';
 
 		if ( ! is_file( $file ) ) {
-			$file = Theme::getRootPath() . '/pages/single.php';
+			$file = Theme::getRootPath() . '/pages/' . $fallbackName . '.php';
 		}
 
 		return PageRenderer::renderTheme( $file, $vars );
@@ -268,10 +284,28 @@ final class PageRouter {
 	}
 
 	/**
+	 * 模板变量骨架并把路由参数平铺到顶层，供主题模板直接读取。
+	 *
+	 * @param Request $request 当前请求
+	 * @param string $type 路由类型：archive / single
+	 * @param array<string, mixed> $params 路由参数
+	 * @return array<string, mixed> 模板变量
+	 */
+	private static function makeRouteVars( Request $request, string $type, array $params ): array {
+		$vars = static::makeVars( $request, $type, $params, false );
+
+		foreach ( $vars['route']['params'] as $key => $param ) {
+			$vars[ $key ] = $param;
+		}
+
+		return $vars;
+	}
+
+	/**
 	 * 模板变量的固定骨架；内容类型专属参数由调用方补进去。
 	 *
 	 * @param Request $request 当前请求
-	 * @param string $type 路由类型：home / archive / single / admin / not_found
+	 * @param string $type 路由类型：home / archive / single / admin / settings / not_found
 	 * @param array<string, mixed> $params 路由参数
 	 * @param bool $isAdmin 是否管理面板
 	 * @return array<string, mixed> 模板变量
