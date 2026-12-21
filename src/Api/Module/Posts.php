@@ -57,54 +57,98 @@ class Posts extends ModuleApiVue {
 	 */
 	#[\Override]
 	protected function buildModuleData(): array {
-		$orderbyArgs = array(
+		return array(
+			'param'     => $this->buildParam(),
+			'tabs'      => array( static::buildOrderbyTab(), static::buildStatusTab(), static::buildTypeTab() ),
+			'postTypes' => static::buildPostTypes(),
+			'i18n'      => static::buildI18n(),
+		);
+	}
+
+	/**
+	 * 排序筛选组：浏览量排序走 default-hooks.php 的 clauses 钩子：认 total_views，
+	 * JOIN 统计表并改写排序。
+	 * @return array<string, mixed>
+	 */
+	private static function buildOrderbyTab(): array {
+		return array(
 			'label'   => __( 'Order by', 'wkr' ),
 			'key'     => 'orderby',
 			'options' => array(
 				__( 'Time', 'wkr' )  => 'post_date',
-				// 浏览量排序走 default-hooks.php 的 clauses 钩子：认 total_views，JOIN 统计表并改写排序。
 				__( 'Views', 'wkr' ) => 'total_views',
 			),
 		);
+	}
 
+	/**
+	 * 状态筛选组：照搬插件，「全部」传 any，由权限层按上下文展开为默认状态集合。
+	 * @return array<string, mixed>
+	 */
+	private static function buildStatusTab(): array {
 		// 照搬插件：「全部」传 any，由权限层按上下文展开为默认状态集合。
-		$statusOptions = array( __( 'All', 'wkr' ) => 'any' );
+		$options = array( __( 'All', 'wkr' ) => 'any' );
 
 		foreach ( PostStatuses::getFilterNames() as $name ) {
-			$statusOptions[ __( PostStatuses::getLabel( $name ), PostStatuses::getTextDomain( $name ) ) ] = $name;
+			$options[ __( PostStatuses::getLabel( $name ), PostStatuses::getTextDomain( $name ) ) ] = $name;
 		}
 
-		$statusArgs = array(
+		return array(
 			'label'   => __( 'Status', 'wkr' ),
 			'key'     => 'status',
-			'options' => $statusOptions,
+			'options' => $options,
 		);
+	}
 
+	/**
+	 * 类型筛选组：照搬插件，「全部」传 any，由 query 层展开为全部声明类型。
+	 * 与插件一致：额外暴露 revision，供已发布内容的待审副本查看。
+	 * @return array<string, mixed>
+	 */
+	private static function buildTypeTab(): array {
 		// 照搬插件：「全部」传 any，由 query 层展开为全部声明类型。
-		$typeOptions = array( __( 'All', 'wkr' ) => 'any' );
-		$postTypes   = array();
+		$options = array( __( 'All', 'wkr' ) => 'any' );
 
 		foreach ( PostTypes::getNames() as $name ) {
 			$label      = PostTypes::getLabel( $name );
 			$translated = __( $label === '' ? $name : $label, PostTypes::getTextDomain( $name ) );
 
-			$typeOptions[ $translated ] = $name;
-			$postTypes[ $name ]         = $translated;
+			$options[ $translated ] = $name;
 		}
 
 		// 与插件一致：额外暴露 revision，供已发布内容的待审副本查看。
-		$typeOptions['revision'] = 'revision';
+		$options['revision'] = 'revision';
 
-		$typeArgs = array(
+		return array(
 			'label'   => __( 'Type', 'wkr' ),
 			'key'     => 'post_type',
-			'options' => $typeOptions,
+			'options' => $options,
 		);
+	}
 
-		// 照搬插件 'param' => $args：外壳把 hash 参数随 embed 请求传来，缓存到 $this->args，
-		// 原样下发后 Filter 的 init_param 即带上刷新前的筛选，刷新页面能恢复列表状态。
-		// status 缺省 any；context 固定 admin：query 层在公开上下文只允许 publish，
-		// 缺 context 时选 draft/pending 等状态会被状态白名单拒绝返回 400。
+	/**
+	 * 类型名 => 翻译文案的映射，供模板渲染文章类型标签。
+	 * @return array<string, string>
+	 */
+	private static function buildPostTypes(): array {
+		$postTypes = array();
+
+		foreach ( PostTypes::getNames() as $name ) {
+			$label      = PostTypes::getLabel( $name );
+			$postTypes[ $name ] = __( $label === '' ? $name : $label, PostTypes::getTextDomain( $name ) );
+		}
+
+		return $postTypes;
+	}
+
+	/**
+	 * 照搬插件 'param' => $args：外壳把 hash 参数随 embed 请求传来，缓存到 $this->args，
+	 * 原样下发后 Filter 的 init_param 即带上刷新前的筛选，刷新页面能恢复列表状态。
+	 * status 缺省 any；context 固定 admin：query 层在公开上下文只允许 publish，
+	 * 缺 context 时选 draft/pending 等状态会被状态白名单拒绝返回 400。
+	 * @return array<string, mixed>
+	 */
+	private function buildParam(): array {
 		$param            = $this->args;
 		$param['status']  = $param['status'] ?? 'any';
 		$param['number']  = $param['number'] ?? ContentSchema::getArchivePerPage();
@@ -116,19 +160,22 @@ class Posts extends ModuleApiVue {
 			$param['author'] = $author;
 		}
 
+		return $param;
+	}
+
+	/**
+	 * 模板界面文案。
+	 * @return array<string, string>
+	 */
+	private static function buildI18n(): array {
 		return array(
-			'param'     => $param,
-			'tabs'      => array( $orderbyArgs, $statusArgs, $typeArgs ),
-			'postTypes' => $postTypes,
-			'i18n'      => array(
-				'new'         => __( 'New', 'wkr' ),
-				'edit'        => __( 'Edit', 'wkr' ),
-				'quickEdit'   => __( 'Quick Edit', 'wkr' ),
-				'status'      => __( 'Status', 'wkr' ),
-				'info'        => __( 'Info', 'wkr' ),
-				'noPosts'     => __( 'No posts found', 'wkr' ),
-				'search'      => __( 'Search', 'wkr' ),
-			),
+			'new'         => __( 'New', 'wkr' ),
+			'edit'        => __( 'Edit', 'wkr' ),
+			'quickEdit'   => __( 'Quick Edit', 'wkr' ),
+			'status'      => __( 'Status', 'wkr' ),
+			'info'        => __( 'Info', 'wkr' ),
+			'noPosts'     => __( 'No posts found', 'wkr' ),
+			'search'      => __( 'Search', 'wkr' ),
 		);
 	}
 
