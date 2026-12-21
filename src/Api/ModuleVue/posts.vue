@@ -77,6 +77,7 @@
 					</div>
 					<div style="min-width:0;">
 						<div class="is-flex is-align-items-center is-flex-wrap-wrap">
+							<span class="tag is-light mr-2">{{ postTypeLabel(item.post_type) }}</span>
 							<a :href="item.link" target="_blank" rel="noopener" class="has-text-weight-semibold media-title">{{ item.post_title }}</a>
 						</div>
 						<!-- 元信息聚合一行：ID / 作者 / 日期 / 浏览量，图标化 -->
@@ -130,6 +131,7 @@
 			const data = {
 				data: { items: [] },
 				tabs: module_data.tabs,
+				postTypes: module_data.postTypes || {},
 				i18n: module_data.i18n || {},
 				loading: false,
 			};
@@ -200,6 +202,10 @@
 		// 左边框状态色：状态名映射到 status-* class，配色见顶部 style。
 		statusItemClass(status) {
 			return 'status-' + (status || 'default');
+		}
+		// 内容类型展示名：取 module_data.postTypes 的已翻译标签，未声明类型（如 revision）回退原名。
+		postTypeLabel(postType) {
+			return this.postTypes[postType] || postType || '';
 		}
 		// 状态标签配色
 		statusClass(status) {

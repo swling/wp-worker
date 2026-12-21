@@ -82,10 +82,14 @@ class Posts extends ModuleApiVue {
 
 		// 照搬插件：「全部」传 any，由 query 层展开为全部声明类型。
 		$typeOptions = array( __( 'All', 'wkr' ) => 'any' );
+		$postTypes   = array();
 
 		foreach ( PostTypes::getNames() as $name ) {
-			$label = PostTypes::getLabel( $name );
-			$typeOptions[ __( $label === '' ? $name : $label, PostTypes::getTextDomain( $name ) ) ] = $name;
+			$label      = PostTypes::getLabel( $name );
+			$translated = __( $label === '' ? $name : $label, PostTypes::getTextDomain( $name ) );
+
+			$typeOptions[ $translated ] = $name;
+			$postTypes[ $name ]         = $translated;
 		}
 
 		// 与插件一致：额外暴露 revision，供已发布内容的待审副本查看。
@@ -113,9 +117,10 @@ class Posts extends ModuleApiVue {
 		}
 
 		return array(
-			'param' => $param,
-			'tabs'  => array( $orderbyArgs, $statusArgs, $typeArgs ),
-			'i18n'  => array(
+			'param'     => $param,
+			'tabs'      => array( $orderbyArgs, $statusArgs, $typeArgs ),
+			'postTypes' => $postTypes,
+			'i18n'      => array(
 				'new'         => __( 'New', 'wkr' ),
 				'edit'        => __( 'Edit', 'wkr' ),
 				'quickEdit'   => __( 'Quick Edit', 'wkr' ),

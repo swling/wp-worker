@@ -32,6 +32,8 @@ test( 'Posts 是 Vue 模块：Router 命中后返回 module_data + posts.vue + w
 	assertTrue( str_contains( $body, 'statusItemClass(item.post_status)' ) );
 	assertTrue( str_contains( $body, 'termGroups(item.terms)' ) );
 	assertTrue( str_contains( $body, 'formatViews(item.total_views ?? 0)' ) );
+	// 列表逐行展示内容类型，展示名由 module_data.postTypes 下发。
+	assertTrue( str_contains( $body, 'postTypeLabel(item.post_type)' ) );
 	// 可见文案走 i18n 下发，模板不再写死英文。
 	assertTrue( str_contains( $body, 'noPosts' ), 'i18n 下发 noPosts' );
 	assertTrue( str_contains( $body, '{{ i18n.noPosts }}' ), '模板读 i18n.noPosts' );
@@ -69,6 +71,9 @@ test( 'Posts 的 module_data 带筛选初值与三组 tabs（状态、类型按�
 	assertContains( 'any', $data['tabs'][2]['options'] );
 	assertContains( 'total_views', $data['tabs'][0]['options'] );
 	assertContains( 'revision', $data['tabs'][2]['options'] );
+	// 内容类型展示名与类型筛选同源，模板按行内 post_type 取用。
+	assertSame( \App\Schema\PostTypes::getNames(), array_keys( $data['postTypes'] ) );
+	assertTrue( $data['postTypes']['post'] !== '' );
 } );
 
 test( 'Posts 透传外壳 hash 参数到 module_data.param，刷新页面恢复筛选', function (): void {
