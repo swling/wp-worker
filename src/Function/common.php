@@ -13,6 +13,27 @@ use App\Service\AttachmentService;
  */
 
 /**
+ * 读取插件配置数组：集中配置 option 名，调用方不感知存储键，改名只在此处维护。
+ *
+ * @return array<string, mixed> 配置数组；option 不存在或值非数组时为空数组。
+ */
+function wkr_get_config(): array {
+	$config = get_option( 'wnd', array() );
+
+	return is_array( $config ) ? $config : array();
+}
+
+/**
+ * 写入插件配置数组：与 wkr_get_config() 对称，调用方不感知存储键。
+ *
+ * @param array<string, mixed> $config 要写入的配置数组。
+ * @return bool 写入是否成功；值未变时底层返回 false。
+ */
+function wkr_update_config( array $config ): bool {
+	return update_option( 'wnd', $config, 'yes' );
+}
+
+/**
  * 读取文章浏览量；对齐插件 wnd_get_views() 的签名与默认值。
  *
  * @param int    $postId 文章 ID。

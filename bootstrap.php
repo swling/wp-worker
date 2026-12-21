@@ -48,8 +48,10 @@ require_once __DIR__ . '/src/Function/cache.php';
 require_once __DIR__ . '/src/Function/frontend.php';
 require_once __DIR__ . '/src/Function/hook.php';
 require_once __DIR__ . '/src/Function/i18n.php';
+require_once __DIR__ . '/src/Function/option.php';
 require_once __DIR__ . '/src/Function/common.php';
 require_once __DIR__ . '/src/Function/meta.php';
+require_once __DIR__ . '/src/Function/user.php';
 require_once __DIR__ . '/src/Function/permission.php';
 
 // 外部挂载点：先加载函数层，挂载代码才能直接调用 add_filter()。
