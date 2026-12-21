@@ -3,10 +3,10 @@ declare( strict_types=1 );
 
 namespace App\Oss;
 
-use App\DB\Table\Options;
+use function wkr_get_config;
 
 /**
- * 对象存储配置读取：直接复用插件已写入的 option 'wnd' 数组，不另建配置项。
+ * 对象存储配置读取：直接复用插件配置数组，不另建配置项。
  *
  * 键名与 wnd-frontend 后台「对象存储」表单保持一致（enable_oss / oss_sp /
  * oss_endpoint / oss_base_url / oss_dir / oss_endpoint_private /
@@ -18,11 +18,10 @@ final class OssOptions {
 	private readonly array $values;
 
 	/**
-	 * @param ?array<string, mixed> $values 显式配置数组；省略时读取 option 'wnd'
+	 * @param ?array<string, mixed> $values 显式配置数组；省略时读取插件配置
 	 */
 	public function __construct( ?array $values = null ) {
-		$option = $values ?? ( new Options() )->getValue( 'wnd' );
-		$this->values = is_array( $option ) ? $option : array();
+		$this->values = $values ?? wkr_get_config();
 	}
 
 	/**

@@ -130,7 +130,7 @@ $jsonEncode = static function ( mixed $value ): string {
 </div>
 <script>
 // 单一设置数据对象，风格与面板 dashboard_data 统一（const xxx_data 全局，不挂 window）。
-const settings_data = <?= $jsonEncode( array( 'group' => $group, 'optionName' => 'wnd', 'savedText' => __( 'Saved', 'wkr' ), 'locale' => wkr_locale(), 'dashboardPath' => \App\Frontend\PageRouter::ADMIN_PATH ) ) ?>;
+const settings_data = <?= $jsonEncode( array( 'group' => $group, 'savedText' => __( 'Saved', 'wkr' ), 'locale' => wkr_locale(), 'dashboardPath' => \App\Frontend\PageRouter::ADMIN_PATH ) ) ?>;
 </script>
 <script src="<?= wkr_asset( '/assets/lib/vue.global.prod.js' ) ?>"></script>
 <script src="<?= wkr_asset( '/assets/wkr.js' ) ?>"></script>

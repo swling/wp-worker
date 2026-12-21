@@ -1,12 +1,11 @@
 /*
- * 系统设置页公共逻辑：按分组装载默认值并挂载表单，统一从 option 接口读写。
+ * 系统设置页公共逻辑：按分组装载默认值并挂载表单，统一从 config 接口读写。
  * 这里不做字段声明或界面生成；新增分组直接改 settings/index.php、这里的表和一份 view.php。
  */
 ( function () {
 	'use strict';
 
 	const config = typeof settings_data !== 'undefined' ? settings_data : {};
-	const optionName = String( config.optionName || 'wnd' );
 	const group = String( config.group || 'general' );
 
 	// 会话在设置页过期时（公共层 401 广播）跳回面板登录，而非让用户困在报错的表单页。
@@ -115,30 +114,20 @@
 	};
 
 	// 公共层封装 wkr_query / wkr_action 是 throw 模型：成功返回 data、失败抛出带 status/code 的错误。
-	// 所以 option_not_found 直接在 catch 里判 error.code，无需额外解包层。
-	async function loadOption() {
-		try {
-			const data = await wkr_query( 'option', { name: optionName } );
+	async function loadConfig() {
+		const data = await wkr_query( 'config' );
 
-			return { value: data && typeof data.value === 'object' && data.value !== null ? data.value : {}, exists: true };
-		} catch ( error ) {
-			if ( error.code === 'option_not_found' ) {
-				return { value: {}, exists: false };
-			}
-
-			throw error;
-		}
+		return data && typeof data === 'object' && data !== null ? data : {};
 	}
 
 	function createForm( defaults ) {
-		// wnd 的配置是扁平的 option 数组，一组只读写自己声明的键，不动其他组的键。
+		// 配置是扁平数组，一组只读写自己声明的键，不动其他组的键。
 		const fieldNames = Object.keys( defaults );
 
 		return {
 			data() {
 				return {
 					form: Object.assign( {}, defaults ),
-					optionExists: false,
 					loading: true,
 					saving: false,
 					message: '',
@@ -147,12 +136,11 @@
 			},
 			async mounted() {
 				try {
-					const option = await loadOption();
+					const values = await loadConfig();
 
-					this.optionExists = option.exists;
 					fieldNames.forEach( ( fieldName ) => {
-						if ( Object.prototype.hasOwnProperty.call( option.value, fieldName ) ) {
-							this.form[ fieldName ] = option.value[ fieldName ];
+						if ( Object.prototype.hasOwnProperty.call( values, fieldName ) ) {
+							this.form[ fieldName ] = values[ fieldName ];
 						}
 					} );
 				} catch ( error ) {
@@ -168,21 +156,16 @@
 					this.error = '';
 
 					try {
-						const option = await loadOption();
-						const value  = Object.assign( {}, option.value );
-						const action = option.exists ? 'option/update' : 'option/insert';
+						const value = Object.assign( {}, await loadConfig() );
 
 						fieldNames.forEach( ( fieldName ) => {
 							value[ fieldName ] = this.form[ fieldName ];
 						} );
 
-						// 经 wkr_action 封装（自动拼 /api/action 基址、JSON 体承载嵌套 option 分区）；
+						// 经 wkr_action 封装（自动拼 /api/action 基址、JSON 体承载 config 分区）；
 						// throw 模型：失败抛出带 status/code 的错误，由下面 catch 取 error.message 显示。
-						await wkr_action( action, {
-							option: { name: optionName, value: value, autoload: 'yes' },
-						} );
+						await wkr_action( 'config/update', { config: value } );
 
-						this.optionExists = true;
 						this.message = String( config.savedText || 'Saved' );
 					} catch ( error ) {
 						this.error = error.message;

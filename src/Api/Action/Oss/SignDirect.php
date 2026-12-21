@@ -12,8 +12,8 @@ use InvalidArgumentException;
 /**
  * POST /api/action/oss/sign-direct
  *
- * 临时节点的浏览器直传签名：不写附件记录。节点 bucket 必须列入 option 'wnd'
- * 的 oss_direct_bucket，避免与站内常规存储节点共用签名权限，该准入判断在 checkAccess() 完成。
+ * 临时节点的浏览器直传签名：不写附件记录。节点 bucket 必须列入插件配置的
+ * oss_direct_bucket，避免与站内常规存储节点共用签名权限，该准入判断在 checkAccess() 完成。
  * 对齐插件 Wnd_Sign_OSS_Direct：PUT 上传与 DELETE 删除各自解析、各自签名，字段落在带类型属性上。
  */
 final class SignDirect extends ActionApi {

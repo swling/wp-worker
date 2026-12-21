@@ -564,7 +564,7 @@ test( '系统设置页独立渲染，GET group 切换对应表单', function ():
 	assertFalse( str_contains( $general, 'v-model.trim="form.aliyun_dm_account"' ) );
 	assertTrue( str_contains( $email, 'v-model.trim="form.aliyun_dm_account"' ) );
 	assertFalse( str_contains( $email, 'v-model.trim="form.front_page"' ) );
-	assertTrue( str_contains( $email, '"group":"email","optionName":"wnd","savedText":"已保存","locale":"zh_CN"' ) );
+	assertTrue( str_contains( $email, '"group":"email","savedText":"已保存","locale":"zh_CN"' ) );
 	assertTrue( str_contains( $email, 'id="settings-locale"' ) );
 	assertTrue( str_contains( $email, 'id="settings-logout"' ) );
 	assertTrue( str_contains( $email, 'fa-right-from-bracket' ) );
