@@ -103,9 +103,9 @@ final class Insert extends ActionApiPost {
 		$this->attachments    = $partitions['attachments'];
 		$this->deferRevision  = $id > 0 && $ppc->shouldDeferRevision( $this->post, $this->postData );
 
-		// 更新 revision 自身时守卫 future：defer 已排除 revision，此处只拦直接写副本的情况。
+		// 更新 revision 自身时守卫 future：以请求原始状态为准，避免被下面的 pending 归一化掩盖。
 		if ( $id > 0 ) {
-			$ppc->guardRevisionFuture( $this->post, (string) $this->postData['post_status'] );
+			$ppc->guardRevisionFuture( $this->post, (string) ( $post['post_status'] ?? '' ) );
 		}
 	}
 
@@ -189,8 +189,15 @@ final class Insert extends ActionApiPost {
 	 * @return array<string, mixed>
 	 */
 	private function validateUpdate( array $post, int $id, PostPermissionController $ppc ): array {
-		$postData                = $this->filterWritableFields( $post );
-		$postData['post_status'] = $ppc->resolveStatus( $post, $id );
+		$postData = $this->filterWritableFields( $post );
+
+		// 编辑 revision 只改正文，状态固定 pending：发布须走 update-status 审核并恢复到原文，
+		// 不能在这里借管理员的 publish_posts 把副本自己置为公开态。
+		if ( (string) $this->post['post_type'] === 'revision' ) {
+			$postData['post_status'] = 'pending';
+		} else {
+			$postData['post_status'] = $ppc->resolveStatus( $post, $id );
+		}
 
 		return array( 'id' => $id, 'post' => $postData );
 	}

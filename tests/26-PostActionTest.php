@@ -792,6 +792,37 @@ test( '编辑 revision 自身直接更新，不派生新副本', function (): vo
 	assertSame( 'Edited', ( new Posts() )->get( $revisionId )['post_title'] );
 } );
 
+test( 'editor 编辑 revision 仍保持 pending，原文不变，发布须走 update-status', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ), 8 => array( 'editor' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Live', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
+	);
+
+	$created    = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_title' => 'Changed' ) ) );
+	$revisionId = (int) $created['data']['ID'];
+
+	// 管理员带 publish 编辑副本，状态仍归一化为 pending，原文不被覆盖。
+	$edited = postAction(
+		$database,
+		'/api/action/post/insert',
+		8,
+		array( 'post' => array( 'ID' => (string) $revisionId, 'post_status' => 'publish', 'post_title' => 'Editor tweak' ) )
+	);
+
+	assertSame( 200, $edited['status'] );
+	assertSame( 'pending', ( new Posts() )->get( $revisionId )['post_status'] );
+	assertSame( 'Editor tweak', ( new Posts() )->get( $revisionId )['post_title'] );
+	assertSame( 'Live', ( new Posts() )->get( 101 )['post_title'] );
+	assertSame( 'publish', ( new Posts() )->get( 101 )['post_status'] );
+
+	// 应用修改仍须走 update-status 审核，正文恢复到原文、副本删除。
+	$review = postAction( $database, '/api/action/post/update-status', 8, array( 'post' => array( 'ID' => (string) $revisionId, 'post_status' => 'publish' ) ) );
+	assertSame( 200, $review['status'] );
+	assertSame( 101, (int) $review['data']['ID'] );
+	assertSame( 'Editor tweak', ( new Posts() )->get( 101 )['post_title'] );
+	assertSame( null, ( new Posts() )->get( $revisionId ) );
+} );
+
 test( 'editor 通过 revision 后正文/meta/分类恢复到原文，副本删除', function (): void {
 	$database = postActionFixture(
 		array( 7 => array( 'author' ), 8 => array( 'editor' ) ),
