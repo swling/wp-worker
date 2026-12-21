@@ -84,7 +84,7 @@
 						}));
 						wkr_reset_modal();
 					} catch (e) {
-						this.error = e.message || String(e);
+						this.error = wkr_format_api_error(e);
 						this.busy = false;
 					}
 				},

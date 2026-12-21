@@ -944,7 +944,7 @@ class PostFormComponent extends VueClass {
 			this.link = ( result && result.post_url ) || '';
 		} catch ( error ) {
 			this.has_error = true;
-			this.msg = ( error && error.message ) || 'Failed to save post';
+			this.msg = wkr_format_api_error( error );
 		} finally {
 			this.submitting = false;
 		}
