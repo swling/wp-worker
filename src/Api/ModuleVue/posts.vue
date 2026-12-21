@@ -63,7 +63,7 @@
 		</div>
 	</div>
 	<div id="posts-list">
-		<div v-for="(item, index) in data.items" :key="item.ID" class="box mb-5 post-card item" :class="[statusItemClass(item.post_status), getItemClass(item)]">
+		<div v-for="(item, index) in data.items" :key="item.ID" class="box post-card item p-3" :class="[statusItemClass(item.post_status), getItemClass(item)]">
 			<!-- 标题行：缩略图 + 标题 + 右上角状态 -->
 			<div class="is-flex is-justify-content-space-between is-align-items-start pb-2" style="border-bottom:1px solid #EEE;">
 				<div class="is-flex" style="min-width:0;">
