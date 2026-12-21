@@ -12,8 +12,8 @@ use function wkr_decorate_post_row;
  * posts 结果集的 meta / term 预取编排与附加。
  *
  * meta 与 term 各自的数据访问独立：meta 委托 MetaDataLoader，term 委托
- * PostTermLoader。本类只负责从结果行提取 ID、按缓存开关分派预取、把两种数据
- * 一起挂到结果行，以及给详情页提供单条读取入口。
+ * PostTermLoader。本类只负责按缓存开关分派预取、把两种数据一起挂到结果行，
+ * 以及给详情页提供单条读取入口。
  */
 final class PostDataLoader {
 	private readonly MetaDataLoader $metaLoader;
@@ -38,30 +38,26 @@ final class PostDataLoader {
 	}
 
 	/**
-	 * 按结果行批量预取公开 meta；调用方自行判断是否预热。
+	 * 按文章 ID 批量预取公开 meta；调用方自行判断是否预热。
 	 *
-	 * @param array<int, array<string, mixed>> $rows 结果钩子改写后的最终行。
+	 * @param array<int, int> $postIds 正整数文章 ID 列表。
 	 * @return void 无返回值。
 	 */
-	public function primeMeta( array $rows ): void {
-		$ids = $this->getPostIds( $rows );
-
-		if ( $ids !== array() ) {
-			$this->metaLoader->prime( $ids );
+	public function primeMeta( array $postIds ): void {
+		if ( $postIds !== array() ) {
+			$this->metaLoader->prime( $postIds );
 		}
 	}
 
 	/**
-	 * 按结果行批量预取 term；调用方自行判断是否预热。
+	 * 按文章 ID 批量预取 term；调用方自行判断是否预热。
 	 *
-	 * @param array<int, array<string, mixed>> $rows 结果钩子改写后的最终行。
+	 * @param array<int, int> $postIds 正整数文章 ID 列表。
 	 * @return void 无返回值。
 	 */
-	public function primeTerms( array $rows ): void {
-		$ids = $this->getPostIds( $rows );
-
-		if ( $ids !== array() ) {
-			$this->termLoader->prime( $ids );
+	public function primeTerms( array $postIds ): void {
+		if ( $postIds !== array() ) {
+			$this->termLoader->prime( $postIds );
 		}
 	}
 
@@ -124,25 +120,5 @@ final class PostDataLoader {
 		unset( $row );
 
 		return $rows;
-	}
-
-	/**
-	 * 从结果行提取文章 ID，供两个预热入口共用。
-	 *
-	 * @param array<int, array<string, mixed>> $rows 结果行。
-	 * @return array<int, int> 正整数文章 ID 列表。
-	 */
-	private function getPostIds( array $rows ): array {
-		$ids = array();
-
-		foreach ( $rows as $row ) {
-			$id = (int) ( $row['ID'] ?? 0 );
-
-			if ( $id > 0 ) {
-				$ids[] = $id;
-			}
-		}
-
-		return $ids;
 	}
 }

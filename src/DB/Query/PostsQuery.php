@@ -128,15 +128,40 @@ final class PostsQuery extends AbstractQuery {
 	 */
 	#[\Override]
 	protected function afterQuery( array $rows ): array {
+		$ids = $this->collectRowIds( $rows );
+
+		if ( $ids === array() ) {
+			return $rows;
+		}
+
 		if ( ! empty( $this->args['update_post_meta_cache'] ) ) {
-			$this->loader->primeMeta( $rows );
+			$this->loader->primeMeta( $ids );
 		}
 
 		if ( ! empty( $this->args['update_post_term_cache'] ) ) {
-			$this->loader->primeTerms( $rows );
+			$this->loader->primeTerms( $ids );
 		}
 
+		if ( ! empty( $this->args['cache_thumbnails'] ) ) {
+			$this->primeThumbnails( $ids );
+		}
+
+		if ( ! empty( $this->args['cache_views'] ) ) {
+			( new AnalysisLoader() )->prime( $ids );
+		}
+
+		return $rows;
+	}
+
+	/**
+	 * 取出结果行中有效的主键。
+	 *
+	 * @param array<int, array<string, mixed>> $rows 结果行
+	 * @return array<int, int> 大于 0 的主键列表
+	 */
+	private function collectRowIds( array $rows ): array {
 		$ids = array();
+
 		foreach ( $rows as $row ) {
 			$id = (int) ( $row['ID'] ?? 0 );
 			if ( $id > 0 ) {
@@ -144,31 +169,47 @@ final class PostsQuery extends AbstractQuery {
 			}
 		}
 
-		if ( $ids !== array() ) {
-			if ( ! empty( $this->args['cache_thumbnails'] ) ) {
-				$thumbnailIds = array();
-				foreach ( $ids as $id ) {
-					// meta 已由 primeMeta 预热进 runtime，这里只读内存，不逐条查库。
-					$wndMeta = $this->loader->getMeta( $id )['wnd_meta'][0] ?? null;
-					if ( ! is_array( $wndMeta ) ) {
-						continue;
-					}
-					$thumbnailId = (int) ( $wndMeta['_thumbnail_id'] ?? 0 );
-					if ( $thumbnailId > 0 ) {
-						$thumbnailIds[] = $thumbnailId;
-					}
-				}
-				if ( $thumbnailIds !== array() ) {
-					( new AttachmentLoader() )->prime( $thumbnailIds );
-				}
+		return $ids;
+	}
+
+	/**
+	 * 预热缩略图附件：先从已预热的 meta 收集 _thumbnail_id，再批量取附件。
+	 *
+	 * @param array<int, int> $ids 帖子主键列表
+	 * @return void
+	 */
+	private function primeThumbnails( array $ids ): void {
+		$thumbnailIds = $this->collectThumbnailIds( $ids );
+
+		if ( $thumbnailIds === array() ) {
+			return;
+		}
+
+		( new AttachmentLoader() )->prime( $thumbnailIds );
+	}
+
+	/**
+	 * 从已预热的 meta 中收集缩略图附件 ID，只读内存，不逐条查库。
+	 *
+	 * @param array<int, int> $ids 帖子主键列表
+	 * @return array<int, int> 缩略图附件 ID 列表
+	 */
+	private function collectThumbnailIds( array $ids ): array {
+		$thumbnailIds = array();
+
+		foreach ( $ids as $id ) {
+			$wndMeta = $this->loader->getMeta( $id )['wnd_meta'][0] ?? null;
+			if ( ! is_array( $wndMeta ) ) {
+				continue;
 			}
 
-			if ( ! empty( $this->args['cache_views'] ) ) {
-				( new AnalysisLoader() )->prime( $ids );
+			$thumbnailId = (int) ( $wndMeta['_thumbnail_id'] ?? 0 );
+			if ( $thumbnailId > 0 ) {
+				$thumbnailIds[] = $thumbnailId;
 			}
 		}
 
-		return $rows;
+		return $thumbnailIds;
 	}
 
 	/**
