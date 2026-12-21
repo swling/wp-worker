@@ -3,12 +3,14 @@ declare( strict_types=1 );
 
 namespace App\Api\Action\Post;
 
+use App\DB\Table\Posts;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Permission\PostPermissionController;
 use App\Service\PostService;
 use App\Service\PostWriteData;
 use function __;
+use function wkr_get_permalink;
 
 /**
  * POST /api/action/post/insert
@@ -109,7 +111,7 @@ final class Insert extends ActionApiPost {
 
 	/**
 	 * 按属性中的分区写入文章。
-	 * @return array<string, mixed> 文章 ID
+	 * @return array<string, mixed> 文章 ID 与详情链接
 	 */
 	#[\Override]
 	protected function execute(): array {
@@ -117,16 +119,33 @@ final class Insert extends ActionApiPost {
 		$service     = new PostService();
 
 		if ( $this->id <= 0 ) {
-			return array( 'ID' => $service->create( $serviceData ) );
+			return $this->buildPostResult( $service->create( $serviceData ) );
 		}
 
 		if ( $this->deferRevision ) {
+			// 副本是待审态，前台无详情页，不返回链接。
 			return array( 'ID' => $service->saveRevision( $this->id, $serviceData, $this->post ) );
 		}
 
 		$service->update( $this->id, $serviceData, $this->post );
 
-		return array( 'ID' => $this->id );
+		return $this->buildPostResult( $this->id );
+	}
+
+	/**
+	 * 写成功后的响应：文章 ID 与详情链接，供前端提示"查看文章"。
+	 * 读回写入后的行取 permalink，slug 由服务端生成或去重后可能与提交值不同。
+	 *
+	 * @param int $postId 文章 ID
+	 * @return array<string, mixed> 含 ID 与 post_url 的响应数据
+	 */
+	private function buildPostResult( int $postId ): array {
+		$post = ( new Posts() )->get( $postId );
+
+		return array(
+			'ID'       => $postId,
+			'post_url' => $post === null ? '' : wkr_get_permalink( $post ),
+		);
 	}
 
 	/**

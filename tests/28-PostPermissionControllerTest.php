@@ -176,6 +176,6 @@ namespace {
 
 		assertTrue( $caught instanceof HttpException );
 		assertSame( 422, $caught->status );
-		assertSame( '/dashboard?module=post/post-form&post_id=' . $revisionId, $caught->errors['edit_url'] );
+		assertSame( '/dashboard?module=post/post-form&post_id=' . $revisionId, $caught->errors['revision_edit_url'] );
 	} );
 }

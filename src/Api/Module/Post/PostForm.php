@@ -108,6 +108,7 @@ class PostForm extends ModuleApiVue {
 				'pageTemplate'    => __( 'Page template', 'wkr' ),
 				'editingRevision' => __( 'Editing a revision', 'wkr' ),
 				'reedit'          => __( 'Re-edit', 'wkr' ),
+				'viewPost'        => __( 'View post', 'wkr' ),
 			),
 		);
 	}

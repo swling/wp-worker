@@ -17,8 +17,7 @@
  * 附件 ID 由服务端写入 wnd_attachments 与文章 meta，前端不感知存储后端。
  *
  * TODO（尚未移植的能力，留空但不发无效请求）：
- * - 付费附件：SKU 弹窗未落地；
- * - 提交结果链接：post/insert 只返回 ID，详情链接待 permalink 层下发。
+ * - 付费附件：SKU 弹窗未落地。
  */
 
 // ********************************* 富文本编辑器
@@ -783,7 +782,9 @@ class PostFormComponent extends VueClass {
 			submit_res: {},
 
 			has_error: false,
+			// link 是保存成功后的详情链接；revisionEditLink 是编辑被拦时后端回传的版本编辑链接。
 			link: '',
+			revisionEditLink: '',
 			msg: '',
 		};
 	}
@@ -845,6 +846,7 @@ class PostFormComponent extends VueClass {
 			event.preventDefault();
 			this.submit_res = {};
 			this.link = '';
+			this.revisionEditLink = '';
 			this.msg = '';
 			this.get_data();
 		}
@@ -889,9 +891,9 @@ class PostFormComponent extends VueClass {
 			this.has_error = true;
 			this.msg = ( error && error.message ) || 'Failed to load post';
 			// 原文已有待审副本：后端回传完整编辑链接，前端只消费，链接形式改动无需同步改前端。
-			const editUrl = error && error.errors ? String( error.errors.edit_url || '' ) : '';
+			const editUrl = error && error.errors ? String( error.errors.revision_edit_url || '' ) : '';
 			if ( editUrl ) {
-				this.link = editUrl;
+				this.revisionEditLink = editUrl;
 			}
 		} finally {
 			this.loading = false;
@@ -937,8 +939,9 @@ class PostFormComponent extends VueClass {
 			this.submit_res = result || {};
 			this.has_error = false;
 			this.msg = 'Saved';
-			// TODO: post/insert 只返回 ID，详情链接待 permalink 层下发后在此填充 this.link。
-			this.link = '';
+			this.revisionEditLink = '';
+			// 详情链接由后端回传（slug 由服务端生成或去重），前端只消费。
+			this.link = ( result && result.post_url ) || '';
 		} catch ( error ) {
 			this.has_error = true;
 			this.msg = ( error && error.message ) || 'Failed to save post';

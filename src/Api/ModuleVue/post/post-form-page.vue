@@ -36,9 +36,10 @@
 		</div>
 	</form>
 	<div v-if="loading" class="has-text-centered has-text-grey">{{ i18n.loading }}</div>
-	<div class="notification is-light has-text-centered" :class="{ 'is-danger': has_error }" v-show="msg || link">
+	<div class="notification is-light has-text-centered mt-3" :class="{ 'is-danger': has_error }" v-show="msg || link || revisionEditLink">
 		<p v-show="msg">{{ msg }}</p>
-		<p v-show="link"><a :href="link" target="_blank">{{ i18n.reedit }}</a></p>
+		<p v-show="revisionEditLink"><a :href="revisionEditLink" target="_blank">{{ i18n.reedit }}</a></p>
+		<p v-show="link"><a :href="link" target="_blank">{{ i18n.viewPost }}</a></p>
 	</div>
 </div>
 <script>

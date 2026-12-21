@@ -309,6 +309,24 @@ test( '编辑不传状态默认 publish', function (): void {
 	assertSame( 'publish', ( new Posts() )->get( (int) $body['data']['ID'] )['post_status'] );
 } );
 
+test( 'post/insert 成功回传详情链接，revision 保存不回传', function (): void {
+	$database = postActionFixture( array( 7 => array( 'editor' ) ) );
+	$created  = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'post_title' => 'News', 'post_status' => 'publish' ) ) );
+
+	assertSame( 200, $created['status'] );
+	assertSame( '/post/' . $created['data']['ID'], $created['data']['post_url'] );
+
+	// 作者无发布权限时更新已发布文章会存为副本，副本前台无详情页，不回传链接。
+	$revisionDatabase = postActionFixture(
+		array( 7 => array( 'author' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Live', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
+	);
+	$revision = postAction( $revisionDatabase, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_title' => 'Changed' ) ) );
+
+	assertSame( 200, $revision['status'] );
+	assertFalse( isset( $revision['data']['post_url'] ) );
+} );
+
 test( '作者请求 future 降级为 pending，不产生定时发布', function (): void {
 	$database = postActionFixture( array( 7 => array( 'author' ) ) );
 	$body     = postAction(
@@ -860,7 +878,7 @@ test( '原文已有待审副本时禁止装载编辑，返回副本编辑链接�
 
 	$denied = queryAction( $database, '/api/query/post/edit', 7, array( 'id' => '101' ) );
 	assertSame( 422, $denied['status'] );
-	assertSame( '/dashboard?module=post/post-form&post_id=' . $revisionId, $denied['error']['errors']['edit_url'] );
+	assertSame( '/dashboard?module=post/post-form&post_id=' . $revisionId, $denied['error']['errors']['revision_edit_url'] );
 
 	// 副本自身仍可编辑，链接指向它才不会卡死。
 	$revisionContext = queryAction( $database, '/api/query/post/edit', 7, array( 'id' => (string) $revisionId ) );

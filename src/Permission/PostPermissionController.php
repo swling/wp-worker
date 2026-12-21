@@ -114,7 +114,7 @@ class PostPermissionController {
 
 		if ( $revisionId > 0 ) {
 			throw HttpException::validationError(
-				array( 'edit_url' => wkr_get_post_edit_url( $revisionId ) ),
+				array( 'revision_edit_url' => wkr_get_post_edit_url( $revisionId ) ),
 				__( 'Revision pending review', 'wkr' )
 			);
 		}

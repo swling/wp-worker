@@ -106,6 +106,7 @@ return array(
 	'Username'                         => '用户名',
 	'Username, email or phone'         => '用户名 / 邮箱 / 手机',
 	'Video'                            => '视频',
+	'View post'                        => '查看文章',
 	'Views'                            => '浏览量',
 	'Write'                            => '写文章',
 	// post 写动作（src/Api/Action/Post/）
