@@ -79,7 +79,7 @@ final class UsersQueryParamsParser {
 	/** @var array<int, string> */
 	private const ORDERS = array( 'ASC', 'DESC' );
 
-	/** @var array<int, string> $_GET 允许的排序字段，与 UsersQuery 的排序字段一致 */
+	/** @var array<int, string> $_GET 允许的排序字段，统计字段由 UsersQuery 补 JOIN */
 	private const ORDERBY = array(
 		'ID',
 		'user_login',
@@ -87,6 +87,9 @@ final class UsersQueryParamsParser {
 		'user_email',
 		'user_registered',
 		'display_name',
+		'post_count',
+		'login_count',
+		'last_login',
 	);
 
 	private const DEFAULT_PER_PAGE = 20;

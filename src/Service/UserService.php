@@ -7,6 +7,7 @@ use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
 use InvalidArgumentException;
 use LogicException;
+use function has_role;
 use function update_user_meta;
 
 /**
@@ -130,6 +131,34 @@ final class UserService extends AbstractService {
 		}
 
 		return $affected;
+	}
+
+	/**
+	 * 更新用户封禁状态：写 status usermeta，对齐插件的 banned / ok 语义。
+	 *
+	 * 目标必须存在，管理员不可被封禁；状态值只允许 banned / ok，未发生变化时
+	 * 不写库。状态写走 update_user_meta，由 Row 写方法统一失效 usermeta 代际。
+	 *
+	 * @param int    $userId 用户 ID
+	 * @param string $status 目标状态，banned 或 ok
+	 * @return int 写入的 meta 行数，未变化返回 0
+	 */
+	public function updateStatus( int $userId, string $status ): int {
+		if ( ! in_array( $status, array( 'banned', 'ok' ), true ) ) {
+			throw new ServiceException( 'unknown_status', 'Unknown status' );
+		}
+
+		$users = new Users();
+		$user  = $users->get( $userId );
+		if ( $user === null ) {
+			throw new ServiceException( 'user_not_found', 'User not found' );
+		}
+
+		if ( $status === 'banned' && has_role( 'administrator', $userId ) ) {
+			throw new ServiceException( 'cannot_ban_administrator', 'Cannot ban an administrator' );
+		}
+
+		return update_user_meta( $userId, 'status', $status );
 	}
 
 	/**

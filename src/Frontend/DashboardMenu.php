@@ -5,6 +5,7 @@ namespace App\Frontend;
 
 use App\Api\Module\Admin\Attachments as AdminAttachments;
 use App\Api\Module\Admin\Posts as AdminPosts;
+use App\Api\Module\Admin\Users;
 use App\Api\Module\Attachments as PersonalAttachments;
 use App\Api\Module\Overview;
 use App\Api\Module\Permissions;
@@ -35,6 +36,7 @@ final class DashboardMenu {
 			AdminPosts::class,
 			PersonalAttachments::class,
 			AdminAttachments::class,
+			Users::class,
 			Permissions::class,
 		);
 	}

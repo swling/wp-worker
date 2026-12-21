@@ -40,7 +40,6 @@ final class UsersQuery extends AbstractQuery {
 		'display_name',
 	);
 
-	/** @var array<int, string> */
 	private const DATE_COLUMNS = array( 'user_registered' );
 
 	/** @var array<int, string> */
@@ -147,5 +146,35 @@ final class UsersQuery extends AbstractQuery {
 	#[\Override]
 	protected function where(): array {
 		return array_merge( $this->fields->build( $this->args ), $this->commonWhere() );
+	}
+
+	/**
+	 * 统计排序：按约定把排序名换成统计列或计数表达式，并按需补 JOIN。
+	 *
+	 * login_count / last_login 直接对应 wnd_users 的列名，用表名限定即可；
+	 * post_count 没有对应列，用按作者计数的子表达式排序，不需要别名。
+	 *
+	 * @return array{join: string, where: string, groupby: string} 附加的 SQL 片段
+	 */
+	#[\Override]
+	protected function objectClauses(): array {
+		$extra   = array( 'join' => '', 'where' => '', 'groupby' => '' );
+		$orderby = (string) ( $this->args['orderby'] ?? '' );
+
+		if ( $orderby === 'post_count' ) {
+			$this->args['orderby'] = '( SELECT COUNT(*) FROM ' . $this->wpdb->posts . ' WHERE post_author = ' . $this->wpdb->users . '.ID )';
+
+			return $extra;
+		}
+
+		if ( $orderby !== 'login_count' && $orderby !== 'last_login' ) {
+			return $extra;
+		}
+
+		$statTable             = $this->wpdb->prefix . 'wnd_users';
+		$this->args['orderby'] = $statTable . '.' . $orderby;
+		$extra['join']         = 'LEFT JOIN ' . $statTable . ' ON ' . $statTable . '.user_id = ' . $this->wpdb->users . '.ID';
+
+		return $extra;
 	}
 }
