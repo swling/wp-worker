@@ -122,6 +122,7 @@ final class Edit extends QueryApi {
 
 		$ppc = PostPermissionController::getInstance( (string) $post['post_type'] );
 		$ppc->checkEdit( $post );
+		$ppc->checkPendingRevision( $postId );
 	}
 
 	/**

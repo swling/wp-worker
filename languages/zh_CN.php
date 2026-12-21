@@ -73,6 +73,8 @@ return array(
 	'Published'                        => '已发布',
 	'Previous'                         => '上一页',
 	'Registered'                       => '注册时间',
+	'Re-edit'                          => '编辑副本',
+	'Revision pending review'          => '已存在待审副本，请编辑该副本',
 	'Requests'                         => '请求数',
 	'Recent users'                     => '最近注册用户',
 	'Refresh'                          => '刷新',

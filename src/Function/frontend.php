@@ -1,6 +1,7 @@
 <?php
 declare( strict_types=1 );
 
+use App\Frontend\PageRouter;
 use App\Frontend\Permalink;
 use App\Schema\Taxonomies;
 
@@ -19,6 +20,19 @@ use App\Schema\Taxonomies;
  */
 function wkr_get_permalink( array $post ): string {
 	return Permalink::url( (string) ( $post['post_type'] ?? '' ), $post );
+}
+
+/**
+ * 取 post 编辑深链：面板路径 + GET 参数（?module=...&post_id=...）。
+ *
+ * 用 GET 参数而非 hash，外壳 mounted 的 query_module 分支会直接 embed 模块；
+ * 链接带面板绝对路径，从任意页面打开都能直达编辑表单。链接形式只在此处定义。
+ *
+ * @param int $postId 文章或副本 ID
+ * @return string 面板编辑深链
+ */
+function wkr_get_post_edit_url( int $postId ): string {
+	return PageRouter::ADMIN_PATH . '?module=post/post-form&post_id=' . $postId;
 }
 
 /**

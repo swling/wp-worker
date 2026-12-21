@@ -849,6 +849,24 @@ test( '编辑 revision 时按原文类型返回分类选项', function (): void 
 	assertSame( true, isset( $context['data']['term_options']['category'] ) );
 } );
 
+test( '原文已有待审副本时禁止装载编辑，返回副本编辑链接供重新编辑', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Live', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
+	);
+
+	$created    = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_title' => 'Changed' ) ) );
+	$revisionId = (int) $created['data']['ID'];
+
+	$denied = queryAction( $database, '/api/query/post/edit', 7, array( 'id' => '101' ) );
+	assertSame( 422, $denied['status'] );
+	assertSame( '/dashboard?module=post/post-form&post_id=' . $revisionId, $denied['error']['errors']['edit_url'] );
+
+	// 副本自身仍可编辑，链接指向它才不会卡死。
+	$revisionContext = queryAction( $database, '/api/query/post/edit', 7, array( 'id' => (string) $revisionId ) );
+	assertSame( 200, $revisionContext['status'] );
+} );
+
 test( '状态动作：缺 ID 与非法状态返回 422 并定位字段', function (): void {
 	$database = postActionFixture( array( 7 => array( 'editor' ) ) );
 

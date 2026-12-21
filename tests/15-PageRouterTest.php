@@ -282,6 +282,10 @@ test( '模板函数按主题声明生成详情与分类链接', function (): voi
 	assertSame( '', wkr_get_term_link( array( 'taxonomy' => 'topic', 'slug' => 'news' ) ) );
 } );
 
+test( 'post 编辑深链用 GET 参数且带面板绝对路径', function (): void {
+	assertSame( '/dashboard?module=post/post-form&post_id=12', wkr_get_post_edit_url( 12 ) );
+} );
+
 test( 'meta 值列表可展示标量、多值与数组', function (): void {
 	assertSame( 'blue', wkr_meta_value( array( 'blue' ) ) );
 	assertSame( 'blue, red', wkr_meta_value( array( 'blue', 'red' ) ) );

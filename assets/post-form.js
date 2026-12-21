@@ -888,6 +888,11 @@ class PostFormComponent extends VueClass {
 		} catch ( error ) {
 			this.has_error = true;
 			this.msg = ( error && error.message ) || 'Failed to load post';
+			// 原文已有待审副本：后端回传完整编辑链接，前端只消费，链接形式改动无需同步改前端。
+			const editUrl = error && error.errors ? String( error.errors.edit_url || '' ) : '';
+			if ( editUrl ) {
+				this.link = editUrl;
+			}
 		} finally {
 			this.loading = false;
 		}

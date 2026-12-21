@@ -157,4 +157,25 @@ namespace {
 		assertSame( 'blocked_by_theme', $body['error']['code'] );
 		assertSame( 0, ( new \App\DB\Table\Posts() )->count() );
 	} );
+
+	test( 'PPC 原文有副本时拒绝编辑装载并给出副本编辑链接', function (): void {
+		$database = postActionFixture(
+			array( 7 => array( 'author' ) ),
+			array( array( 'ID' => 101, 'post_title' => 'Live', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
+		);
+
+		$created    = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_title' => 'Changed' ) ) );
+		$revisionId = (int) $created['data']['ID'];
+
+		$caught = null;
+		try {
+			PostPermissionController::getInstance( 'post' )->checkPendingRevision( 101 );
+		} catch ( HttpException $e ) {
+			$caught = $e;
+		}
+
+		assertTrue( $caught instanceof HttpException );
+		assertSame( 422, $caught->status );
+		assertSame( '/dashboard?module=post/post-form&post_id=' . $revisionId, $caught->errors['edit_url'] );
+	} );
 }

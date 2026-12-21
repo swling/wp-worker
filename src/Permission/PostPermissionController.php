@@ -6,10 +6,12 @@ namespace App\Permission;
 use App\Http\HttpException;
 use App\Schema\PostStatuses;
 use App\Schema\PostTypes;
+use App\Service\PostService;
 use function __;
 use function apply_filters;
 use function current_user_can;
 use function is_user_logged_in;
+use function wkr_get_post_edit_url;
 
 /**
  * 文章发布管理权限：Post Permission Controller（PPC）。
@@ -93,6 +95,29 @@ class PostPermissionController {
 	public function checkEdit( array $post ): void {
 		$this->requireLogin();
 		$this->guardCanEditPost( $post );
+	}
+
+	/**
+	 * 原文已有待审副本时禁止编辑装载，引导改去副本（对齐插件 Wnd_PPC::check_revision）。
+	 *
+	 * 单独成方法而非塞进 checkEdit：checkEdit 还被状态表单与附件上传复用，
+	 * 那些场景装载原文不应被副本拦截；只有编辑数据入口调用本方法。
+	 * 命名对齐插件 Wnd_PPC::check_revision 与本类 checkEdit 系列。
+	 * 编辑副本自身时 post_parent 查不到子副本，不会误拦。
+	 * 完整编辑链接由 wkr_get_post_edit_url() 生成，前端只消费。
+	 *
+	 * @param int $postId 文章 ID
+	 * @return void 无返回值，存在待审副本抛 422 并附带编辑链接
+	 */
+	public function checkPendingRevision( int $postId ): void {
+		$revisionId = ( new PostService() )->findLatestRevisionId( $postId );
+
+		if ( $revisionId > 0 ) {
+			throw HttpException::validationError(
+				array( 'edit_url' => wkr_get_post_edit_url( $revisionId ) ),
+				__( 'Revision pending review', 'wkr' )
+			);
+		}
 	}
 
 	/**

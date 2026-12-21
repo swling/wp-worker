@@ -221,6 +221,19 @@ test( 'get_data 从 hash 单独读 type，不被 module_data 的 post_type 遮�
 	assertTrue( str_contains( $js, 'postId === 0 && requestedType && requestedType !== this.current_type' ), '编辑既有文章不受 hash 类型筛选干扰' );
 } );
 
+test( '原文已有待审副本时展示提示与副本编辑链接', function (): void {
+	$js = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
+
+	assertTrue( str_contains( $js, "String( error.errors.edit_url || '' )" ), '从错误里读后端回传的完整链接' );
+	assertFalse( str_contains( $js, "'?module=post/post-form&post_id=' + revisionId" ), '前端不拼链接形式' );
+
+	$modulePhp = (string) file_get_contents( dirname( __DIR__ ) . '/src/Api/Module/Post/PostForm.php' );
+	assertTrue( str_contains( $modulePhp, "( 'Re-edit', 'wkr' )" ), '链接文案走 i18n 下发' );
+
+	$template = (string) file_get_contents( dirname( __DIR__ ) . '/src/Api/ModuleVue/post/post-form-post.vue' );
+	assertTrue( str_contains( $template, '<a :href="link" target="_blank">{{ i18n.reedit }}</a>' ), '模板不显示裸 URL' );
+} );
+
 test( '外壳 hash 路由照搬插件：post-form 不参与模块去重，hash 变化一律重新 embed', function (): void {
 	$shell = (string) file_get_contents( dirname( __DIR__ ) . '/dashboard/dashboard.js' );
 

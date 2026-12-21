@@ -298,11 +298,14 @@ final class PostService extends AbstractService {
 	}
 
 	/**
-	 * 取原文最新一条 pending revision，没有返回 0。
+	 * 取原文最新一条待审副本，没有返回 0。
+	 *
+	 * 编辑装载据此拦下原文，提示改去编辑副本；插件 wnd_get_revision_id 同口径。
+	 *
 	 * @param int $sourcePostId 原文 ID
 	 * @return int revision ID，无副本为 0
 	 */
-	private function findLatestRevisionId( int $sourcePostId ): int {
+	public function findLatestRevisionId( int $sourcePostId ): int {
 		$rows = ( new Posts() )->select(
 			array(
 				'post_parent' => $sourcePostId,
