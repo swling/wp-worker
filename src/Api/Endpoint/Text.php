@@ -19,7 +19,7 @@ final class Text extends EndpointApi {
 
 	#[\Override]
 	protected function parseData( Request $request ): void {
-		$this->name = (string) ( $request->queryString( 'name' ) ?? 'worker' );
+		$this->name = (string) ( $request->getQueryString( 'name' ) ?? 'worker' );
 	}
 
 	#[\Override]

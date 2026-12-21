@@ -39,7 +39,7 @@ final class Option extends QueryApi {
 	 */
 	#[\Override]
 	protected function parseData( Request $request ): void {
-		$name = $request->queryString( 'name' );
+		$name = $request->getQueryString( 'name' );
 		if ( $name === null || trim( $name ) === '' ) {
 			throw HttpException::badRequest( 'invalid_option_name', 'option.name is required' );
 		}

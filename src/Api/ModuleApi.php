@@ -87,7 +87,7 @@ abstract class ModuleApi extends BaseApi {
 	 */
 	#[\Override]
 	final protected function process( Request $request ): mixed {
-		$this->args = $request->query();
+		$this->args = $request->getQuery();
 
 		return array(
 			'type'        => $this->type,

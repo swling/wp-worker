@@ -42,7 +42,7 @@ final class Response {
 	/**
 	 * @return int HTTP 状态码
 	 */
-	public function status(): int {
+	public function getStatus(): int {
 		return $this->status;
 	}
 

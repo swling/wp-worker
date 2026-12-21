@@ -52,7 +52,7 @@ final class Posts extends QueryApi {
 	#[\Override]
 	protected function parseData( Request $request ): void {
 		try {
-			$query   = $request->query();
+			$query   = $request->getQuery();
 			$context = (string) ( $query['context'] ?? '' );
 			$args    = PostsQueryParamsParser::parse( $query );
 			$args    = PostQueryPermission::applyQueryScope( $args, $context );

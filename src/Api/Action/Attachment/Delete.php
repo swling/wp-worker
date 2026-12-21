@@ -33,7 +33,7 @@ final class Delete extends ActionApiUser {
 	protected function checkUserAccess( Request $request ): void {
 		parent::checkUserAccess( $request );
 
-		$raw = $request->body( 'file_id', '0' );
+		$raw = $request->getBody( 'file_id', '0' );
 		if ( $raw === null || ! ctype_digit( $raw ) || (int) $raw <= 0 ) {
 			return;
 		}
@@ -60,7 +60,7 @@ final class Delete extends ActionApiUser {
 	 */
 	#[\Override]
 	protected function parseData( Request $request ): void {
-		$raw = (string) $request->body( 'file_id', '0' );
+		$raw = (string) $request->getBody( 'file_id', '0' );
 		if ( ! ctype_digit( $raw ) || (int) $raw <= 0 ) {
 			throw HttpException::validationError( array( 'file_id' => 'file_id is required' ) );
 		}

@@ -44,7 +44,7 @@ final class Post extends QueryApi {
 	 */
 	#[\Override]
 	protected function parseData( Request $request ): void {
-		$id = $request->queryString( 'id' );
+		$id = $request->getQueryString( 'id' );
 
 		if ( $id === null || $id === '' || ! ctype_digit( $id ) || (int) $id < 1 ) {
 			throw HttpException::badRequest( 'invalid_post_id', 'post id 必须为正整数' );

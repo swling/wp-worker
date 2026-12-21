@@ -21,8 +21,8 @@ final class Google extends SocialTokenApi {
 	 */
 	#[\Override]
 	protected function getOpenId(): string {
-		$idToken  = $this->request->body( 'idToken' );
-		$clientId = $this->request->body( 'clientId' );
+		$idToken  = $this->request->getBody( 'idToken' );
+		$clientId = $this->request->getBody( 'clientId' );
 
 		if ( ! $idToken ) {
 			throw HttpException::badRequest( 'invalid_social_input', 'idToken 参数缺失' );

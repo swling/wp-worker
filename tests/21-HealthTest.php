@@ -88,7 +88,7 @@ function healthResponse( ?CacheBackend $backend ): array {
 	$data    = is_array( $decoded ) && is_array( $decoded['data'] ?? null ) ? $decoded['data'] : array();
 
 	return array(
-		'status' => $response->status(),
+		'status' => $response->getStatus(),
 		'data'   => $data,
 	);
 }

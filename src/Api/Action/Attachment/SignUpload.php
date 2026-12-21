@@ -47,7 +47,7 @@ final class SignUpload extends ActionApiUser {
 	protected function checkUserAccess( Request $request ): void {
 		parent::checkUserAccess( $request );
 
-		$raw = $request->body( 'post_parent', '0' );
+		$raw = $request->getBody( 'post_parent', '0' );
 		if ( $raw === null || ! ctype_digit( $raw ) || (int) $raw === 0 ) {
 			return;
 		}
@@ -68,28 +68,28 @@ final class SignUpload extends ActionApiUser {
 	 */
 	#[\Override]
 	protected function parseData( Request $request ): void {
-		$this->extension = strtolower( (string) $request->body( 'extension', '' ) );
+		$this->extension = strtolower( (string) $request->getBody( 'extension', '' ) );
 		if ( preg_match( '/^[a-z0-9]{1,10}$/', $this->extension ) !== 1 ) {
 			throw HttpException::validationError( array( 'extension' => 'Invalid file extension' ) );
 		}
 
-		$this->mimeType = (string) $request->body( 'mime_type', '' );
+		$this->mimeType = (string) $request->getBody( 'mime_type', '' );
 		if ( preg_match( '#^[a-z0-9.+-]+/[a-z0-9.+-]+$#i', $this->mimeType ) !== 1 ) {
 			throw HttpException::validationError( array( 'mime_type' => 'Invalid MIME type' ) );
 		}
 
-		$md5 = (string) $request->body( 'md5', '' );
+		$md5 = (string) $request->getBody( 'md5', '' );
 		if ( $md5 !== '' && preg_match( '/^[0-9a-f]{32}$/i', $md5 ) !== 1 ) {
 			throw HttpException::validationError( array( 'md5' => 'Invalid file md5' ) );
 		}
 		$this->md5 = $md5;
 
 		// meta_key 允许为空：归属文章时正文图片不写 meta，防孤立校验在门面按归属规则判定。
-		$this->metaKey = (string) $request->body( 'meta_key', '' );
+		$this->metaKey = (string) $request->getBody( 'meta_key', '' );
 
-		$postParent       = (string) $request->body( 'post_parent', '0' );
+		$postParent       = (string) $request->getBody( 'post_parent', '0' );
 		$this->postParent = ctype_digit( $postParent ) ? (int) $postParent : 0;
-		$this->isPrivate  = in_array( $request->body( 'is_private', '' ), array( '1', 'true', 'yes' ), true );
+		$this->isPrivate  = in_array( $request->getBody( 'is_private', '' ), array( '1', 'true', 'yes' ), true );
 	}
 
 	/**

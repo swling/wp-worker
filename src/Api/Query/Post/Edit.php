@@ -53,7 +53,7 @@ final class Edit extends QueryApi {
 	protected function parseData( Request $request ): void {
 		Auth::requireUser( $request, $this->database );
 
-		$id = $request->queryString( 'id' );
+		$id = $request->getQueryString( 'id' );
 
 		if ( $id !== null && $id !== '' ) {
 			if ( ! ctype_digit( $id ) || (int) $id < 1 ) {
@@ -64,7 +64,7 @@ final class Edit extends QueryApi {
 			return;
 		}
 
-		$type = (string) ( $request->queryString( 'post_type' ) ?? '' );
+		$type = (string) ( $request->getQueryString( 'post_type' ) ?? '' );
 
 		if ( $type === '' ) {
 			$type = 'post';

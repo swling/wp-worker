@@ -146,12 +146,12 @@ final class Token {
 	private static function readRequestToken( Request $request ): ?string {
 		static::$bearerUsed = false;
 
-		$cookie = $request->cookie( Cookie::TOKEN_NAME );
+		$cookie = $request->getCookie( Cookie::TOKEN_NAME );
 		if ( $cookie !== null && $cookie !== '' ) {
 			return $cookie;
 		}
 
-		$header = $request->header( 'Authorization' );
+		$header = $request->getHeader( 'Authorization' );
 		if ( $header === null ) {
 			return null;
 		}

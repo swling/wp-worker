@@ -32,9 +32,9 @@ final class Logger {
 	 */
 	public static function setRequest( Request $request ): void {
 		$host = $_SERVER['HTTP_HOST'] ?? '';
-		$uri  = $_SERVER['REQUEST_URI'] ?? $request->path();
+		$uri  = $_SERVER['REQUEST_URI'] ?? $request->getPath();
 
-		static::$context = 'Request from ' . Request::clientIp() . '. @'
+		static::$context = 'Request from ' . Request::getClientIp() . '. @'
 			. ( is_scalar( $host ) ? (string) $host : '' )
 			. ( is_scalar( $uri ) ? (string) $uri : '' );
 	}

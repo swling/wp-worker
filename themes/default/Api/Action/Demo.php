@@ -21,7 +21,7 @@ final class Demo extends ActionApi {
 	 */
 	#[\Override]
 	protected function parseData( Request $request ): void {
-		$this->message = (string) ( $request->body( 'message', '' ) ?? '' );
+		$this->message = (string) ( $request->getBody( 'message', '' ) ?? '' );
 	}
 
 	/**

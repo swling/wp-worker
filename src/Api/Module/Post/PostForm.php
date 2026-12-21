@@ -61,7 +61,7 @@ class PostForm extends ModuleApiVue {
 			return;
 		}
 
-		$type = $this->normalizeType( (string) ( $request->queryString( 'post_type' ) ?? $request->queryString( 'type' ) ?? 'post' ) );
+		$type = $this->normalizeType( (string) ( $request->getQueryString( 'post_type' ) ?? $request->getQueryString( 'type' ) ?? 'post' ) );
 		if ( ! PostTypes::has( $type ) ) {
 			throw HttpException::badRequest( 'invalid_post_type', sprintf( __( 'Invalid post type: %s', 'wkr' ), $type ) );
 		}
@@ -162,7 +162,7 @@ class PostForm extends ModuleApiVue {
 	 * @return int 文章 ID，0 表示新建
 	 */
 	private function readPostId( Request $request ): int {
-		$raw = $request->queryString( 'post_id' ) ?? $request->queryString( 'id' ) ?? '';
+		$raw = $request->getQueryString( 'post_id' ) ?? $request->getQueryString( 'id' ) ?? '';
 		if ( $raw === '' || ! ctype_digit( $raw ) ) {
 			return 0;
 		}

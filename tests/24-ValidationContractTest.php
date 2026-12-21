@@ -48,7 +48,7 @@ test( 'validationError 经 toResponse 输出 error.errors 且 data 仍为 null',
 		array( 'post_title' => 'Title is required' ),
 		'Content validation failed'
 	)->toResponse();
-	assertSame( 422, $response->status() );
+	assertSame( 422, $response->getStatus() );
 
 	$body = validationResponseBody( $response );
 

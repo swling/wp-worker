@@ -48,7 +48,7 @@ final class Router {
 	 * @return Response 路由匹配后得到的响应
 	 */
 	public function dispatch( Request $request ): Response {
-		$segments = $this->parseSegments( $request->path() );
+		$segments = $this->parseSegments( $request->getPath() );
 
 		if ( $segments === array() ) {
 			return $this->notFound();

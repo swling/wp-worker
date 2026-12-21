@@ -87,7 +87,7 @@ final class PostStatusForm extends ModuleApiVue {
 	 * @return int 文章 ID，0 表示未传
 	 */
 	private function readPostId( Request $request ): int {
-		$raw = $request->queryString( 'post_id' ) ?? '';
+		$raw = $request->getQueryString( 'post_id' ) ?? '';
 		if ( $raw === '' || ! ctype_digit( $raw ) ) {
 			return 0;
 		}

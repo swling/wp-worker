@@ -42,7 +42,7 @@ final class PageRouter {
 	 * @return Response 页面 HTML 响应
 	 */
 	public function dispatch( Request $request ): Response {
-		$path = $request->path();
+		$path = $request->getPath();
 
 		if ( static::isAdminPath( $path ) ) {
 			return $this->renderAdmin( $request );
@@ -225,7 +225,7 @@ final class PageRouter {
 		$vars = static::makeVars(
 			$request,
 			'admin',
-			array( 'segments' => static::split( $request->path() ) ),
+			array( 'segments' => static::split( $request->getPath() ) ),
 			true
 		);
 		$vars['adminPath'] = static::ADMIN_PATH;
@@ -248,7 +248,7 @@ final class PageRouter {
 		$vars = static::makeVars(
 			$request,
 			'settings',
-			array( 'group' => $request->queryString( 'group', '' ) ?? '' ),
+			array( 'group' => $request->getQueryString( 'group', '' ) ?? '' ),
 			false
 		);
 		$vars['settingsPath'] = static::SETTINGS_PATH;
@@ -282,7 +282,7 @@ final class PageRouter {
 			'theme'   => Theme::getName(),
 			'isAdmin' => $isAdmin,
 			'route'   => array(
-				'path'   => $request->path(),
+				'path'   => $request->getPath(),
 				'type'   => $type,
 				'params' => $params,
 			),
@@ -296,7 +296,7 @@ final class PageRouter {
 	 * @throws HttpException 页码超出 MAX_PAGED 上限时抛出，由 Application 转成 400。
 	 */
 	private static function paged( Request $request ): int {
-		$raw = $request->queryString( 'paged', '1' );
+		$raw = $request->getQueryString( 'paged', '1' );
 
 		if ( $raw === null || ! ctype_digit( $raw ) ) {
 			return 1;

@@ -47,7 +47,7 @@ abstract class BaseApi {
 	 */
 	final public function handle( Request $request ): Response {
 		$this->checkMethod( $request );
-		if ( $request->method() === 'POST' && ! $request->isSameOrigin() ) {
+		if ( $request->getMethod() === 'POST' && ! $request->isSameOrigin() ) {
 			throw HttpException::forbidden( 'invalid_origin', '请求来源不被允许' );
 		}
 
@@ -100,7 +100,7 @@ abstract class BaseApi {
 	 * @return void 无返回值，方法不符抛 405
 	 */
 	protected function checkMethod( Request $request ): void {
-		if ( in_array( $request->method(), $this->methods, true ) ) {
+		if ( in_array( $request->getMethod(), $this->methods, true ) ) {
 			return;
 		}
 

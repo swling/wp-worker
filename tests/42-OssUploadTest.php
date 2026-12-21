@@ -425,7 +425,7 @@ test( '临时节点白名单校验在 action 层，Service 只执行签名', fun
 		// 准入判断在 checkAccess()，从请求读取而非用 validate() 里尚未解析的属性。
 		assertTrue( str_contains( $action, 'protected function checkAccess( Request $request ): void' ) );
 		assertTrue( str_contains( $action, "( new OssService() )->isDirectEndpoint( \$endpoint )" ) );
-		assertTrue( str_contains( $action, "body( 'endpoint', '' )" ) );
+		assertTrue( str_contains( $action, "getBody( 'endpoint', '' )" ) );
 	}
 } );
 

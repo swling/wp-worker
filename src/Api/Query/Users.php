@@ -44,7 +44,7 @@ final class Users extends QueryApi {
 	#[\Override]
 	protected function parseData( Request $request ): void {
 		try {
-			$args = UsersQueryParamsParser::parse( $request->query() );
+			$args = UsersQueryParamsParser::parse( $request->getQuery() );
 		} catch ( InvalidArgumentException $e ) {
 			throw HttpException::badRequest( 'invalid_query', $e->getMessage() );
 		}

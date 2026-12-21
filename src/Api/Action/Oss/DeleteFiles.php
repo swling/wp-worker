@@ -38,7 +38,7 @@ final class DeleteFiles extends ActionApi {
 	 */
 	#[\Override]
 	protected function checkAccess( Request $request ): void {
-		$endpoint = (string) $request->body( 'endpoint', '' );
+		$endpoint = (string) $request->getBody( 'endpoint', '' );
 		if ( $endpoint !== '' && ! ( new OssService() )->isDirectEndpoint( $endpoint ) ) {
 			throw HttpException::badRequest( 'oss_endpoint_not_allowed', 'This endpoint is not allowed' );
 		}
@@ -52,8 +52,8 @@ final class DeleteFiles extends ActionApi {
 	 */
 	#[\Override]
 	protected function parseData( Request $request ): void {
-		$this->provider = (string) ( $request->body( 'provider', '' ) ?? $request->body( 'oss_sp', '' ) );
-		$this->endpoint = (string) $request->body( 'endpoint', '' );
+		$this->provider = (string) ( $request->getBody( 'provider', '' ) ?? $request->getBody( 'oss_sp', '' ) );
+		$this->endpoint = (string) $request->getBody( 'endpoint', '' );
 		if ( $this->provider === '' || filter_var( $this->endpoint, FILTER_VALIDATE_URL ) === false ) {
 			throw HttpException::validationError( array( 'endpoint' => 'provider and endpoint are required' ) );
 		}

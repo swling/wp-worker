@@ -51,19 +51,19 @@ final class Request {
 	/**
 	 * @return string 请求方法，大写
 	 */
-	public function method(): string {
+	public function getMethod(): string {
 		return $this->method;
 	}
 
 	/**
 	 * @return string 请求路径
 	 */
-	public function path(): string {
+	public function getPath(): string {
 		return $this->path;
 	}
 
 	/** @return array<string, mixed> */
-	public function query(): array {
+	public function getQuery(): array {
 		return $this->query;
 	}
 
@@ -72,7 +72,7 @@ final class Request {
 	 * @param string $name 请求头名称，如 Authorization
 	 * @return ?string 请求头值，缺失或非标量返回 null
 	 */
-	public function header( string $name ): ?string {
+	public function getHeader( string $name ): ?string {
 		$key = 'HTTP_' . strtoupper( str_replace( '-', '_', $name ) );
 		$value = $_SERVER[ $key ] ?? null;
 
@@ -85,7 +85,7 @@ final class Request {
 	 * @return bool https 请求返回 true
 	 */
 	public function isSecure(): bool {
-		$forwarded = $this->header( 'X-Forwarded-Proto' );
+		$forwarded = $this->getHeader( 'X-Forwarded-Proto' );
 		if ( $forwarded !== null && $forwarded !== '' ) {
 			$parts = array_map( 'trim', explode( ',', $forwarded ) );
 
@@ -103,9 +103,9 @@ final class Request {
 	 * @return bool 来源缺失、同源或非浏览器请求返回 true
 	 */
 	public function isSameOrigin(): bool {
-		$source = $this->header( 'Origin' );
+		$source = $this->getHeader( 'Origin' );
 		if ( $source === null || $source === '' ) {
-			$source = $this->header( 'Referer' );
+			$source = $this->getHeader( 'Referer' );
 		}
 		if ( $source === null || $source === '' ) {
 			return true;
@@ -139,7 +139,7 @@ final class Request {
 	 * @param string $name cookie 名称
 	 * @return ?string cookie 值，缺失或非标量返回 null
 	 */
-	public function cookie( string $name ): ?string {
+	public function getCookie( string $name ): ?string {
 		$value = $_COOKIE[ $name ] ?? null;
 
 		return is_scalar( $value ) ? (string) $value : null;
@@ -152,7 +152,7 @@ final class Request {
 	 * 多 IP 取第一个，非法值回退 REMOTE_ADDR，都没有用 'cli' 保证键稳定。
 	 * @return string 客户端 IP，兼容 Cloudflare 反代
 	 */
-	public static function clientIp(): string {
+	public static function getClientIp(): string {
 		$cfIp  = $_SERVER['HTTP_CF_CONNECTING_IP'] ?? $_SERVER['CF-Connecting-IP'] ?? null;
 		$cfRay = $_SERVER['HTTP_CF_RAY'] ?? $_SERVER['CF-RAY'] ?? null;
 
@@ -175,7 +175,7 @@ final class Request {
 	 * @param ?string $default 缺省值
 	 * @return ?string 标量查询参数，非标量返回 $default
 	 */
-	public function queryString( string $key, ?string $default = null ): ?string {
+	public function getQueryString( string $key, ?string $default = null ): ?string {
 		$value = $this->query[ $key ] ?? $default;
 
 		return is_scalar( $value ) ? (string) $value : $default;
@@ -187,7 +187,7 @@ final class Request {
 	 * @param ?string $default 缺省值
 	 * @return ?string 标量请求体字段，非标量返回 $default
 	 */
-	public function body( string $key, ?string $default = null ): ?string {
+	public function getBody( string $key, ?string $default = null ): ?string {
 		$value = $this->body[ $key ] ?? $default;
 
 		return is_scalar( $value ) ? (string) $value : $default;
@@ -196,7 +196,7 @@ final class Request {
 	/**
 	 * 读取整个请求体，含数组等嵌套结构（如 meta、terms）。
 	 *
-	 * body() 仅取标量、非标量回退默认值；需要嵌套字段时由本访问器取出整包，
+	 * getBody() 仅取标量、非标量回退默认值；需要嵌套字段时由本访问器取出整包，
 	 * 与 query() 取整包查询参数对称。返回内部数组的只读快照。
 	 *
 	 * @return array<string, mixed> 解析后的请求体

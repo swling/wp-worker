@@ -183,7 +183,7 @@ test( '登出清 cookie 的属性包含过期与 Max-Age=0', function (): void {
 	$request = withCookie( null, static fn ( Request $r ): Request => $r );
 	$clear   = Cookie::forget( Response::json( array() ), $request );
 
-	assertSame( 200, $clear->status() );
+	assertSame( 200, $clear->getStatus() );
 
 	$reflection = new ReflectionProperty( Response::class, 'headers' );
 	$headers    = $reflection->getValue( $clear );
@@ -234,9 +234,9 @@ test( 'POST 拦截跨站来源，同源与服务器客户端放行', function ()
 			null,
 			'POST',
 			array( 'HTTP_ORIGIN' => 'https://worker.test', 'HTTPS' => 'on' )
-		)->status()
+		)->getStatus()
 	);
-	assertSame( 200, handleTestApi( CookieTestActionApi::class, null, 'POST' )->status() );
+	assertSame( 200, handleTestApi( CookieTestActionApi::class, null, 'POST' )->getStatus() );
 } );
 
 test( '登出必须携带有效令牌，未登录不发清 cookie 头', function (): void {
@@ -251,7 +251,7 @@ test( '登出必须携带有效令牌，未登录不发清 cookie 头', function
 	Token::configure( $config );
 	$response = handleTestApi( Logout::class, Token::signToken( 9 ), 'POST' );
 
-	assertSame( 200, $response->status() );
+	assertSame( 200, $response->getStatus() );
 	assertTrue( str_contains( responseHeaders( $response )['Set-Cookie'] ?? '', 'Max-Age=0' ) );
 } );
 

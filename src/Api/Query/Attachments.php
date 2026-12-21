@@ -54,11 +54,11 @@ final class Attachments extends QueryApi {
 	 */
 	#[\Override]
 	protected function parseData( Request $request ): void {
-		$type   = (string) $request->queryString( 'type', 'any' );
-		$status = (string) $request->queryString( 'status', 'any' );
-		$userId = (string) $request->queryString( 'user_id', 'any' );
-		$paged  = (string) $request->queryString( 'paged', '1' );
-		$number = $request->queryString( 'number' );
+		$type   = (string) $request->getQueryString( 'type', 'any' );
+		$status = (string) $request->getQueryString( 'status', 'any' );
+		$userId = (string) $request->getQueryString( 'user_id', 'any' );
+		$paged  = (string) $request->getQueryString( 'paged', '1' );
+		$number = $request->getQueryString( 'number' );
 
 		if ( $type !== 'any' && ! array_key_exists( $type, AttachmentsQuery::MIME_PREFIXES ) ) {
 			throw HttpException::badRequest( 'invalid_attachment_type', 'Invalid attachment type' );

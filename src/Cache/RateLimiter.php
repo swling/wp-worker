@@ -100,6 +100,6 @@ final class RateLimiter {
 	 * @return string 域名前缀 + IP + 路径构成的限流计数键
 	 */
 	private static function key( Request $request ): string {
-		return CacheBackendFactory::prefix() . 'rate:' . md5( Request::clientIp() . '|' . $request->path() );
+		return CacheBackendFactory::prefix() . 'rate:' . md5( Request::getClientIp() . '|' . $request->getPath() );
 	}
 }

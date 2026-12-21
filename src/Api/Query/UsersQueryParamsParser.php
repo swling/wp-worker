@@ -96,7 +96,7 @@ final class UsersQueryParamsParser {
 	/**
 	 * 把查询串参数转换成 UsersQuery 参数。
 	 *
-	 * @param array<string, mixed> $query 查询串参数，来自 Request::query()
+	 * @param array<string, mixed> $query 查询串参数，来自 Request::getQuery()
 	 * @return array<string, mixed> 已转换的查询参数；未知键被忽略
 	 */
 	public static function parse( array $query ): array {

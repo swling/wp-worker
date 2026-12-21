@@ -55,7 +55,7 @@ final class SignDirect extends ActionApi {
 	 */
 	#[\Override]
 	protected function checkAccess( Request $request ): void {
-		$endpoint = (string) $request->body( 'endpoint', '' );
+		$endpoint = (string) $request->getBody( 'endpoint', '' );
 		if ( $endpoint !== '' && ! ( new OssService() )->isDirectEndpoint( $endpoint ) ) {
 			throw HttpException::badRequest( 'oss_endpoint_not_allowed', 'This endpoint is not allowed' );
 		}
@@ -69,13 +69,13 @@ final class SignDirect extends ActionApi {
 	 */
 	#[\Override]
 	protected function parseData( Request $request ): void {
-		$this->method = strtoupper( (string) $request->body( 'method', 'PUT' ) );
+		$this->method = strtoupper( (string) $request->getBody( 'method', 'PUT' ) );
 		if ( ! in_array( $this->method, array( 'PUT', 'DELETE' ), true ) ) {
 			throw HttpException::validationError( array( 'method' => 'Unsupported method' ) );
 		}
 
-		$this->provider = (string) ( $request->body( 'provider', '' ) ?? $request->body( 'oss_sp', '' ) );
-		$this->endpoint = (string) $request->body( 'endpoint', '' );
+		$this->provider = (string) ( $request->getBody( 'provider', '' ) ?? $request->getBody( 'oss_sp', '' ) );
+		$this->endpoint = (string) $request->getBody( 'endpoint', '' );
 		if ( $this->provider === '' || filter_var( $this->endpoint, FILTER_VALIDATE_URL ) === false ) {
 			throw HttpException::validationError( array( 'endpoint' => 'provider and endpoint are required' ) );
 		}
@@ -104,7 +104,7 @@ final class SignDirect extends ActionApi {
 	 * @return void 无返回值，非法 URL 抛 422
 	 */
 	private function parseDeleteData( Request $request ): void {
-		$file = (string) $request->body( 'file', '' );
+		$file = (string) $request->getBody( 'file', '' );
 		$path = parse_url( $file, PHP_URL_PATH );
 		if ( ! is_string( $path ) || $path === '' || str_contains( $path, '..' ) ) {
 			throw HttpException::validationError( array( 'file' => 'Invalid file URL' ) );
@@ -120,13 +120,13 @@ final class SignDirect extends ActionApi {
 	 * @return void 无返回值，非法字段抛 422
 	 */
 	private function parsePutData( Request $request ): void {
-		$this->extension = strtolower( (string) $request->body( 'extension', '' ) );
-		$this->mimeType  = (string) $request->body( 'mime_type', '' );
+		$this->extension = strtolower( (string) $request->getBody( 'extension', '' ) );
+		$this->mimeType  = (string) $request->getBody( 'mime_type', '' );
 		if ( preg_match( '/^[a-z0-9]{1,10}$/', $this->extension ) !== 1 || $this->mimeType === '' ) {
 			throw HttpException::validationError( array( 'extension' => 'Invalid file extension or MIME type' ) );
 		}
 
-		$this->md5 = (string) $request->body( 'md5', '' );
+		$this->md5 = (string) $request->getBody( 'md5', '' );
 		if ( $this->md5 !== '' && preg_match( '/^[0-9a-f]{32}$/i', $this->md5 ) !== 1 ) {
 			throw HttpException::validationError( array( 'md5' => 'Invalid file md5' ) );
 		}

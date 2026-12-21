@@ -27,7 +27,7 @@ final class Health extends QueryApi {
 	 */
 	#[\Override]
 	protected function parseData( Request $request ): void {
-		$this->queryArgs = array( 'name' => $request->queryString( 'name', 'anonymous' ) );
+		$this->queryArgs = array( 'name' => $request->getQueryString( 'name', 'anonymous' ) );
 	}
 
 	/**

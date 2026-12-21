@@ -33,14 +33,14 @@ final class Cors {
 	 * @return bool 是否为 CORS 预检请求
 	 */
 	private static function isPreflight( Request $request ): bool {
-		if ( $request->method() !== 'OPTIONS' ) {
+		if ( $request->getMethod() !== 'OPTIONS' ) {
 			return false;
 		}
-		if ( $request->header( 'Origin' ) === null ) {
+		if ( $request->getHeader( 'Origin' ) === null ) {
 			return false;
 		}
 
-		return $request->header( 'Access-Control-Request-Method' ) !== null;
+		return $request->getHeader( 'Access-Control-Request-Method' ) !== null;
 	}
 
 	/**
@@ -53,12 +53,12 @@ final class Cors {
 		$response = static::apply( $request, $response );
 
 		// 浏览器在预检里声明实际要带的头与方法，原样回显即可，避免用固定列表限制扩展。
-		$headers = $request->header( 'Access-Control-Request-Headers' );
+		$headers = $request->getHeader( 'Access-Control-Request-Headers' );
 		if ( $headers !== null ) {
 			$response = $response->withHeader( 'Access-Control-Allow-Headers', $headers );
 		}
 
-		$method = $request->header( 'Access-Control-Request-Method' );
+		$method = $request->getHeader( 'Access-Control-Request-Method' );
 		if ( $method !== null ) {
 			$response = $response->withHeader( 'Access-Control-Allow-Methods', $method );
 		}
@@ -73,7 +73,7 @@ final class Cors {
 	 * @return Response 补上 CORS 响应头后的响应
 	 */
 	public static function apply( Request $request, Response $response ): Response {
-		if ( $request->header( 'Origin' ) === null ) {
+		if ( $request->getHeader( 'Origin' ) === null ) {
 			return $response;
 		}
 

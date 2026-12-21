@@ -530,7 +530,7 @@ test( '系统设置仅管理员可访问', function (): void {
 
 	$response = ( new PageRouter() )->dispatch( frontendRequest( PageRouter::SETTINGS_PATH, 'default' ) );
 
-	assertSame( 403, $response->status() );
+	assertSame( 403, $response->getStatus() );
 } );
 
 test( '语言来源按 GET、cookie、浏览器头、默认值依次解析', function (): void {
@@ -876,7 +876,7 @@ test( '页面模板缺失时正文与状态码都是 404', function (): void {
 		tempTheme( $theme, "<?php\nreturn [];\n" );
 		$response = frontendResponse( '/', $theme );
 
-		assertSame( 404, $response->status() );
+		assertSame( 404, $response->getStatus() );
 		assertSame( '<h1>404</h1>', responseBody( $response, false ) );
 	} finally {
 		if ( $previous === null ) {

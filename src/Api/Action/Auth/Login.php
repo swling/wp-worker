@@ -33,8 +33,8 @@ final class Login extends ActionApi {
 	 */
 	#[\Override]
 	protected function parseData( Request $request ): void {
-		$login    = $request->body( 'username' );
-		$password = $request->body( 'password' );
+		$login    = $request->getBody( 'username' );
+		$password = $request->getBody( 'password' );
 
 		if ( $login === null || $login === '' || $password === null || $password === '' ) {
 			throw HttpException::badRequest( 'invalid_credentials_input', 'username 与 password 不能为空' );

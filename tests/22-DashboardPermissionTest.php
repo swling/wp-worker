@@ -90,7 +90,7 @@ test( '面板未登录：loggedIn=false，外壳仍渲染 moduleHost（登录作
 	$response = dashboardPermissionResponse( null, false );
 	$body     = responseBody( $response );
 
-	assertSame( 200, $response->status() );
+	assertSame( 200, $response->getStatus() );
 	assertTrue( str_contains( $body, '"loggedIn":false' ) );
 	assertTrue( str_contains( $body, 'ref="moduleHost"' ) );
 } );
@@ -99,7 +99,7 @@ test( '令牌对应用户不存在时按未登录处理', function (): void {
 	$response = dashboardPermissionResponse( null, true );
 	$body     = responseBody( $response );
 
-	assertSame( 200, $response->status() );
+	assertSame( 200, $response->getStatus() );
 	assertTrue( str_contains( $body, '"loggedIn":false' ) );
 } );
 

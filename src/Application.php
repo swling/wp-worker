@@ -166,7 +166,7 @@ final class Application {
 			// 旧代码习惯直接引用全局 $wpdb；建连失败等异常统一走下面的兜底。
 			$GLOBALS['wpdb'] = $database->wpdb();
 
-			if ( static::isApiPath( $request->path(), $this->config->apiOnly ) ) {
+			if ( static::isApiPath( $request->getPath(), $this->config->apiOnly ) ) {
 				return ( new Router( $database, $this->config->apiOnly ) )->dispatch( $request );
 			}
 
