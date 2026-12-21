@@ -26,7 +26,7 @@ function databaseSchemaFixture(): Wpdb {
 }
 
 test( '表清单为原生 12 张加插件 7 张，共 19 张', static function (): void {
-	$properties = DatabaseSchema::properties();
+	$properties = DatabaseSchema::getProperties();
 
 	assertSame( 19, count( $properties ) );
 	assertSame(
@@ -43,9 +43,9 @@ test( '表清单为原生 12 张加插件 7 张，共 19 张', static function (
 
 test( '建表语句替换表名与字符集，占位符不残留', static function (): void {
 	$wpdb       = databaseSchemaFixture();
-	$statements = DatabaseSchema::statements( $wpdb );
+	$statements = DatabaseSchema::getStatements( $wpdb );
 
-	assertSame( DatabaseSchema::properties(), array_keys( $statements ) );
+	assertSame( DatabaseSchema::getProperties(), array_keys( $statements ) );
 
 	foreach ( $statements as $property => $sql ) {
 		assertTrue( str_starts_with( $sql, 'CREATE TABLE' ), $property . ' 不是建表语句' );
@@ -57,7 +57,7 @@ test( '建表语句替换表名与字符集，占位符不残留', static functi
 } );
 
 test( '原生表原样保留关键字段与索引', static function (): void {
-	$statements = DatabaseSchema::statements( databaseSchemaFixture() );
+	$statements = DatabaseSchema::getStatements( databaseSchemaFixture() );
 
 	assertTrue( str_contains( $statements['posts'], 'KEY type_status_date (post_type,post_status,post_date,ID)' ) );
 	assertTrue( str_contains( $statements['users'], 'user_pass varchar(255)' ) );
@@ -67,7 +67,7 @@ test( '原生表原样保留关键字段与索引', static function (): void {
 } );
 
 test( '插件表原样保留字段与固定外键', static function (): void {
-	$statements = DatabaseSchema::statements( databaseSchemaFixture() );
+	$statements = DatabaseSchema::getStatements( databaseSchemaFixture() );
 
 	assertTrue( str_starts_with( $statements['wnd_auths'], 'CREATE TABLE IF NOT EXISTS' ) );
 	assertTrue( str_contains( $statements['wnd_transactions'], 'props json NOT NULL' ) );
@@ -109,5 +109,5 @@ test( '安装入口走浏览器：有数据中断、只建缺失表', static fun
 	assertTrue( str_contains( $source, '$wpdb->query( $sql )' ), '应经 $wpdb 逐条建表' );
 	// 只建缺失表：已存在的表跳过（不 DROP/改写）。
 	assertTrue( str_contains( $source, 'in_array( $property, $existing' ), '应跳过已存在表、只建缺失' );
-	assertTrue( str_contains( $source, 'DatabaseSchema::statements' ), '应使用统一声明' );
+	assertTrue( str_contains( $source, 'DatabaseSchema::getStatements' ), '应使用统一声明' );
 } );

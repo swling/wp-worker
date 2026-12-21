@@ -14,13 +14,17 @@ use function apply_filters;
  * 存词表域，展示层按两者调 __() 翻译。声明不含译文，因此状态表按主题构建一次即可，
  * 进程级复用。内置状态用 wkr 域，主题新增状态可指定自己的主题名作域。
  * 属性含义如下：
- * - label / text_domain：标签英文原文与翻译所用的词表域；
+ * - label：标签英文原文，展示方按 text_domain 调 __() 翻译；
+ * - text_domain：翻译词表域，内置状态为 wkr，主题新增状态可用自己的域名；
  * - public：前台可见，公开查询据此放行；
- * - private / protected / internal：私有、受保护、系统内部态，供消费者判断边界；
- * - show_in_admin_all_list：面板缺省查全部时纳入；
+ * - private：预留属性，私有态，当前无消费方；
+ * - protected：预留属性，受保护态，当前无消费方；
+ * - internal：预留属性，系统内部态，当前无消费方；
+ * - show_in_admin_all_list：面板缺省「全部」查询纳入；
  * - show_in_admin_status_list：面板状态筛选下拉展示；
  * - show_in_editor：编辑器状态下拉可选；
- * - writable：允许写入状态；publication：写入需要 publish_posts，public 状态自动归入发布态。
+ * - writable：允许作为写入目标状态；
+ * - publication：发布态，写入需 publish_posts，public 为真时自动归入发布态。
  */
 final class PostStatuses {
 	/**
@@ -34,7 +38,7 @@ final class PostStatuses {
 	 * 内置状态定义，主题声明在其上覆盖与拓展。
 	 * @return array<string, array<string, mixed>> 状态名到属性
 	 */
-	private static function builtin(): array {
+	private static function getBuiltin(): array {
 		return array(
 			'publish'    => array(
 				'label'                     => 'Published',
@@ -157,9 +161,9 @@ final class PostStatuses {
 			return static::$cache;
 		}
 
-		$declared = apply_filters( 'wkr_post_statuses', static::builtin() );
+		$declared = apply_filters( 'wkr_post_statuses', static::getBuiltin() );
 		if ( ! is_array( $declared ) ) {
-			$declared = static::builtin();
+			$declared = static::getBuiltin();
 		}
 
 		$result = array();
@@ -226,7 +230,7 @@ final class PostStatuses {
 	 * @param string $attribute 属性名
 	 * @return array<int, string> 命中的状态名
 	 */
-	private static function namesBy( string $attribute ): array {
+	private static function filterNamesBy( string $attribute ): array {
 		$names = array();
 
 		foreach ( static::getAll() as $name => $attributes ) {
@@ -240,22 +244,22 @@ final class PostStatuses {
 
 	/** @return array<int, string> 公开可查的状态名 */
 	public static function getPublicNames(): array {
-		return static::namesBy( 'public' );
+		return static::filterNamesBy( 'public' );
 	}
 
 	/** @return array<int, string> 面板缺省查全部时纳入的状态名 */
 	public static function getAdminNames(): array {
-		return static::namesBy( 'show_in_admin_all_list' );
+		return static::filterNamesBy( 'show_in_admin_all_list' );
 	}
 
 	/** @return array<int, string> 面板筛选下拉的状态名 */
 	public static function getFilterNames(): array {
-		return static::namesBy( 'show_in_admin_status_list' );
+		return static::filterNamesBy( 'show_in_admin_status_list' );
 	}
 
 	/** @return array<int, string> 编辑器下拉的状态名 */
 	public static function getEditorNames(): array {
-		return static::namesBy( 'show_in_editor' );
+		return static::filterNamesBy( 'show_in_editor' );
 	}
 
 	/**
@@ -274,12 +278,12 @@ final class PostStatuses {
 
 	/** @return array<int, string> 允许写入的状态名 */
 	public static function getWritableNames(): array {
-		return static::namesBy( 'writable' );
+		return static::filterNamesBy( 'writable' );
 	}
 
 	/** @return array<int, string> 需要 publish_posts 的发布态状态名 */
 	public static function getPublicationNames(): array {
-		return static::namesBy( 'publication' );
+		return static::filterNamesBy( 'publication' );
 	}
 
 	/**

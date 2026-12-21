@@ -81,7 +81,7 @@ try {
 
 	// 安全阀与逐表处理：本项目前缀下的表若已有行数据，立即中止以免损坏；否则只建缺失的表，
 	// 已存在的（空）表原样跳过，绝不 DROP 或改写。
-	$statements = DatabaseSchema::statements( $wpdb );
+	$statements = DatabaseSchema::getStatements( $wpdb );
 	$present    = (array) $wpdb->get_col( 'SHOW TABLES' );
 	$existing   = DatabaseSchema::findExisting( $wpdb, $present );
 

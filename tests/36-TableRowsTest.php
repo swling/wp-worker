@@ -65,7 +65,7 @@ function rowDefaults( string $class ): array {
 test( 'DatabaseSchema 每张表都有 Row 子类，表名与声明一致', static function (): void {
 	$classes = tableRowClasses();
 
-	assertSame( DatabaseSchema::properties(), array_keys( $classes ), '映射应覆盖全部声明表且顺序一致' );
+	assertSame( DatabaseSchema::getProperties(), array_keys( $classes ), '映射应覆盖全部声明表且顺序一致' );
 
 	foreach ( $classes as $table => $class ) {
 		assertTrue( class_exists( $class ), $table . ' 的子类无法加载' );

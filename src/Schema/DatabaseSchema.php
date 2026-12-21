@@ -369,7 +369,7 @@ SQL;
 	 * 全部属性名，顺序即建表顺序。
 	 * @return array<int, string> $wpdb 属性名列表
 	 */
-	public static function properties(): array {
+	public static function getProperties(): array {
 		return array_keys( static::TABLES );
 	}
 
@@ -380,7 +380,7 @@ SQL;
 	 * @return void 无返回值
 	 */
 	public static function register( Wpdb $wpdb ): void {
-		foreach ( static::properties() as $property ) {
+		foreach ( static::getProperties() as $property ) {
 			if ( $wpdb->{$property} === '' ) {
 				$wpdb->{$property} = $wpdb->prefix . $property;
 			}
@@ -392,7 +392,7 @@ SQL;
 	 * @param Wpdb $wpdb 当前连接的 $wpdb 兼容实例
 	 * @return array<string, string> 属性名到完整 CREATE TABLE 语句
 	 */
-	public static function statements( Wpdb $wpdb ): array {
+	public static function getStatements( Wpdb $wpdb ): array {
 		static::register( $wpdb );
 
 		$charset = $wpdb->get_charset_collate();
@@ -423,7 +423,7 @@ SQL;
 
 		$result = array();
 
-		foreach ( static::properties() as $property ) {
+		foreach ( static::getProperties() as $property ) {
 			if ( in_array( $wpdb->{$property}, $presentTables, true ) ) {
 				$result[] = $property;
 			}
