@@ -309,14 +309,19 @@ test( '编辑不传状态默认 publish', function (): void {
 	assertSame( 'publish', ( new Posts() )->get( (int) $body['data']['ID'] )['post_status'] );
 } );
 
-test( 'post/insert 成功回传详情链接，revision 保存不回传', function (): void {
+test( 'post/insert 公开状态回传详情链接，非公开状态回传预览链接', function (): void {
 	$database = postActionFixture( array( 7 => array( 'editor' ) ) );
 	$created  = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'post_title' => 'News', 'post_status' => 'publish' ) ) );
 
 	assertSame( 200, $created['status'] );
 	assertSame( '/post/' . $created['data']['ID'], $created['data']['post_url'] );
 
-	// 作者无发布权限时更新已发布文章会存为副本，副本前台无详情页，不回传链接。
+	// 提交待审内容回传带 preview 的链接，供作者或管理员查看。
+	$pending = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'post_title' => 'Draft', 'post_status' => 'pending' ) ) );
+	assertSame( 200, $pending['status'] );
+	assertSame( '/post/' . $pending['data']['ID'] . '?preview=true', $pending['data']['post_url'] );
+
+	// 作者无发布权限时更新已发布文章存为副本，用原文类型段 + 副本 ID 生成预览链接。
 	$revisionDatabase = postActionFixture(
 		array( 7 => array( 'author' ) ),
 		array( array( 'ID' => 101, 'post_title' => 'Live', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
@@ -324,7 +329,7 @@ test( 'post/insert 成功回传详情链接，revision 保存不回传', functio
 	$revision = postAction( $revisionDatabase, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_title' => 'Changed' ) ) );
 
 	assertSame( 200, $revision['status'] );
-	assertFalse( isset( $revision['data']['post_url'] ) );
+	assertSame( '/post/' . $revision['data']['ID'] . '?preview=true', $revision['data']['post_url'] );
 } );
 
 test( '作者请求 future 降级为 pending，不产生定时发布', function (): void {
@@ -814,6 +819,7 @@ test( 'editor 编辑 revision 仍保持 pending，原文不变，发布须走 up
 	assertSame( 'Editor tweak', ( new Posts() )->get( $revisionId )['post_title'] );
 	assertSame( 'Live', ( new Posts() )->get( 101 )['post_title'] );
 	assertSame( 'publish', ( new Posts() )->get( 101 )['post_status'] );
+	assertSame( '/post/' . $revisionId . '?preview=true', $edited['data']['post_url'] );
 
 	// 应用修改仍须走 update-status 审核，正文恢复到原文、副本删除。
 	$review = postAction( $database, '/api/action/post/update-status', 8, array( 'post' => array( 'ID' => (string) $revisionId, 'post_status' => 'publish' ) ) );

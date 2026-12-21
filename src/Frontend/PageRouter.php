@@ -6,6 +6,7 @@ namespace App\Frontend;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Http\Response;
+use App\Permission\PostQueryPermission;
 use App\Schema\ContentSchema;
 use App\Schema\Taxonomies;
 
@@ -29,6 +30,9 @@ final class PageRouter {
 
 	private readonly ContentResolver $resolver;
 
+	/** 本次请求是否预览非公开内容，分发时判定一次供鉴权复用。 */
+	private bool $preview = false;
+
 	/**
 	 * @param ?ContentResolver $resolver 数据查询封装，缺省按当前连接创建
 	 */
@@ -42,6 +46,9 @@ final class PageRouter {
 	 * @return Response 页面 HTML 响应
 	 */
 	public function dispatch( Request $request ): Response {
+		$this->preview = static::isPreview( $request );
+		$this->resolver->setPreview( $this->preview );
+
 		$path = $request->getPath();
 
 		if ( static::isAdminPath( $path ) ) {
@@ -123,6 +130,10 @@ final class PageRouter {
 			return null;
 		}
 
+		if ( ! static::canView( $post, $this->preview ) ) {
+			return null;
+		}
+
 		return $this->renderSingle( $request, (string) $post['post_type'], array( 'slug' => $slug ), $post );
 	}
 
@@ -183,6 +194,10 @@ final class PageRouter {
 		$post = $this->resolver->getPost( $postType, $ident );
 
 		if ( $post === null ) {
+			return null;
+		}
+
+		if ( ! static::canView( $post, $this->preview ) ) {
 			return null;
 		}
 
@@ -321,6 +336,31 @@ final class PageRouter {
 				'params' => $params,
 			),
 		);
+	}
+
+	/**
+	 * 是否请求预览：仅认 preview=true，其余取值按普通请求处理。
+	 * @param Request $request 当前请求
+	 * @return bool 是否预览请求
+	 */
+	private static function isPreview( Request $request ): bool {
+		return $request->getQueryString( 'preview' ) === 'true';
+	}
+
+	/**
+	 * 预览查看权限：公开状态人人可读，非公开状态仅作者或管理角色可读。
+	 * 非预览请求已在查询阶段限定公开状态，这里直接放行，避免重复裁决。
+	 *
+	 * @param array<string, mixed> $post 命中的文章行
+	 * @param bool $preview 是否预览请求
+	 * @return bool 允许查看返回 true
+	 */
+	private static function canView( array $post, bool $preview ): bool {
+		if ( ! $preview ) {
+			return true;
+		}
+
+		return PostQueryPermission::canReadPost( $post );
 	}
 
 	/**

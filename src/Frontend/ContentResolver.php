@@ -45,6 +45,9 @@ final class ContentResolver {
 	/** 列表查询按需创建的缓存实例，单条查询不持有。 */
 	private ?QueryCache $queryCache = null;
 
+	/** 是否预览非公开内容；由页面路由按请求设置一次，本类每请求一个实例。 */
+	private bool $preview = false;
+
 	/**
 	 * 从 $GLOBALS['wpdb'] 取当前域名的连接，与查询类保持一致。
 	 */
@@ -55,7 +58,20 @@ final class ContentResolver {
 	}
 
 	/**
-	 * 按 post_type 与已经主题声明校验过的标识查一篇公开内容。
+	 * 设置本次请求是否预览非公开内容；页面路由在分发前调用一次。
+	 *
+	 * @param bool $preview 是否预览
+	 * @return void 无返回值
+	 */
+	public function setPreview( bool $preview ): void {
+		$this->preview = $preview;
+	}
+
+	/**
+	 * 按 post_type 与已经主题声明校验过的标识查一篇内容。
+	 *
+	 * 预览模式放宽状态与类型过滤：原文类型段 + revision 的 ID 命中待审副本，
+	 * 权限由调用方用 canReadPost() 对象级裁决，本方法只负责取行。
 	 *
 	 * @param string $postType 内容类型
 	 * @param array{param: string, field: string, value: int|string} $ident Permalink::resolve() 的结果
@@ -64,16 +80,20 @@ final class ContentResolver {
 	public function getPost( string $postType, array $ident ): ?array {
 		$where = array(
 			$ident['field'] => $ident['value'],
-			'post_type'     => $postType,
-			'post_status'   => PostQueryPermission::publicStatuses(),
+			'post_type'     => $this->preview ? array( $postType, 'revision' ) : $postType,
 		);
+
+		if ( ! $this->preview ) {
+			$where['post_status'] = PostQueryPermission::publicStatuses();
+		}
 
 		return $this->posts->find( $where );
 	}
 
 	/**
-	 * 按 post_name 查根目录页面，可在主题声明的多个根类型中匹配一篇公开内容。
+	 * 按 post_name 查根目录页面，可在主题声明的多个根类型中匹配一篇内容。
 	 * 多个根类型用了同一个 slug 时按发布日期倒序取最新一篇，避免结果依赖数据库返回顺序。
+	 * 预览模式放宽状态与类型过滤，revision 用自身的 post_name 命中待审副本。
 	 *
 	 * @param array<int, string> $postTypes 主题声明为根目录的内容类型
 	 * @param string $slug URL 中的 post_name
@@ -84,14 +104,17 @@ final class ContentResolver {
 			return null;
 		}
 
-		return $this->posts->find(
-			array(
-				'post_name'   => $slug,
-				'post_type'   => $postTypes,
-				'post_status' => PostQueryPermission::publicStatuses(),
-				'ORDER'       => array( 'post_date' => 'DESC' ),
-			)
+		$where = array(
+			'post_name' => $slug,
+			'post_type' => $this->preview ? array_merge( $postTypes, array( 'revision' ) ) : $postTypes,
+			'ORDER'     => array( 'post_date' => 'DESC' ),
 		);
+
+		if ( ! $this->preview ) {
+			$where['post_status'] = PostQueryPermission::publicStatuses();
+		}
+
+		return $this->posts->find( $where );
 	}
 
 	/**

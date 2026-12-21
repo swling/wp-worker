@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 use App\Frontend\PageRouter;
 use App\Frontend\Permalink;
+use App\Permission\PostQueryPermission;
 use App\Schema\Taxonomies;
 
 /**
@@ -20,6 +21,29 @@ use App\Schema\Taxonomies;
  */
 function wkr_get_permalink( array $post ): string {
 	return Permalink::url( (string) ( $post['post_type'] ?? '' ), $post );
+}
+
+/**
+ * 取提交后的可查看链接：公开状态用普通详情 URL，非公开状态附 ?preview=true
+ * 供作者或管理员查看。revision 未声明 URL 段，用原文类型段与自身标识拼链接。
+ *
+ * @param array<string, mixed> $post 已写入的文章行
+ * @param string $segmentType 生成 URL 段用的内容类型；revision 传原文类型
+ * @return string 相对 URL；类型未声明或标识缺失时返回空串
+ */
+function wkr_get_post_preview_url( array $post, string $segmentType = '' ): string {
+	$type = $segmentType !== '' ? $segmentType : (string) ( $post['post_type'] ?? '' );
+	$url  = Permalink::url( $type, $post );
+
+	if ( $url === '' ) {
+		return '';
+	}
+
+	if ( in_array( (string) ( $post['post_status'] ?? '' ), PostQueryPermission::publicStatuses(), true ) ) {
+		return $url;
+	}
+
+	return $url . '?preview=true';
 }
 
 /**

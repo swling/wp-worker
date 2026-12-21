@@ -10,7 +10,7 @@ use App\Permission\PostPermissionController;
 use App\Service\PostService;
 use App\Service\PostWriteData;
 use function __;
-use function wkr_get_permalink;
+use function wkr_get_post_preview_url;
 
 /**
  * POST /api/action/post/insert
@@ -123,8 +123,14 @@ final class Insert extends ActionApiPost {
 		}
 
 		if ( $this->deferRevision ) {
-			// 副本是待审态，前台无详情页，不返回链接。
-			return array( 'ID' => $service->saveRevision( $this->id, $serviceData, $this->post ) );
+			// 副本是待审态，用原文类型段 + 副本 ID 生成预览链接，供作者或管理员查看。
+			$revisionId = $service->saveRevision( $this->id, $serviceData, $this->post );
+			$revision   = ( new Posts() )->get( $revisionId );
+
+			return array(
+				'ID'       => $revisionId,
+				'post_url' => $revision === null ? '' : wkr_get_post_preview_url( $revision, (string) $this->post['post_type'] ),
+			);
 		}
 
 		$service->update( $this->id, $serviceData, $this->post );
@@ -134,17 +140,28 @@ final class Insert extends ActionApiPost {
 
 	/**
 	 * 写成功后的响应：文章 ID 与详情链接，供前端提示"查看文章"。
-	 * 读回写入后的行取 permalink，slug 由服务端生成或去重后可能与提交值不同。
+	 * 读回写入后的行取链接，slug 由服务端生成或去重后可能与提交值不同；
+	 * 非公开状态附 ?preview=true，作者或管理员点开即可预览。
 	 *
 	 * @param int $postId 文章 ID
 	 * @return array<string, mixed> 含 ID 与 post_url 的响应数据
 	 */
 	private function buildPostResult( int $postId ): array {
 		$post = ( new Posts() )->get( $postId );
+		if ( $post === null ) {
+			return array( 'ID' => $postId, 'post_url' => '' );
+		}
+
+		$segmentType = (string) $post['post_type'];
+		if ( $segmentType === 'revision' ) {
+			// 编辑副本的 URL 段取原文类型，标识仍用副本自身。
+			$source      = ( new Posts() )->get( (int) $post['post_parent'] );
+			$segmentType = $source === null ? '' : (string) $source['post_type'];
+		}
 
 		return array(
 			'ID'       => $postId,
-			'post_url' => $post === null ? '' : wkr_get_permalink( $post ),
+			'post_url' => wkr_get_post_preview_url( $post, $segmentType ),
 		);
 	}
 

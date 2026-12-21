@@ -205,8 +205,21 @@ function responseBody( Response $response, bool $stripDebug = true ): string {
 	return (string) $body;
 }
 
-function frontendBody( string $uri, string $theme = 'default', bool $stripDebug = true, array $query = array() ): string {
-	return responseBody( frontendResponse( $uri, $theme, array( 'query' => $query ) ), $stripDebug );
+function frontendBody( string $uri, string $theme = 'default', bool $stripDebug = true, array $query = array(), array $rows = array() ): string {
+	return responseBody( frontendResponse( $uri, $theme, array( 'query' => $query, 'rows' => $rows ) ), $stripDebug );
+}
+
+/**
+ * 给前端请求注入指定角色的登录身份，角色从独立内存库写入；
+ * 用鉴权令牌解析后清掉请求头，身份留在 Auth 请求级缓存供后续 current_user_can 使用。
+ * 用例结束后需自行 Auth::clearCurrentUser() 清理。
+ *
+ * @param array<int, string> $roles 角色名列表
+ * @return void 无返回值
+ */
+function frontendIdentity( array $roles ): void {
+	$fixture = permissionFunctionFixture( $roles );
+	resolvePermissionIdentity( $fixture[1] );
 }
 
 test( '首页命中当前主题模板并输出最新文章，条数按主题配置', function (): void {
@@ -413,6 +426,57 @@ test( 'URL 第一段可映射，旧段名不再命中详情', function (): void 
 		} else {
 			$_SERVER['WKR_THEME'] = $previous;
 		}
+	}
+} );
+
+test( 'preview 查看非公开内容：匿名不可见，作者本人与管理员可见', function (): void {
+	// 未登录：即使带 preview 也看不了 draft（ID=4，作者 3）。
+	Auth::clearCurrentUser();
+	assertTrue( str_contains( frontendBody( '/post/4', 'default', true, array( 'preview' => 'true' ) ), 'default · 404' ) );
+	assertTrue( str_contains( frontendBody( '/post/4' ), 'default · 404' ) );
+
+	// 作者本人（user 7）预自己的 draft：注入一个作者 7 的 draft，preview 可见、不带参数不可见。
+	frontendIdentity( array( 'author' ) );
+	try {
+		$rows = array(
+			'posts' => array(
+				array( 'ID' => 300, 'post_title' => 'Own Draft', 'post_author' => 7, 'post_name' => 'own-draft', 'post_type' => 'post', 'post_status' => 'draft' ),
+			),
+		);
+		$body = frontendBody( '/post/300', 'default', true, array( 'preview' => 'true' ), $rows );
+		assertTrue( str_contains( $body, 'title: Own Draft' ) );
+		assertTrue( str_contains( frontendBody( '/post/300', 'default', true, array(), $rows ), 'default · 404' ) );
+
+		// 他人 draft（作者 3）即使是作者角色也不可预览。
+		assertTrue( str_contains( frontendBody( '/post/4', 'default', true, array( 'preview' => 'true' ), $rows ), 'default · 404' ) );
+	} finally {
+		Auth::clearCurrentUser();
+	}
+
+	// 管理员（editor 持 manage_others）可预览任意作者的 draft。
+	frontendIdentity( array( 'editor' ) );
+	try {
+		$body = frontendBody( '/post/4', 'default', true, array( 'preview' => 'true' ) );
+		assertTrue( str_contains( $body, 'title: Draft Alpha' ) );
+	} finally {
+		Auth::clearCurrentUser();
+	}
+} );
+
+test( 'preview 用原文类型段 + revision ID 查看待审副本', function (): void {
+	frontendIdentity( array( 'editor' ) );
+	try {
+		// 原文 post 1 是 publish，副本 ID 用原文类型段 /post/301 定位。
+		$rows = array(
+			'posts' => array(
+				array( 'ID' => 301, 'post_title' => 'Pending Revision', 'post_author' => 2, 'post_name' => 'pending-revision', 'post_type' => 'revision', 'post_status' => 'pending', 'post_parent' => 1 ),
+			),
+		);
+		$body = frontendBody( '/post/301', 'default', true, array( 'preview' => 'true' ), $rows );
+		assertTrue( str_contains( $body, 'title: Pending Revision' ) );
+		assertTrue( str_contains( frontendBody( '/post/301', 'default', true, array(), $rows ), 'default · 404' ) );
+	} finally {
+		Auth::clearCurrentUser();
 	}
 } );
 
