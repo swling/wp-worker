@@ -1,9 +1,13 @@
 /**
  * @link https://www.tiny.cloud/docs/ui-components/dialog/#dialogdataandstate
- * 自定义图片插件：随编辑器按需加载，依赖公共层已提供 wkr_upload_attachment / wkr_request_api。
+ * 自定义图片插件：随编辑器按需加载，依赖公共层已提供 wkr_upload_attachment / wkr_request_api / wkr_format_api_error。
  */
 tinymce.PluginManager.add('wkrimage', function (editor, url) {
 	let config = editor.getParam('wkr_config');
+	let showError = function (error) {
+		let text = (error && error.message) ? wkr_format_api_error(error) : 'Upload failed';
+		editor.windowManager.alert(text);
+	};
 	let openDialog = function () {
 		return editor.windowManager.open({
 			title: '',
@@ -54,34 +58,41 @@ tinymce.PluginManager.add('wkrimage', function (editor, url) {
 
 				// 上传文件
 				let file = data.fileinput[0];
-				const { width, height } = await getImageSizeFromFile(file);
+				if (!file) {
+					return false;
+				}
+				try {
+					const { width, height } = await getImageSizeFromFile(file);
 
-				if (config.oss_direct_upload) {
-					let sign_data = {
-						'post_parent': config.post_parent,
-					};
-					let file_info = await wkr_upload_attachment(file, sign_data);
-					if (file_info) {
-						img.src = file_info.url;
-						img.dataset.id = file_info.id;
-						img.width = width;
-						img.height = height;
-						img.loading = 'lazy';
-					}
-				} else {
-					let formdata = new FormData();
-					formdata.append('wkr_file', file);
-					formdata.append('post_parent', config.post_parent);
+					if (config.oss_direct_upload) {
+						let sign_data = {
+							'post_parent': config.post_parent,
+						};
+						let file_info = await wkr_upload_attachment(file, sign_data);
+						if (file_info) {
+							img.src = file_info.url;
+							img.dataset.id = file_info.id;
+							img.width = width;
+							img.height = height;
+							img.loading = 'lazy';
+						}
+					} else {
+						let formdata = new FormData();
+						formdata.append('wkr_file', file);
+						formdata.append('post_parent', config.post_parent);
 
-					// 本地上传预留：后端端点尚未实现，此处保留分支，改用 fetch 对齐项目 HTTP 栈。
-					let file_info = await wkr_upload_to_local_server(formdata, config.upload_url);
-					if (file_info) {
-						img.src = file_info.url;
-						img.dataset.id = file_info.id;
-						img.width = width;
-						img.height = height;
-						img.loading = 'lazy';
+						// 本地上传预留：后端端点尚未实现，此处保留分支，改用 fetch 对齐项目 HTTP 栈。
+						let file_info = await wkr_upload_to_local_server(formdata, config.upload_url);
+						if (file_info) {
+							img.src = file_info.url;
+							img.dataset.id = file_info.id;
+							img.width = width;
+							img.height = height;
+							img.loading = 'lazy';
+						}
 					}
+				} catch (error) {
+					showError(error);
 				}
 			},
 		});
@@ -95,8 +106,7 @@ tinymce.PluginManager.add('wkrimage', function (editor, url) {
 			});
 			const result = await response.json();
 			if (!response.ok || result.status <= 0) {
-				alert(result.msg || 'Upload failed');
-				return '';
+				throw new Error(result.msg || 'Upload failed');
 			}
 			return result.data;
 		}

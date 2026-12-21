@@ -452,3 +452,25 @@ test( '通用渲染器：富文本插图可关闭、autosave 按实例隔离、c
 	assertFalse( str_contains( $js, 'wkr-form-script' ) );
 	assertFalse( str_contains( $js, 'form.script' ) );
 } );
+
+test( 'wkrinit 上下文工具栏按 image 插件是否存在生成，关闭插图时不注册无效按钮', function (): void {
+	$dir = dirname( __DIR__ ) . '/assets/lib/tinymce/plugins/wkrinit/';
+	foreach ( array( 'plugin.js', 'plugin.min.js' ) as $file ) {
+		$js = (string) file_get_contents( $dir . $file );
+		assertTrue( str_contains( $js, "editor.options.get('plugins')" ) );
+		assertTrue( str_contains( $js, "'alignleft aligncenter alignright' + (hasImage ? ' image' : '')" ) );
+		assertFalse( str_contains( $js, "items: 'alignleft aligncenter alignright image'" ) );
+	}
+} );
+
+test( 'wkrimage 上传失败展示后端详细错误，不再静默丢弃异常', function (): void {
+	$dir = dirname( __DIR__ ) . '/assets/lib/tinymce/plugins/wkrimage/';
+	foreach ( array( 'plugin.js', 'plugin.min.js' ) as $file ) {
+		$js = (string) file_get_contents( $dir . $file );
+		assertTrue( str_contains( $js, 'wkr_format_api_error(error)' ) );
+		assertTrue( str_contains( $js, 'editor.windowManager.alert(text)' ) );
+		assertFalse( str_contains( $js, 'notificationManager.open' ) );
+		assertTrue( preg_match( '/onChange: async function[\s\S]*?try \{[\s\S]*?\} catch \(error\) \{\s*showError\(error\);/', $js ) === 1 );
+		assertFalse( str_contains( $js, 'window.alert(' ) );
+	}
+} );
