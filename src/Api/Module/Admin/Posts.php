@@ -3,24 +3,24 @@ declare( strict_types=1 );
 
 namespace App\Api\Module\Admin;
 
-use App\Api\Module\Posts;
+use App\Api\Module\Posts as PersonalPosts;
 use App\Http\HttpException;
 use App\Http\Request;
 
 use function is_administrator;
 
 /**
- * 管理员文章列表模块：GET /api/module/admin/admin-posts。
+ * 管理员文章列表模块：GET /api/module/admin/posts。
  *
- * 与「我的文章」（Posts）只差三处，故继承 Posts、只覆盖差异点：
+ * 与「我的文章」（PersonalPosts）只差三处，故继承该类、只覆盖差异点：
  * - 菜单：label/role/admin 门槛不同；
  * - 鉴权：按 admin 角色门槛隔离（editor 也持有 manage_others，必须按角色挡住，不能用能力判断）；
  * - 作者范围：覆盖 authorScope() 返回 null，可见全部作者；不固定 author。
- * 三组筛选、param 透传与 posts.vue 模板全部复用 Posts，不另存副本。
+ * 三组筛选、param 透传与 posts.vue 模板全部复用「我的文章」，不另存副本。
  */
-final class AdminPosts extends Posts {
+final class Posts extends PersonalPosts {
 	/**
-	 * 菜单声明：id 由类名约定为 admin/admin-posts（Router 拼 /api/module/admin/admin-posts）。
+	 * 菜单声明：id 由类名约定为 admin/posts（Router 拼 /api/module/admin/posts）。
 	 * role=admin 让菜单仅管理员可见；与 checkAccess 同门槛。
 	 * @return array<string, mixed>
 	 */
@@ -52,12 +52,12 @@ final class AdminPosts extends Posts {
 	}
 
 	/**
-	 * 模板复用 Posts：路径由 Posts 的模块路径推导，明确指向同一份 .vue，不写裸文件名。
+	 * 模板复用「我的文章」：路径由父类模块路径推导，明确指向同一份 .vue，不写裸文件名。
 	 * @return string 模板相对路径
 	 */
 	#[\Override]
 	protected function getTemplateRelPath(): string {
-		return Posts::getModulePath() . '.vue';
+		return PersonalPosts::getModulePath() . '.vue';
 	}
 
 	/**

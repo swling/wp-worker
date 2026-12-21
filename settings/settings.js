@@ -115,7 +115,7 @@
 
 	// 公共层封装 wkr_query / wkr_action 是 throw 模型：成功返回 data、失败抛出带 status/code 的错误。
 	async function loadConfig() {
-		const data = await wkr_query( 'config' );
+		const data = await wkr_query( 'admin/config' );
 
 		return data && typeof data === 'object' && data !== null ? data : {};
 	}
@@ -164,7 +164,7 @@
 
 						// 经 wkr_action 封装（自动拼 /api/action 基址、JSON 体承载 config 分区）；
 						// throw 模型：失败抛出带 status/code 的错误，由下面 catch 取 error.message 显示。
-						await wkr_action( 'config/update', { config: value } );
+						await wkr_action( 'admin/update-config', { config: value } );
 
 						this.message = String( config.savedText || 'Saved' );
 					} catch ( error ) {

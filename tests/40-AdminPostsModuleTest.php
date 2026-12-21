@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-use App\Api\Module\Admin\AdminPosts;
+use App\Api\Module\Admin\Posts;
 use App\Frontend\DashboardMenu;
 use App\Http\Request;
 use App\Router;
@@ -43,60 +43,60 @@ function adminPostsDispatch( array $roles, string $path, bool $loggedIn = true )
 	return $body;
 }
 
-test( 'AdminPosts 继承 Posts，只覆盖菜单/鉴权/模板路径/作者范围四个差异点', function (): void {
-	$parent = get_parent_class( AdminPosts::class );
+test( '管理员文章模块继承「我的文章」，只覆盖菜单/鉴权/模板路径/作者范围四个差异点', function (): void {
+	$parent = get_parent_class( Posts::class );
 	assertSame( \App\Api\Module\Posts::class, $parent );
 
 	// 差异点均在本类声明；buildModuleData 与三组 tabs 不重复实现，直接继承。
 	$own = array_map(
 		static fn ( ReflectionMethod $m ): string => $m->getName(),
-		(new ReflectionClass( AdminPosts::class ))->getMethods( ReflectionMethod::IS_PROTECTED | ReflectionMethod::IS_PUBLIC )
+		(new ReflectionClass( Posts::class ))->getMethods( ReflectionMethod::IS_PROTECTED | ReflectionMethod::IS_PUBLIC )
 	);
-	$own = array_values( array_filter( $own, static fn ( string $name ): bool => ( new ReflectionMethod( AdminPosts::class, $name ) )->getDeclaringClass()->getName() === AdminPosts::class ) );
+	$own = array_values( array_filter( $own, static fn ( string $name ): bool => ( new ReflectionMethod( Posts::class, $name ) )->getDeclaringClass()->getName() === Posts::class ) );
 
 	assertContains( 'checkAccess', $own );
 	assertContains( 'getTemplateRelPath', $own );
 	assertContains( 'authorScope', $own );
-	assertFalse( in_array( 'buildModuleData', $own, true ), 'buildModuleData 应继承 Posts，不复制' );
+	assertFalse( in_array( 'buildModuleData', $own, true ), 'buildModuleData 应继承「我的文章」，不复制' );
 } );
 
-test( 'AdminPosts 命中多级路径后复用 posts.vue：module_data + 同一挂载点 + wkr_mount_vue', function (): void {
-	$body = adminPostsDispatch( array( 'administrator' ), '/api/module/admin/admin-posts' );
+test( '管理员文章模块命中多级路径后复用 posts.vue：module_data + 同一挂载点 + wkr_mount_vue', function (): void {
+	$body = adminPostsDispatch( array( 'administrator' ), '/api/module/admin/posts' );
 
 	assertTrue( str_contains( $body, '"status":200' ) );
 	assertTrue( str_contains( $body, '"type":"html"' ) );
-	assertTrue( str_contains( $body, '"request_url":"/api/module/admin/admin-posts"' ) );
+	assertTrue( str_contains( $body, '"request_url":"/api/module/admin/posts"' ) );
 	assertTrue( str_contains( $body, 'var module_data = ' ) );
-	// 模板复用 Posts 的 posts.vue：挂载点与 Filter 类名都是 posts.vue 原样，不另存副本。
+	// 模板复用「我的文章」的 posts.vue：挂载点与 Filter 类名都是 posts.vue 原样，不另存副本。
 	assertTrue( str_contains( $body, 'vue-posts-app' ) );
 	assertTrue( str_contains( $body, 'class App_Filter extends Filter' ) );
 	assertTrue( str_contains( $body, 'wkr_mount_vue' ) );
 	assertTrue( str_contains( $body, "wkr_query('posts'" ) );
-	assertFalse( is_file( dirname( __DIR__ ) . '/src/Api/ModuleVue/admin/admin-posts.vue' ), '不应存在模板副本' );
+	assertFalse( is_file( dirname( __DIR__ ) . '/src/Api/ModuleVue/admin/posts.vue' ), '不应存在模板副本' );
 } );
 
-test( '匿名访问 AdminPosts 返回 401', function (): void {
-	$body = adminPostsDispatch( array( 'administrator' ), '/api/module/admin/admin-posts', false );
+test( '匿名访问管理员文章模块返回 401', function (): void {
+	$body = adminPostsDispatch( array( 'administrator' ), '/api/module/admin/posts', false );
 
 	assertTrue( str_contains( $body, '"status":401' ) );
 	assertTrue( str_contains( $body, 'unauthorized' ) );
 } );
 
-test( 'author 与 editor 访问 AdminPosts 返回 403：editor 虽有 manage_others 仍按角色门槛挡住', function (): void {
-	$authorBody = adminPostsDispatch( array( 'author' ), '/api/module/admin/admin-posts' );
+test( 'author 与 editor 访问管理员文章模块返回 403：editor 虽有 manage_others 仍按角色门槛挡住', function (): void {
+	$authorBody = adminPostsDispatch( array( 'author' ), '/api/module/admin/posts' );
 	assertTrue( str_contains( $authorBody, '"status":403' ) );
 	assertTrue( str_contains( $authorBody, 'forbidden' ) );
 
-	$editorBody = adminPostsDispatch( array( 'editor' ), '/api/module/admin/admin-posts' );
+	$editorBody = adminPostsDispatch( array( 'editor' ), '/api/module/admin/posts' );
 	assertTrue( str_contains( $editorBody, '"status":403' ) );
 	assertTrue( str_contains( $editorBody, 'forbidden' ) );
 } );
 
-test( 'AdminPosts 的 module_data 不固定 author，固定 admin 上下文与缺省排序', function (): void {
+test( '管理员文章模块的 module_data 不固定 author，固定 admin 上下文与缺省排序', function (): void {
 	$fixture = permissionFunctionFixture( array( 'administrator' ) );
 	resolvePermissionIdentity( $fixture[1] );
 
-	$module = new AdminPosts( $fixture[1] );
+	$module = new Posts( $fixture[1] );
 	$method = new ReflectionMethod( $module, 'buildModuleData' );
 	$data   = $method->invoke( $module );
 
@@ -108,9 +108,9 @@ test( 'AdminPosts 的 module_data 不固定 author，固定 admin 上下文与�
 	assertSame( array( 'orderby', 'status', 'post_type' ), array_column( $data['tabs'], 'key' ) );
 } );
 
-test( 'AdminPosts 透传 hash 筛选参数，覆盖缺省排序', function (): void {
+test( '管理员文章模块透传 hash 筛选参数，覆盖缺省排序', function (): void {
 	$fixture = permissionFunctionFixture( array( 'administrator' ) );
-	$module  = new AdminPosts( $fixture[1] );
+	$module  = new Posts( $fixture[1] );
 
 	$html = $module->render(
 		array(),
@@ -127,26 +127,26 @@ test( 'AdminPosts 透传 hash 筛选参数，覆盖缺省排序', function (): v
 	assertFalse( array_key_exists( 'author', $data['param'] ) );
 } );
 
-test( 'AdminPosts 已进入菜单且 role=admin，仅管理员可见', function (): void {
-	assertSame( 'admin/admin-posts', AdminPosts::getModulePath() );
+test( '管理员文章模块已进入菜单且 role=admin，仅管理员可见', function (): void {
+	assertSame( 'admin/posts', Posts::getModulePath() );
 
 	$classes = DashboardMenu::coreClasses();
-	assertTrue( in_array( AdminPosts::class, $classes, true ) );
+	assertTrue( in_array( Posts::class, $classes, true ) );
 
-	$item = AdminPosts::getMenuItem();
-	assertSame( 'admin/admin-posts', $item['id'] );
+	$item = Posts::getMenuItem();
+	assertSame( 'admin/posts', $item['id'] );
 	assertSame( 'admin', $item['role'] );
 
 	// author 登录后菜单不含 admin 项；administrator 登录后包含。
 	$authorFixture = permissionFunctionFixture( array( 'author' ) );
 	resolvePermissionIdentity( $authorFixture[1] );
 	$authorIds = array_column( DashboardMenu::menu(), 'id' );
-	assertFalse( in_array( 'admin/admin-posts', $authorIds, true ) );
+	assertFalse( in_array( 'admin/posts', $authorIds, true ) );
 
 	$adminFixture = permissionFunctionFixture( array( 'administrator' ) );
 	resolvePermissionIdentity( $adminFixture[1] );
 	$adminIds = array_column( DashboardMenu::menu(), 'id' );
-	assertTrue( in_array( 'admin/admin-posts', $adminIds, true ) );
+	assertTrue( in_array( 'admin/posts', $adminIds, true ) );
 } );
 
 test( '管理员可查到全部作者的文章：query 层对 manage_others 放开作者范围', function (): void {

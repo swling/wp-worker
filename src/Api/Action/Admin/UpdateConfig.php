@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\Api\Action\Config;
+namespace App\Api\Action\Admin;
 
 use App\Api\ActionApiAdmin;
 use App\Http\HttpException;
@@ -9,12 +9,12 @@ use App\Http\Request;
 use function wkr_update_config;
 
 /**
- * POST /api/action/config/update
+ * POST /api/action/admin/update-config
  *
  * 写入插件配置，请求体 { config: { ... } }。option 名由 wkr_update_config()
  * 封装，前端不感知；管理员权限由基类裁决。
  */
-final class Update extends ActionApiAdmin {
+final class UpdateConfig extends ActionApiAdmin {
 	/** @var array<string, mixed> 待写入的配置 */
 	private array $config = array();
 

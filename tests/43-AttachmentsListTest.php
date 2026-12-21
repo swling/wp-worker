@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-use App\Api\Module\Admin\AdminAttachments;
+use App\Api\Module\Admin\Attachments as AdminAttachments;
 use App\Api\Module\Attachments;
 use App\Auth\Auth;
 use App\DB\Database;
@@ -149,15 +149,15 @@ test( 'Attachments 下发类型 tabs/i18n，user_id 固定当前用户且不受 
 } );
 
 test( 'AdminAttachments 按 admin 角色隔离，复用同一份模板并放开全部用户', function (): void {
-	$body = attachmentModuleDispatch( array( 'administrator' ), '/api/module/admin/admin-attachments' );
+	$body = attachmentModuleDispatch( array( 'administrator' ), '/api/module/admin/attachments' );
 
 	assertTrue( str_contains( $body, '"status":200' ) );
-	assertTrue( str_contains( $body, '"request_url":"/api/module/admin/admin-attachments"' ) );
+	assertTrue( str_contains( $body, '"request_url":"/api/module/admin/attachments"' ) );
 	assertTrue( str_contains( $body, 'vue-attachments-app' ) );
 	assertTrue( str_contains( $body, '\"user_id\":\"any\"' ) );
 	assertTrue( str_contains( $body, '\"is_manager\":1' ) );
 
-	$editor = attachmentModuleDispatch( array( 'editor' ), '/api/module/admin/admin-attachments' );
+	$editor = attachmentModuleDispatch( array( 'editor' ), '/api/module/admin/attachments' );
 	assertTrue( str_contains( $editor, '"status":403' ) );
 
 	assertSame( Attachments::class, get_parent_class( AdminAttachments::class ) );
@@ -170,7 +170,7 @@ test( '两个附件模块都进入菜单，管理员项带 admin 门槛', functi
 	assertTrue( in_array( AdminAttachments::class, $classes, true ) );
 
 	assertSame( 'attachments', Attachments::getModulePath() );
-	assertSame( 'admin/admin-attachments', AdminAttachments::getModulePath() );
+	assertSame( 'admin/attachments', AdminAttachments::getModulePath() );
 	assertSame( 'user', Attachments::getMenuItem()['role'] );
 	assertSame( 'admin', AdminAttachments::getMenuItem()['role'] );
 } );

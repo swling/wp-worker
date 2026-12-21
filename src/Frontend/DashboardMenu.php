@@ -3,9 +3,9 @@ declare( strict_types=1 );
 
 namespace App\Frontend;
 
-use App\Api\Module\Admin\AdminAttachments;
-use App\Api\Module\Admin\AdminPosts;
-use App\Api\Module\Attachments;
+use App\Api\Module\Admin\Attachments as AdminAttachments;
+use App\Api\Module\Admin\Posts as AdminPosts;
+use App\Api\Module\Attachments as PersonalAttachments;
 use App\Api\Module\Overview;
 use App\Api\Module\Permissions;
 use App\Api\Module\Posts;
@@ -33,7 +33,7 @@ final class DashboardMenu {
 			Overview::class,
 			Posts::class,
 			AdminPosts::class,
-			Attachments::class,
+			PersonalAttachments::class,
 			AdminAttachments::class,
 			Permissions::class,
 		);

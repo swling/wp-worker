@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\Api\Query;
+namespace App\Api\Query\Admin;
 
 use App\Api\QueryApi;
 use App\Http\HttpException;
@@ -11,7 +11,7 @@ use function is_user_logged_in;
 use function wkr_get_config;
 
 /**
- * GET /api/query/config
+ * GET /api/query/admin/config
  *
  * 读取插件配置，供系统设置页回填。配置可能含敏感项，只给管理员读取；
  * option 名由 wkr_get_config() 封装，前端不感知。单条查询不走缓存。

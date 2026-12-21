@@ -3,24 +3,24 @@ declare( strict_types=1 );
 
 namespace App\Api\Module\Admin;
 
-use App\Api\Module\Attachments;
+use App\Api\Module\Attachments as PersonalAttachments;
 use App\Http\HttpException;
 use App\Http\Request;
 
 use function is_administrator;
 
 /**
- * 管理员附件列表模块：GET /api/module/admin/admin-attachments。
+ * 管理员附件列表模块：GET /api/module/admin/attachments。
  *
- * 与「我的附件」（Attachments）只差三处，故继承 Attachments、只覆盖差异点：
+ * 与「我的附件」（PersonalAttachments）只差三处，故继承该类、只覆盖差异点：
  * - 菜单：label 与 admin 门槛不同；
- * - 鉴权：按 admin 角色门槛隔离（与 AdminPosts 同口径）；
+ * - 鉴权：按 admin 角色门槛隔离（与管理员文章模块同口径）；
  * - 查询范围：attachmentOwner() 返回 any，可见全部用户的附件。
  * 类型筛选、param 透传与 attachments.vue 模板全部复用，不另存副本。
  */
-final class AdminAttachments extends Attachments {
+final class Attachments extends PersonalAttachments {
 	/**
-	 * 菜单声明：id 由类名约定为 admin/admin-attachments。
+	 * 菜单声明：id 由类名约定为 admin/attachments。
 	 * @return array<string, mixed>
 	 */
 	public static function getMenuConfig(): array {
@@ -49,13 +49,13 @@ final class AdminAttachments extends Attachments {
 	}
 
 	/**
-	 * 模板复用 Attachments：路径由模块路径推导，明确指向同一份 .vue。
+	 * 模板复用「我的附件」：路径由父类模块路径推导，明确指向同一份 .vue。
 	 *
 	 * @return string 模板相对路径
 	 */
 	#[\Override]
 	protected function getTemplateRelPath(): string {
-		return Attachments::getModulePath() . '.vue';
+		return PersonalAttachments::getModulePath() . '.vue';
 	}
 
 	/**
