@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\Api\Action\Option;
+namespace App\Api\Action\Admin;
 
 use App\Api\ActionApiAdmin;
 use App\Http\HttpException;

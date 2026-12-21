@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\Api\Action\Option;
+namespace App\Api\Action\Admin;
 
 use App\Http\HttpException;
 use App\Http\Request;
@@ -9,13 +9,13 @@ use App\Service\OptionService;
 use InvalidArgumentException;
 
 /**
- * POST /api/action/option/delete
+ * POST /api/action/admin/delete-option
  *
  * 删除已存在的选项，请求体 { option: { name } }。
  * 未知选项名返回 400，缺 name 返回 422。
  * 存在性由 Service 裁决，本类只转换错误码。
  */
-final class Delete extends ActionApiOptionAdmin {
+final class DeleteOption extends ActionApiOptionAdmin {
 	/** @var string 选项名 */
 	private string $name = '';
 

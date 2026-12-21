@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\Api\Action\Option;
+namespace App\Api\Action\Admin;
 
 use App\Http\HttpException;
 use App\Http\Request;
@@ -9,21 +9,21 @@ use App\Service\OptionService;
 use InvalidArgumentException;
 
 /**
- * POST /api/action/option/insert
+ * POST /api/action/admin/update-option
  *
- * 新建选项：请求体 { option: { name, value, autoload } }。
- * 同名选项已存在属于参数错误 400；缺 name / value 返回 422。
- * autoload 取 WP 合法值，缺省 yes；存在性由 Service 裁决，本类只转换错误码。
+ * 更新已存在的选项，请求体 { option: { name, value, autoload } }。
+ * autoload 可选，提供时一并改写，不提供则保留原值；未知选项名 400，缺字段 422。
+ * 存在性由 Service 裁决，本类只转换错误码。
  */
-final class Insert extends ActionApiOptionAdmin {
+final class UpdateOption extends ActionApiOptionAdmin {
 	/** @var string 选项名 */
 	private string $name = '';
 
 	/** @var mixed 选项值，保留原始类型交给 Service */
 	private mixed $value = null;
 
-	/** @var string autoload 合法值 */
-	private string $autoload = 'yes';
+	/** @var ?string 未提供时为 null，表示保留原 autoload */
+	private ?string $autoload = null;
 
 	/**
 	 * 解析并校验选项字段，写入属性。
@@ -40,21 +40,21 @@ final class Insert extends ActionApiOptionAdmin {
 
 		$this->name     = $name;
 		$this->value    = $fields['value'];
-		$this->autoload = $this->getAutoloadValue( $fields, 'yes' );
+		$this->autoload = $this->getAutoloadValue( $fields );
 	}
 
 	/**
-	 * 写入选项。
-	 * @return array<string, mixed> 新选项 ID 与名称
+	 * 更新选项。
+	 * @return array<string, mixed> 选项名
 	 */
 	#[\Override]
 	protected function execute(): array {
 		try {
-			$id = ( new OptionService() )->insert( $this->name, $this->value, $this->autoload );
+			( new OptionService() )->update( $this->name, $this->value, $this->autoload );
 		} catch ( InvalidArgumentException $e ) {
-			throw HttpException::badRequest( 'option_exists', 'Option already exists' );
+			throw HttpException::badRequest( 'option_not_found', 'Option not found' );
 		}
 
-		return array( 'option_id' => $id, 'name' => $this->name );
+		return array( 'name' => $this->name );
 	}
 }

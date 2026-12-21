@@ -265,7 +265,7 @@ test( 'admin-only 判断统一收口到 is_administrator，动态门槛与 post 
 	$adminOnly = array(
 		'src/Api/Module/Admin/Posts.php',
 		'src/Api/Module/Admin/Attachments.php',
-		'src/Api/Query/Option.php',
+		'src/Api/Query/Admin/Option.php',
 		'src/Frontend/PageRouter.php',
 		'dashboard/index.php',
 	);
