@@ -138,4 +138,13 @@ return array(
 	'Private'                          => '私密',
 	'Scheduled'                        => '定时发布',
 	'Trash'                            => '回收站',
+	// 用户资料与账户模块
+	'Avatar'                           => '头像',
+	'Bio'                              => '简介',
+	'Confirm new password'             => '确认新密码',
+	'Current password'                 => '当前密码',
+	'Name'                             => '名称',
+	'New password'                     => '新密码',
+	'Profile'                          => '个人资料',
+	'Website'                          => '网站',
 );

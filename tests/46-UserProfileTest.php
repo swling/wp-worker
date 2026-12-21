@@ -1,0 +1,263 @@
+<?php
+declare( strict_types=1 );
+
+use App\Auth\Auth;
+use App\Auth\Token;
+use App\Config;
+use App\DB\Database;
+use App\DB\LoggedMedoo;
+use App\DB\Table\Wpdb;
+use App\Http\Request;
+use App\Router;
+
+/**
+ * 用户资料编辑与账户密码修改模块回归：模块装载、资料写入、密码校验与修改。
+ */
+
+/**
+ * 建内存库并插入一名作者用户，返回连接与 medoo。
+ *
+ * @return array{Database, LoggedMedoo}
+ */
+function userProfileFixture(): array {
+	$values = fixtureConfig();
+	$values['db']['type']     = 'sqlite';
+	$values['db']['database'] = ':memory:';
+
+	$config = Config::fromArray( $values );
+	Token::configure( $config );
+	Auth::configure( $config );
+
+	$database = new Database( $config );
+	$medoo    = $database->connection();
+
+	$medoo->exec( 'CREATE TABLE wp_users ( ID INTEGER PRIMARY KEY AUTOINCREMENT, user_login TEXT, user_pass TEXT, user_nicename TEXT, user_email TEXT, user_url TEXT, user_registered TEXT, user_activation_key TEXT, user_status INTEGER DEFAULT 0, display_name TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_wnd_users ( ID INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER )' );
+	$medoo->exec( 'CREATE TABLE wp_options ( option_id INTEGER PRIMARY KEY AUTOINCREMENT, option_name TEXT, option_value TEXT, autoload TEXT )' );
+
+	$medoo->insert(
+		'users',
+		array(
+			'ID'              => 7,
+			'user_login'      => 'testuser',
+			'user_pass'       => password_hash( 'oldpass123', PASSWORD_BCRYPT ),
+			'user_nicename'   => 'testuser',
+			'user_email'      => 'test@example.com',
+			'user_url'        => '',
+			'user_registered' => '2024-01-01 00:00:00',
+			'display_name'    => 'Test User',
+		)
+	);
+	$medoo->insert(
+		'usermeta',
+		array(
+			'user_id'    => 7,
+			'meta_key'   => 'wp_capabilities',
+			'meta_value' => serialize( array( 'author' => true ) ),
+		)
+	);
+	$medoo->insert( 'wnd_users', array( 'user_id' => 7 ) );
+
+	$GLOBALS['wpdb'] = new Wpdb( $medoo, 'wp_', 'utf8mb4' );
+
+	return array( $database, $medoo );
+}
+
+/**
+ * 以指定身份分发请求并返回 JSON 信封。
+ *
+ * @param Database $database 已建库的数据库
+ * @param string $path 请求路径
+ * @param string $method 请求方法
+ * @param ?int $userId 登录用户 ID，null 为匿名
+ * @param array<string, mixed> $params 查询串或表单参数
+ * @return array<string, mixed>
+ */
+function userProfileDispatch( Database $database, string $path, string $method, ?int $userId, array $params = array() ): array {
+	$backupServer = $_SERVER;
+	$backupGet    = $_GET;
+	$backupPost   = $_POST;
+	$backupCookie = $_COOKIE;
+
+	$_SERVER['REQUEST_METHOD'] = $method;
+	$_SERVER['REQUEST_URI']    = $path;
+	unset( $_SERVER['HTTP_AUTHORIZATION'], $_SERVER['CONTENT_TYPE'] );
+	$_GET    = array();
+	$_POST   = array();
+	$_COOKIE = array();
+	if ( $userId !== null ) {
+		$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . Token::signToken( $userId );
+	}
+	if ( $method === 'POST' ) {
+		$_POST = $params;
+	} else {
+		$_GET = $params;
+	}
+
+	try {
+		$request = Request::fromGlobals();
+		Auth::clearCurrentUser();
+		Auth::resolveUser( $request, $database );
+		$response = ( new Router( $database ) )->dispatch( $request );
+
+		$level = error_reporting( 0 );
+		ob_start();
+		$response->send();
+		$raw = (string) ob_get_clean();
+		error_reporting( $level );
+
+		$decoded = json_decode( $raw, true );
+
+		return is_array( $decoded ) ? $decoded : array();
+	} finally {
+		$_SERVER = $backupServer;
+		$_GET    = $backupGet;
+		$_POST   = $backupPost;
+		$_COOKIE = $backupCookie;
+	}
+}
+
+test( '资料模块：登录用户拿到 module_data 与自挂载模板', function (): void {
+	$database = userProfileFixture()[0];
+	$body     = userProfileDispatch( $database, '/api/module/user/profile-form', 'GET', 7 );
+
+	assertSame( 200, $body['status'] );
+	assertSame( 'html', $body['data']['type'] );
+	assertSame( '/api/module/user/profile-form', $body['data']['request_url'] );
+	assertTrue( str_contains( $body['data']['structure'], 'var module_data = ' ) );
+	assertTrue( str_contains( $body['data']['structure'], 'id="profile-form-app"' ) );
+	assertTrue( str_contains( $body['data']['structure'], 'wkr_mount_vue' ) );
+
+	assertTrue( preg_match( '/var module_data = (\{.*?\});/s', $body['data']['structure'], $match ) === 1 );
+	$data = json_decode( $match[1], true );
+	assertSame( 'Test User', $data['profile']['display_name'] );
+	assertSame( '', $data['profile']['description'] );
+} );
+
+test( '资料模块：匿名返回 401', function (): void {
+	$database = userProfileFixture()[0];
+	$body     = userProfileDispatch( $database, '/api/module/user/profile-form', 'GET', null );
+
+	assertSame( 401, $body['status'] );
+	assertSame( 'unauthorized', $body['error']['code'] );
+} );
+
+test( '账户模块：登录用户拿到密码表单模板与文案', function (): void {
+	$database = userProfileFixture()[0];
+	$body     = userProfileDispatch( $database, '/api/module/user/account-form', 'GET', 7 );
+
+	assertSame( 200, $body['status'] );
+	assertTrue( str_contains( $body['data']['structure'], 'id="account-form-app"' ) );
+	assertTrue( str_contains( $body['data']['structure'], 'wkr_mount_vue' ) );
+
+	assertTrue( preg_match( '/var module_data = (\{.*?\});/s', $body['data']['structure'], $match ) === 1 );
+	$data = json_decode( $match[1], true );
+	assertSame( '当前密码', $data['i18n']['currentPassword'] );
+} );
+
+test( '资料更新：写入核心列与 user meta，且只改自己', function (): void {
+	$fixture  = userProfileFixture();
+	$database = $fixture[0];
+	$medoo    = $fixture[1];
+
+	$body = userProfileDispatch(
+		$database,
+		'/api/action/user/update-profile',
+		'POST',
+		7,
+		array(
+			'user' => array(
+				'ID'           => 999,
+				'display_name' => 'Updated Name',
+				'user_url'     => 'https://example.com',
+				'description'  => 'My bio',
+			),
+		)
+	);
+
+	assertSame( 200, $body['status'] );
+	assertSame( 7, $body['data']['ID'] );
+	assertSame( 'Updated Name', $medoo->get( 'users', 'display_name', array( 'ID' => 7 ) ) );
+	assertSame( 'https://example.com', $medoo->get( 'users', 'user_url', array( 'ID' => 7 ) ) );
+	$wndMeta = unserialize( (string) $medoo->get( 'usermeta', 'meta_value', array( 'user_id' => 7, 'meta_key' => 'wnd_meta' ) ) );
+	assertSame( 'My bio', $wndMeta['description'] );
+} );
+
+test( '资料更新：匿名返回 401', function (): void {
+	$database = userProfileFixture()[0];
+	$body     = userProfileDispatch(
+		$database,
+		'/api/action/user/update-profile',
+		'POST',
+		null,
+		array( 'user' => array( 'display_name' => 'Nope' ) )
+	);
+
+	assertSame( 401, $body['status'] );
+} );
+
+test( '密码修改：原密码正确时写入新哈希，旧密码失效', function (): void {
+	$fixture  = userProfileFixture();
+	$database = $fixture[0];
+	$medoo    = $fixture[1];
+
+	$body = userProfileDispatch(
+		$database,
+		'/api/action/user/update-password',
+		'POST',
+		7,
+		array(
+			'user' => array(
+				'current_password'      => 'oldpass123',
+				'password'              => 'newpass456',
+				'password_confirmation' => 'newpass456',
+			),
+		)
+	);
+
+	assertSame( 200, $body['status'] );
+	assertSame( 7, $body['data']['ID'] );
+	$hash = (string) $medoo->get( 'users', 'user_pass', array( 'ID' => 7 ) );
+	assertTrue( Auth::verifyPassword( 'newpass456', $hash ) );
+	assertFalse( Auth::verifyPassword( 'oldpass123', $hash ) );
+} );
+
+test( '密码修改：原密码错误返回 400', function (): void {
+	$database = userProfileFixture()[0];
+	$body     = userProfileDispatch(
+		$database,
+		'/api/action/user/update-password',
+		'POST',
+		7,
+		array(
+			'user' => array(
+				'current_password'      => 'wrongpass',
+				'password'              => 'newpass456',
+				'password_confirmation' => 'newpass456',
+			),
+		)
+	);
+
+	assertSame( 400, $body['status'] );
+	assertSame( 'invalid_current_password', $body['error']['code'] );
+} );
+
+test( '密码修改：两次输入不一致返回 422', function (): void {
+	$database = userProfileFixture()[0];
+	$body     = userProfileDispatch(
+		$database,
+		'/api/action/user/update-password',
+		'POST',
+		7,
+		array(
+			'user' => array(
+				'current_password'      => 'oldpass123',
+				'password'              => 'newpass456',
+				'password_confirmation' => 'different',
+			),
+		)
+	);
+
+	assertSame( 422, $body['status'] );
+} );

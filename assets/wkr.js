@@ -84,6 +84,23 @@ function wkr_create_api_error( response, responseBody ) {
 	return error;
 }
 
+// 把 API 错误对象转成可展示文本：422 的字段级 errors 优先，逐条拼接具体原因；
+// 没有字段错误（如 400/401）时退回顶层 message。表单据此把后端给出的详细原因完整呈现。
+function wkr_format_api_error( error ) {
+	const errors  = error && error.errors && typeof error.errors === 'object' ? error.errors : {};
+	const details = Object.keys( errors ).map( function ( key ) {
+		return errors[ key ];
+	} ).filter( function ( value ) {
+		return typeof value === 'string' && value !== '';
+	} );
+
+	if ( details.length > 0 ) {
+		return details.join( ' ' );
+	}
+
+	return ( error && error.message ) || 'Request failed';
+}
+
 // 请求核心：采用「抛出异常」模型——失败一律 throw，成功只返回信封里的 data（已拆壳）。
 // 入参 (api, param, method, headers, opts)，opts = { signal, timeout }：
 //   - signal：外部取消信号（如外壳切模块时 abort 上一轮在途请求）；
