@@ -37,13 +37,13 @@
 	<div class="wnd-filter-tabs mb-3">
 		<div class="is-flex is-justify-content-flex-end mb-2">
 			<span class="tag is-primary is-light is-clickable mb-0" @click="open_post_form(0)">
-				<i class="fa-solid fa-plus mr-1"></i>New
+				<i class="fa-solid fa-plus mr-1"></i>{{ i18n.new }}
 			</span>
 		</div>
 		<!-- 搜索 -->
 		<div class="field has-addons has-addons-right mb-2">
 			<div class="control is-expanded">
-				<input class="input is-small" type="text" v-model.lazy="param.search" placeholder="Search" @keyup.enter="query()">
+				<input class="input is-small" type="text" v-model.lazy="param.search" :placeholder="i18n.search" @keyup.enter="query()">
 			</div>
 			<div class="control">
 				<button class="button is-small" @click="query()">
@@ -97,24 +97,27 @@
 					<span v-for="(name, index) in group.parts" :key="index"><span v-if="index">&nbsp;·&nbsp;</span>{{ name }}</span>
 				</span>
 			</div>
-			<!-- 右下角操作按钮：Edit 走 post-form 模块，Status 经弹窗加载状态表单，Info 仍待落地。 -->
+			<!-- 右下角操作按钮：Edit 整页切到 post-form，Quick Edit 在同一 post-form 模块经弹窗加载，Status 弹窗改状态，Info 仍待落地。 -->
 			<div class="mt-1 is-flex is-justify-content-flex-end">
 				<div class="tags mb-0">
 					<span class="tag is-link is-light is-clickable mr-1 mb-0" @click="open_post_form(item.ID)">
-						<i class="fa-solid fa-pen-to-square"></i>Edit
+						<i class="fa-solid fa-pen-to-square"></i>{{ i18n.edit }}
+					</span>
+					<span class="tag is-link is-light is-clickable mr-1 mb-0" @click="ajax_modal('post/post-form', { post_id: item.ID })">
+						<i class="fas fa-bolt mr-1"></i>{{ i18n.quickEdit }}
 					</span>
 					<span class="tag is-link is-light is-clickable mr-1 mb-0" @click="ajax_modal('post/post-status-form', { post_id: item.ID })">
-						<i class="fas fa-cog mr-1"></i>Status
+						<i class="fas fa-cog mr-1"></i>{{ i18n.status }}
 					</span>
 					<a class="tag is-link is-light is-small mr-1 mb-0" @click="ajax_modal('post/wnd_post_detail', { post_id: item.ID })">
-						<i class="fas fa-info-circle mr-1"></i>Info
+						<i class="fas fa-info-circle mr-1"></i>{{ i18n.info }}
 					</a>
 				</div>
 			</div>
 		</div>
 		<div v-if="!data.items.length && !loading" class="has-text-centered has-text-grey py-6">
 			<i class="fas fa-inbox fa-2x mb-3"></i>
-			<p>No posts found</p>
+			<p>{{ i18n.noPosts }}</p>
 		</div>
 	</div>
 	<wkr-pagination :paged="param.paged" :number="data.items.length" :per-page="param.number" @turn="update_filter('paged', $event)"></wkr-pagination>
@@ -127,6 +130,7 @@
 			const data = {
 				data: { items: [] },
 				tabs: module_data.tabs,
+				i18n: module_data.i18n || {},
 				loading: false,
 			};
 

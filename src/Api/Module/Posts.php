@@ -115,6 +115,15 @@ class Posts extends ModuleApiVue {
 		return array(
 			'param' => $param,
 			'tabs'  => array( $orderbyArgs, $statusArgs, $typeArgs ),
+			'i18n'  => array(
+				'new'         => __( 'New', 'wkr' ),
+				'edit'        => __( 'Edit', 'wkr' ),
+				'quickEdit'   => __( 'Quick Edit', 'wkr' ),
+				'status'      => __( 'Status', 'wkr' ),
+				'info'        => __( 'Info', 'wkr' ),
+				'noPosts'     => __( 'No posts found', 'wkr' ),
+				'search'      => __( 'Search', 'wkr' ),
+			),
 		);
 	}
 

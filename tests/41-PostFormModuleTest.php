@@ -217,6 +217,8 @@ test( 'get_data 从 hash 单独读 type，不被 module_data 的 post_type 遮�
 	assertTrue( str_contains( $js, 'const hashParams = wkr_get_hash_params();' ) );
 	assertTrue( str_contains( $js, 'const requestedType = hashParams.type || hashParams.post_type || false;' ), '请求类型只读 hash，type 优先' );
 	assertFalse( str_contains( $js, 'const requestedType = props.post_type || props.type || false;' ), '不再从合并了 module_data 的 props 取类型' );
+	// 弹窗内嵌复用：带 post_id 时列表 hash 的 post_type 筛选不拦表单装载。
+	assertTrue( str_contains( $js, 'postId === 0 && requestedType && requestedType !== this.current_type' ), '编辑既有文章不受 hash 类型筛选干扰' );
 } );
 
 test( '外壳 hash 路由照搬插件：post-form 不参与模块去重，hash 变化一律重新 embed', function (): void {

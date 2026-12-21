@@ -23,6 +23,8 @@ test( 'Posts 是 Vue 模块：Router 命中后返回 module_data + posts.vue + w
 	assertTrue( str_contains( $body, 'class App_Filter extends Filter' ) );
 	assertTrue( str_contains( $body, "wkr_query('posts'" ) );
 	assertTrue( str_contains( $body, 'wkr_ajax_modal' ) );
+	// Quick Edit 复用 post-form 模块走弹窗，不换 hash、不重挂列表。
+	assertTrue( str_contains( $body, "ajax_modal('post/post-form', { post_id: item.ID })" ) );
 	// 列表逐行展示浏览量：取结果行的 total_views，缺行回退 0。
 	assertTrue( str_contains( $body, 'item.total_views ?? 0' ) );
 	assertTrue( str_contains( $body, 'fa-eye' ) );
@@ -30,7 +32,9 @@ test( 'Posts 是 Vue 模块：Router 命中后返回 module_data + posts.vue + w
 	assertTrue( str_contains( $body, 'statusItemClass(item.post_status)' ) );
 	assertTrue( str_contains( $body, 'termGroups(item.terms)' ) );
 	assertTrue( str_contains( $body, 'formatViews(item.total_views ?? 0)' ) );
-	assertTrue( str_contains( $body, 'No posts found' ) );
+	// 可见文案走 i18n 下发，模板不再写死英文。
+	assertTrue( str_contains( $body, 'noPosts' ), 'i18n 下发 noPosts' );
+	assertTrue( str_contains( $body, '{{ i18n.noPosts }}' ), '模板读 i18n.noPosts' );
 	// radio-hub 是流媒体专用模板：radio/tv 类型、parent 信息、Submit 按钮不引入通用 posts。
 	assertTrue( ! str_contains( $body, 'fa-broadcast-tower' ) );
 	assertTrue( ! str_contains( $body, 'parent_link' ) );

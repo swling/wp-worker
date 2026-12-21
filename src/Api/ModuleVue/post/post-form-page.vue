@@ -1,22 +1,22 @@
 <div id="app-post-form" data-form-type="page" v-cloak>
 	<form ref="formRef" @submit.prevent="handle_submit" v-if="data_ready">
 		<div class="field is-horizontal">
-			<div class="field-label is-normal"><label class="label">Title</label></div>
+			<div class="field-label is-normal"><label class="label">{{ i18n.title }}</label></div>
 			<div class="field-body">
 				<input type="text" class="input" v-model="post.post_title" :placeholder="`ID ${post.ID}`" required />
 			</div>
 		</div>
 		<div class="field is-horizontal">
-			<div class="field-label is-normal"><label class="label">Slug</label></div>
+			<div class="field-label is-normal"><label class="label">{{ i18n.slug }}</label></div>
 			<div class="field-body">
-				<input type="text" class="input" v-model="post.post_name" placeholder="Post slug" required />
+				<input type="text" class="input" v-model="post.post_name" :placeholder="i18n.postSlug" required />
 			</div>
 		</div>
 		<div class="field is-horizontal">
-			<div class="field-label is-normal"><label class="label">Template</label></div>
+			<div class="field-label is-normal"><label class="label">{{ i18n.template }}</label></div>
 			<div class="field-body">
 				<!-- TODO: 主题的页面模板清单未移植，先按字符串读写 _wp_page_template -->
-				<input type="text" class="input" v-model="page_template" placeholder="Page template" />
+				<input type="text" class="input" v-model="page_template" :placeholder="i18n.pageTemplate" />
 			</div>
 		</div>
 		<div class="field is-horizontal">
@@ -28,14 +28,14 @@
 		<div class="field is-horizontal">
 			<div class="field-label is-normal"><label class="label"></label></div>
 			<div class="field-body">
-				<textarea class="textarea" v-model="post.post_excerpt" placeholder="Excerpt" rows="1" @input="resizeTextarea($event)"></textarea>
+				<textarea class="textarea" v-model="post.post_excerpt" :placeholder="i18n.excerpt" rows="1" @input="resizeTextarea($event)"></textarea>
 			</div>
 		</div>
 		<div class="field is-grouped is-grouped-centered">
-			<button type="submit" class="button is-primary" :class="{ 'is-loading': submitting }">Submit</button>
+			<button type="submit" class="button is-primary" :class="{ 'is-loading': submitting }">{{ i18n.submit }}</button>
 		</div>
 	</form>
-	<div v-if="loading" class="has-text-centered has-text-grey">Loading...</div>
+	<div v-if="loading" class="has-text-centered has-text-grey">{{ i18n.loading }}</div>
 	<div class="notification is-light has-text-centered" :class="{ 'is-danger': has_error }" v-show="msg || link">
 		<p v-show="msg">{{ msg }}</p>
 		<p v-show="link"><a :href="link" target="_blank">{{ link }}</a></p>

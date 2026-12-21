@@ -775,6 +775,7 @@ class PostFormComponent extends VueClass {
 			parent_node: this.parent_node,
 			action: this.action,
 			current_type: this.current_type,
+			i18n: ( typeof module_data !== 'undefined' && module_data.i18n ) ? module_data.i18n : {},
 
 			loading: true,
 			data_ready: false,
@@ -865,15 +866,18 @@ class PostFormComponent extends VueClass {
 		// 新实例按新模板读入新 type；这里若抢先按旧模板请求新 type 会挂错字段（照搬插件的同名守卫）。
 		// 请求类型只读 hash：module_data 恒有 post_type，若从合并后的 props 取会遮蔽 hash 的 type（插件口径）。
 		const requestedType = hashParams.type || hashParams.post_type || false;
-		if ( requestedType && requestedType !== this.current_type ) {
+		const postId = Number( props.post_id ) || 0;
+		// 弹窗内嵌时 hash 仍是列表页的筛选参数，post_type 是列表筛选而非表单类型切换信号；
+		// 已带 post_id 说明在编辑既有文章，类型由文章自身决定，不受列表 hash 干扰。
+		if ( postId === 0 && requestedType && requestedType !== this.current_type ) {
 			return;
 		}
 
 		this.loading = true;
 		this.data_ready = false;
 		const params = { post_type: this.current_type };
-		if ( props.post_id && Number( props.post_id ) > 0 ) {
-			params.id = Number( props.post_id );
+		if ( postId > 0 ) {
+			params.id = postId;
 		}
 
 		try {

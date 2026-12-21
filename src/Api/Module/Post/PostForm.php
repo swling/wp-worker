@@ -97,6 +97,17 @@ class PostForm extends ModuleApiVue {
 			'post_type'  => $type,
 			'post_label' => __( PostTypes::getLabel( $type ), PostTypes::getTextDomain( $type ) ),
 			'taxonomies' => $taxonomies,
+			'i18n'       => array(
+				'title'           => __( 'Title', 'wkr' ),
+				'slug'            => __( 'Slug', 'wkr' ),
+				'template'        => __( 'Template', 'wkr' ),
+				'submit'          => __( 'Submit', 'wkr' ),
+				'loading'         => __( 'Loading…', 'wkr' ),
+				'excerpt'         => __( 'Excerpt', 'wkr' ),
+				'postSlug'        => __( 'Post slug', 'wkr' ),
+				'pageTemplate'    => __( 'Page template', 'wkr' ),
+				'editingRevision' => __( 'Editing a revision', 'wkr' ),
+			),
 		);
 	}
 
