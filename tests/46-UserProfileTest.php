@@ -118,21 +118,30 @@ function userProfileDispatch( Database $database, string $path, string $method, 
 	}
 }
 
-test( '资料模块：登录用户拿到 module_data 与自挂载模板', function (): void {
+test( '资料模块：登录用户拿到 type=form 的表单结构', function (): void {
 	$database = userProfileFixture()[0];
 	$body     = userProfileDispatch( $database, '/api/module/user/profile-form', 'GET', 7 );
 
 	assertSame( 200, $body['status'] );
-	assertSame( 'html', $body['data']['type'] );
+	assertSame( 'form', $body['data']['type'] );
 	assertSame( '/api/module/user/profile-form', $body['data']['request_url'] );
-	assertTrue( str_contains( $body['data']['structure'], 'var module_data = ' ) );
-	assertTrue( str_contains( $body['data']['structure'], 'id="profile-form-app"' ) );
-	assertTrue( str_contains( $body['data']['structure'], 'wkr_mount_vue' ) );
+	assertTrue( is_array( $body['data']['structure'] ) );
 
-	assertTrue( preg_match( '/var module_data = (\{.*?\});/s', $body['data']['structure'], $match ) === 1 );
-	$data = json_decode( $match[1], true );
-	assertSame( 'Test User', $data['profile']['display_name'] );
-	assertSame( '', $data['profile']['description'] );
+	$form = $body['data']['structure'];
+	assertSame( 'user/update-profile', $form['action'] );
+	assertSame( 'user', $form['payload_root'] );
+	assertSame( 4, count( $form['fields'] ) );
+	assertSame( 'image_upload', $form['fields'][0]['type'] );
+	assertSame( 'avatar', $form['fields'][0]['props']['metaKey'] );
+	assertSame( 0, $form['fields'][0]['props']['postParent'] );
+	assertSame( 'display_name', $form['fields'][1]['name'] );
+	assertSame( 'Test User', $form['fields'][1]['value'] );
+	assertTrue( $form['fields'][1]['required'] );
+	assertSame( 'user_url', $form['fields'][2]['name'] );
+	assertSame( 'description', $form['fields'][3]['name'] );
+	assertSame( 'richtext', $form['fields'][3]['type'] );
+	assertSame( '', $form['fields'][3]['value'] );
+	assertFalse( $form['fields'][3]['props']['allowImage'] );
 } );
 
 test( '资料模块：匿名返回 401', function (): void {
@@ -143,17 +152,26 @@ test( '资料模块：匿名返回 401', function (): void {
 	assertSame( 'unauthorized', $body['error']['code'] );
 } );
 
-test( '账户模块：登录用户拿到密码表单模板与文案', function (): void {
+test( '账户模块：登录用户拿到密码表单结构', function (): void {
 	$database = userProfileFixture()[0];
 	$body     = userProfileDispatch( $database, '/api/module/user/account-form', 'GET', 7 );
 
 	assertSame( 200, $body['status'] );
-	assertTrue( str_contains( $body['data']['structure'], 'id="account-form-app"' ) );
-	assertTrue( str_contains( $body['data']['structure'], 'wkr_mount_vue' ) );
+	assertSame( 'form', $body['data']['type'] );
+	assertTrue( is_array( $body['data']['structure'] ) );
 
-	assertTrue( preg_match( '/var module_data = (\{.*?\});/s', $body['data']['structure'], $match ) === 1 );
-	$data = json_decode( $match[1], true );
-	assertSame( '当前密码', $data['i18n']['currentPassword'] );
+	$form = $body['data']['structure'];
+	assertSame( 'user/update-password', $form['action'] );
+	assertSame( 'user', $form['payload_root'] );
+	assertSame( 'current_password', $form['fields'][0]['name'] );
+	assertSame( 'password', $form['fields'][1]['name'] );
+	assertSame( 'password_confirmation', $form['fields'][2]['name'] );
+	assertSame( 3, count( $form['fields'] ) );
+	assertTrue( $form['fields'][0]['required'] );
+	// 密码可见走每字段眼睛按钮，不再有全表单 toggle；三个密码框都带 lock 图标。
+	assertSame( 'fa-solid fa-lock', $form['fields'][0]['icon_left'] );
+	assertSame( 'fa-solid fa-lock', $form['fields'][1]['icon_left'] );
+	assertSame( 'fa-solid fa-lock', $form['fields'][2]['icon_left'] );
 } );
 
 test( '资料更新：写入核心列与 user meta，且只改自己', function (): void {

@@ -145,6 +145,7 @@ return array(
 	'Current password'                 => '当前密码',
 	'Name'                             => '名称',
 	'New password'                     => '新密码',
+	'Please fill in all required fields' => '请填写所有必填项',
 	'Profile'                          => '个人资料',
 	'Website'                          => '网站',
 );

@@ -24,9 +24,10 @@
  * - wkr_load_script / wkr_load_style ← wnd_load_script / wnd_load_style（按需加载裁剪库）
  * - wkr_inner_html     ← wnd_inner_html
  * - wkr_mount_vue      ← wnd_mount_vue（模块挂载 + 自动卸载，防反复切换泄漏）
- * - wkr_ajax_embed     ← wnd_ajax_embed（本项目最小版只处理 html 类型；可传 signal 供切模块取消，
- *                        失败只清空容器并记录 wkr_embed_last_error，错误框由外壳统一渲染；
+ * - wkr_ajax_embed     ← wnd_ajax_embed（按 type 分发：html 塞 structure 字符串，form 交 wkr_render_form；
+ *                        可传 signal 供切模块取消，失败只清空容器并记录 wkr_embed_last_error，错误框由外壳统一渲染；
  *                        嵌入前后经 wkr_transition_height 锁高度/过渡，消除内容替换的高度跳变）
+ * - wkr_render_form    ← wnd_render_form（按需加载 form-builder.js 后才渲染，避免无表单页面背负渲染器）
  * - wkr_transition_height ← funTransitionHeight（逻辑一字照搬：无时长=钉住当前高度作起点，
  *                        带时长=过渡到新自然高度并保持钉住；模块异步长高由 .vue 的 updated()
  *                        自行再调，与插件各模块写法相同）
@@ -37,9 +38,18 @@
  * 按 Router 约定把 extra 提到 type 之前（/api/extra/{type}/...），调用方只写 'extra/xxx'。
  *
  * 未搬的插件函数（本项目当前用不到，后续按需补）：
- * wnd_loading / wnd_render_form / wnd_modal_button 等。
+ * wnd_loading / wnd_modal_button 等。
  * 加载遮罩没有走 wnd_loading 的 JS 注入方式，而是外壳常驻标记 + CSS 类切换（见 dashboard.css）。
  */
+
+// 项目全局数据容器：对齐插件 wnd，后续项目级数据统一挂这里，避免各脚本各取各的。
+window.wkr = window.wkr || {};
+wkr.lang = 'en';
+if ( typeof dashboard_data !== 'undefined' && dashboard_data.locale === 'zh_CN' ) {
+	wkr.lang = 'zh_CN';
+} else if ( typeof module_data !== 'undefined' && module_data.lang === 'zh_CN' ) {
+	wkr.lang = 'zh_CN';
+}
 
 // 请求基址：当前按同源部署，API 前缀固定相对路径 '/api'。
 // 与各 api 基址、最近一次挂载失败原因一样都是全局状态，与插件裸全局 var 同风格。
@@ -411,14 +421,24 @@ function wkr_mount_vue( selector, options ) {
 	return app;
 }
 
+// 按需加载表单渲染器并渲染（对齐插件 wnd_render_form）。
+// form-builder.js 自包含全部字段控件，不在 dashboard 静态加载；只有真正拿到 type=form 的模块时才拉。
+// 真正的渲染函数挂成全局 _wkr_render_form，薄入口只在首次调用时加载脚本。
+async function wkr_render_form( container, formJson ) {
+	if ( typeof _wkr_render_form !== 'function' ) {
+		await wkr_load_script( '/assets/form-builder.js' );
+	}
+	return _wkr_render_form( container, formJson );
+}
+
 // 与插件 wnd_ajax_embed 对齐：请求模块端点，成功就按 data.type 落地。
 // modulePath 是模块短路径：核心 overview、主题 extra/demo。URL 经 wkr_resource_url 补 module 段并把
 // extra/ 前置（核心 → /api/module/overview，主题 → /api/extra/module/demo），与插件 wnd_module_api + '/' + module 同形。
 // signal 可选：外壳切模块时传入上一轮之外的新取消信号，被 abort 的请求会抛错、由本函数按失败收尾。
 // wkr_request_api 已是 throw 模型：失败抛错、成功直接返回信封里的 data（即 {type,structure,...}）。
 // 失败时本函数只清空容器并记录原因（wkr_embed_last_error），不再往容器写错误框——错误呈现统一交给
-// 外壳的错误区，避免公共层与外壳各画一份重复错误。本项目最小版只处理 html（后端 ModuleApi::$type 默认 'html'）；
-// 若要加 form/filter 等分支，按插件同位置扩展即可。
+// 外壳的错误区，避免公共层与外壳各画一份重复错误。按 type 分发 html / form（对齐插件 wnd_ajax_embed）；
+// 若要加 filter 等其它分支，按插件同位置扩展即可。
 async function wkr_ajax_embed( container, modulePath, params = {}, signal = null ) {
 	const el    = typeof container === 'object' ? container : document.querySelector( container );
 	const query = Object.assign( {}, params );
@@ -450,6 +470,19 @@ async function wkr_ajax_embed( container, modulePath, params = {}, signal = null
 		wkr_transition_height( el, wkr_transition_time );
 		wkr_embed_last_error = '';
 		return true;
+	}
+
+	if ( payload.type === 'form' ) {
+		try {
+			await wkr_render_form( el, payload.structure || {} );
+			wkr_embed_last_error = '';
+			return true;
+		} catch ( error ) {
+			wkr_inner_html( el, '' );
+			wkr_transition_height( el, wkr_transition_time );
+			wkr_embed_last_error = ( error && error.message ) || 'Form render failed';
+			return false;
+		}
 	}
 
 	wkr_inner_html( el, '' );

@@ -200,6 +200,23 @@ test( '前端组件层：post-form.js 复用 VueClass，提交走 post/insert �
 	assertTrue( str_contains( $js, 'wkr_upload_attachment(' ) );
 } );
 
+test( '缩略图组件不注入 CSS，裁剪预览按视口缩小', function (): void {
+	$js = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
+	$start = strpos( $js, 'const ThumbnailCard' );
+	$end = strpos( $js, 'const FileUploader' );
+	$card = substr( $js, $start, $end - $start );
+
+	assertFalse( str_contains( $card, 'injectStyles' ) );
+	assertFalse( str_contains( $card, 'style.textContent' ) );
+	assertFalse( str_contains( $card, '.thumbnail-img' ) );
+	assertFalse( str_contains( $card, '.cropper-container' ) );
+	assertTrue( str_contains( $card, 'createCropSource' ) );
+	assertTrue( str_contains( $card, 'Math.min( 800, window.innerWidth * 0.85 )' ) );
+	assertTrue( str_contains( $card, 'Math.min( 600, window.innerHeight * 0.55 )' ) );
+	assertTrue( str_contains( $card, 'is-flex is-align-items-center is-justify-content-center is-clickable' ) );
+	assertTrue( str_contains( $card, 'max-height: 60vh' ) );
+} );
+
 test( '富文本编辑器每次挂载分配独立 ID，重复进入编辑不撞 TinyMCE 注册表', function (): void {
 	$js = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
 
@@ -299,7 +316,7 @@ test( '缩略图按展示尺寸同比裁剪：模板下发 crop 尺寸，组件�
 	// 同比且未超裁剪尺寸时直传，否则进入裁剪。
 	assertTrue( str_contains( $js, 'const sameRatio = Math.abs( image.width / image.height - this.imgWidth / this.imgHeight ) < 0.01' ) );
 	assertTrue( str_contains( $js, 'const withinSize = image.width <= this.cropWidth && image.height <= this.cropHeight' ) );
-	assertTrue( str_contains( $js, 'this.openCropper( dataUrl ).catch(' ) );
+	assertTrue( str_contains( $js, 'this.openCropper( this.createCropSource( image, dataUrl ) ).catch(' ) );
 	assertTrue( str_contains( $js, 'new Cropper( this.$refs.cropImage' ) );
 	assertTrue( str_contains( $js, 'aspectRatio: this.imgWidth / this.imgHeight' ) );
 	assertTrue( str_contains( $js, 'width: this.cropWidth,' ) );
@@ -319,7 +336,7 @@ test( '裁剪库 CSS 加载失败会中断并提示，不再让 Promise 永久�
 
 	assertTrue( str_contains( $wkr, 'function wkr_load_style( href )' ) );
 	assertTrue( str_contains( $wkr, 'link.onerror = () => reject(' ) );
-	assertTrue( str_contains( $js, 'this.openCropper( dataUrl ).catch( ( error ) => {' ) );
+	assertTrue( str_contains( $js, 'this.openCropper( this.createCropSource( image, dataUrl ) ).catch( ( error ) => {' ) );
 	assertTrue( str_contains( $js, "'Failed to load cropper'" ) );
 } );
 

@@ -3,7 +3,8 @@ declare( strict_types=1 );
 
 namespace App\Api\Module\User;
 
-use App\Api\ModuleApiVue;
+use App\Api\ModuleApiForm;
+use App\Form\FormBuilder;
 use App\Http\HttpException;
 use App\Http\Request;
 
@@ -13,7 +14,7 @@ use App\Http\Request;
  * 参考插件 Wnd_Account_Form 的密码修改部分，登录用户只能改自己的密码。
  * 提交走 action/user/update-password，需校验原密码与新密码二次确认。
  */
-final class AccountForm extends ModuleApiVue {
+final class AccountForm extends ModuleApiForm {
 	/**
 	 * 菜单声明：归到账号分组，登录用户可见。
 	 * @return array<string, mixed>
@@ -41,21 +42,37 @@ final class AccountForm extends ModuleApiVue {
 	}
 
 	/**
-	 * 下发文案；模板不跑 PHP。
+	 * 用 FormBuilder 声明密码表单结构，直接作为 type=form 的 structure 输出。
 	 * @return array<string, mixed>
 	 */
 	#[\Override]
-	protected function buildModuleData(): array {
-		return array(
-			'i18n' => array(
-				'currentPassword' => __( 'Current password', 'wkr' ),
-				'newPassword'     => __( 'New password', 'wkr' ),
-				'confirmPassword' => __( 'Confirm new password', 'wkr' ),
-				'save'            => __( 'Save', 'wkr' ),
-				'saved'           => __( 'Saved', 'wkr' ),
-				'showPassword'    => __( 'Show password', 'wkr' ),
-				'hidePassword'    => __( 'Hide password', 'wkr' ),
-			),
-		);
+	protected function buildFormStructure(): array {
+		$builder = new FormBuilder();
+		$builder->setAction( 'user/update-password' );
+		$builder->setPayloadRoot( 'user' );
+		$builder->setSubmit( __( 'Save', 'wkr' ) );
+		$builder->setSavedMessage( __( 'Saved', 'wkr' ) );
+		$builder->setRequiredMessage( __( 'Please fill in all required fields', 'wkr' ) );
+
+		$builder->addPassword( array(
+			'name'      => 'current_password',
+			'label'     => __( 'Current password', 'wkr' ),
+			'required'  => true,
+			'icon_left' => 'fa-solid fa-lock',
+		) );
+		$builder->addPassword( array(
+			'name'      => 'password',
+			'label'     => __( 'New password', 'wkr' ),
+			'required'  => true,
+			'icon_left' => 'fa-solid fa-lock',
+		) );
+		$builder->addPassword( array(
+			'name'      => 'password_confirmation',
+			'label'     => __( 'Confirm new password', 'wkr' ),
+			'required'  => true,
+			'icon_left' => 'fa-solid fa-lock',
+		) );
+
+		return $builder->getStructure();
 	}
 }

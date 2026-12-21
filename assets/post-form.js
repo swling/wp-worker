@@ -21,12 +21,6 @@
  */
 
 // ********************************* 富文本编辑器
-// 静态资源只带 zh_CN 词表，英文用 TinyMCE 内置，避免请求不存在的语言包。
-function wkr_editor_language() {
-	const lang = ( typeof module_data !== 'undefined' && module_data.lang ) ? module_data.lang : '';
-	return lang === 'zh_CN' ? lang : 'en';
-}
-
 // 每次挂载分配独立 ID：模块切换时旧实例的 DOM 先被替换、Vue 卸载晚一拍，
 // 固定 ID 会让新编辑器在 TinyMCE 注册表里撞上尚未销毁的旧实例而初始化失败。
 let richEditorSequence = 0;
@@ -88,7 +82,7 @@ const RichEditor = {
 				selector: selector,
 				menubar: false,
 				width: '100%',
-				language: wkr_editor_language(),
+				language: wkr.lang,
 				autosave_restore_when_empty: true,
 				autosave_prefix: 'tinymce-autosave-' + this.post_id,
 				autosave_ask_before_unload: false,
@@ -473,9 +467,6 @@ const ThumbnailCard = {
 	data() {
 		return { previewUrl: '', uploading: false, error: '', tempImageUrl: '', cropper: null, showCropModal: false };
 	},
-	mounted() {
-		this.injectStyles();
-	},
 	computed: {
 		thumbnailUrl() {
 			return this.previewUrl || this.thumbnail;
@@ -508,11 +499,27 @@ const ThumbnailCard = {
 					this.uploadImage( file );
 					return;
 				}
-				this.openCropper( dataUrl ).catch( ( error ) => {
+				this.openCropper( this.createCropSource( image, dataUrl ) ).catch( ( error ) => {
 					this.error = ( error && error.message ) || 'Failed to load cropper';
 				} );
 			};
 			image.src = dataUrl;
+		},
+		createCropSource( image, dataUrl ) {
+			if ( ! image.width || ! image.height ) {
+				return dataUrl;
+			}
+			const maxWidth = Math.min( 800, window.innerWidth * 0.85 );
+			const maxHeight = Math.min( 600, window.innerHeight * 0.55 );
+			const scale = Math.min( 1, maxWidth / image.width, maxHeight / image.height );
+			if ( scale === 1 ) {
+				return dataUrl;
+			}
+			const canvas = document.createElement( 'canvas' );
+			canvas.width = Math.round( image.width * scale );
+			canvas.height = Math.round( image.height * scale );
+			canvas.getContext( '2d' ).drawImage( image, 0, 0, canvas.width, canvas.height );
+			return canvas.toDataURL( 'image/webp', 0.9 );
 		},
 		async openCropper( dataUrl ) {
 			if ( typeof Cropper === 'undefined' ) {
@@ -567,49 +574,21 @@ const ThumbnailCard = {
 				this.uploading = false;
 			}
 		},
-		injectStyles() {
-			const style = document.createElement( 'style' );
-			style.textContent = `
-.thumbnail-img {
-    object-fit: cover;
-    display: block;
-    cursor: pointer;
-}
-.thumbnail-img:hover {
-    border-color: #3273dc;
-}
-.thumbnail-drop-area {
-    border: 1px dashed #dbdbdb;
-    border-radius: 4px;
-    position: relative;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-.cropper-container {
-    max-height: 600px;
-    max-width: 800px;
-    overflow: hidden;
-}
-      `;
-			document.head.appendChild( style );
-		},
 	},
 	template: `
 <div class="thumbnail-card" style="width: 100%;">
-  <div class="thumbnail-drop-area" :style="{ width: imgWidth + 'px', height: imgHeight + 'px' }" @click="triggerFileInput">
-    <img v-if="thumbnailUrl" :src="thumbnailUrl" class="thumbnail-img" :width="imgWidth" :height="imgHeight" />
-    <input type="file" ref="fileInput" accept="image/*" @change="handleFileChange" style="display: none" />
+  <div class="is-flex is-align-items-center is-justify-content-center is-clickable" :style="{ width: imgWidth + 'px', height: imgHeight + 'px', border: '1px dashed #dbdbdb', borderRadius: '4px' }" @click="triggerFileInput">
+    <img v-if="thumbnailUrl" :src="thumbnailUrl" class="is-clickable" :style="{ objectFit: 'cover', display: 'block' }" :width="imgWidth" :height="imgHeight" />
+    <input type="file" ref="fileInput" accept="image/*" class="is-hidden" @change="handleFileChange" />
   </div>
 </div>
 <div class="modal" :class="{ 'is-active': showCropModal }">
   <div class="modal-background" @click="cancelCrop"></div>
-  <div class="modal-card" style="width: auto; max-width: 90%;">
+  <div class="modal-card" style="max-width: 90vw;">
     <section class="modal-card-body has-text-centered">
       <i>双击裁剪 / Double-click to crop</i>
-      <div class="cropper-container" @dblclick="applyCrop">
-        <img :src="tempImageUrl" ref="cropImage" style="max-width: 100%;" />
+      <div class="is-clickable" style="max-width: 100%; max-height: 60vh; overflow: hidden;" @dblclick="applyCrop">
+        <img :src="tempImageUrl" ref="cropImage" />
       </div>
     </section>
   </div>
