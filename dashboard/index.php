@@ -70,8 +70,7 @@ foreach ( wkr_locales() as $locale ) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= esc_html__( 'Dashboard', 'wkr' ) ?></title>
-<link rel="stylesheet" href="<?= wkr_asset( '/assets/css/bulma.min.css' ) ?>">
-<link rel="stylesheet" href="<?= wkr_asset( '/assets/fontawesome/7.3.1/css/all.min.css' ) ?>">
+<?php wkr_head( $view ); ?>
 <link rel="stylesheet" href="<?= $adminPathAttr ?>/dashboard.css">
 </head>
 <body>

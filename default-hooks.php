@@ -5,6 +5,10 @@ declare( strict_types=1 );
 // 换存储后端时替换这一行即可。
 \App\Service\OssService::registerHooks();
 
+// head 默认输出：全局 JS 数据与公共样式都挂在 wkr_head 上，主题可用 remove_action 替换。
+add_action( 'wkr_head', 'wkr_head_global_data' );
+add_action( 'wkr_head', 'wkr_head_common_styles' );
+
 /**
  * 外部挂载点：bootstrap.php 在加载函数层后引入本文件。
  *

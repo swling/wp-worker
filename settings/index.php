@@ -89,8 +89,7 @@ $jsonEncode = static function ( mixed $value ): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= esc_html__( 'System settings', 'wkr' ) ?></title>
-<link rel="stylesheet" href="<?= wkr_asset( '/assets/css/bulma.min.css' ) ?>">
-<link rel="stylesheet" href="<?= wkr_asset( '/assets/fontawesome/7.3.1/css/all.min.css' ) ?>">
+<?php wkr_head( $view ); ?>
 <link rel="stylesheet" href="<?= htmlspecialchars( $settingsPath, ENT_QUOTES, 'UTF-8' ) ?>/settings.css">
 </head>
 <body>

@@ -387,10 +387,10 @@ test( '项目全局数据对象 wkr 提供语言，两个表单渲染器直接�
 	$form = (string) file_get_contents( dirname( __DIR__ ) . '/assets/form-builder.js' );
 	$post = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
 
-	assertTrue( str_contains( $wkr, 'window.wkr = window.wkr || {}' ) );
-	assertTrue( str_contains( $wkr, 'wkr.lang' ) );
-	assertTrue( str_contains( $wkr, 'dashboard_data.locale === \'zh_CN\'' ) );
-	assertTrue( str_contains( $wkr, 'module_data.lang === \'zh_CN\'' ) );
+	// 语言由 wkr_head() 服务端下发，wkr.js 不再从 dashboard_data / module_data 自行推导。
+	assertFalse( str_contains( $wkr, 'window.wkr = window.wkr || {}' ) );
+	assertFalse( str_contains( $wkr, 'dashboard_data.locale === \'zh_CN\'' ) );
+	assertFalse( str_contains( $wkr, 'module_data.lang === \'zh_CN\'' ) );
 	assertFalse( str_contains( $wkr, 'function wkr_editor_language' ) );
 	assertFalse( str_contains( $form, 'function wkr_form_editor_language' ) );
 	assertFalse( str_contains( $form, 'function wkr_editor_language' ) );

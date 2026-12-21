@@ -20,8 +20,7 @@ $styleQuery = $styleMtime === false ? '' : '?v=' . $styleMtime;
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= htmlspecialchars( (string) ( $view['title'] ?? $view['heading'] ?? $view['theme'] . ' · ' . $view['route']['type'] ), ENT_QUOTES, 'UTF-8' ) ?></title>
-<link rel="stylesheet" href="<?= wkr_asset( '/assets/css/bulma.min.css' ) ?>">
-<link rel="stylesheet" href="<?= wkr_asset( '/assets/fontawesome/7.3.1/css/all.min.css' ) ?>">
+<?php wkr_head( $view ); ?>
 <link rel="stylesheet" href="/themes/<?= htmlspecialchars( $view['theme'], ENT_QUOTES, 'UTF-8' ) ?>/style.css<?= $styleQuery ?>">
 </head>
 <body>

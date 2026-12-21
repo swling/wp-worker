@@ -8,6 +8,9 @@ declare( strict_types=1 );
  */
 define( 'WKR_ROOT', __DIR__ );
 
+// 项目版本号：全局 JS 变量与静态资源版本戳共用，发版时统一改这里。
+define( 'WKR_VER', '1.0.0' );
+
 require_once __DIR__ . '/src/Medoo/Medoo.php';
 
 spl_autoload_register(

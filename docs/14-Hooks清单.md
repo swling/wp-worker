@@ -92,6 +92,10 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定接�
 
 模板变量先放固定的 `request` / `theme` / `isAdmin` / `route`，再由路由追加 taxonomy、slug、post_type、id 等参数。页面与模板查找规则见 `docs/16-前端路由.md`。
 
+前端主题、管理面板与设置页的 `<head>` 都调用 `wkr_head( $view )`，它对齐 `wp_head()`：本身零输出，只触发 action，输出内容全由挂载的回调决定。
+
+- `wkr_head`（action）：`src/Function/frontend.php` 的 `wkr_head( array $view = array() )` 触发，参数为当前模板变量 `$view`。默认回调 `wkr_head_global_data()` 下发 `const wkr = {...}`（版本号 `WKR_VER`、接口前缀、语言、面板与设置路径），`wkr_head_common_styles()` 输出带文件版本戳的公共样式，两者在 `default-hooks.php` 里 `add_action` 挂载；主题可 `remove_action` 掉默认回调再挂自己的，按页面决定输出什么。详见 `docs/16-前端路由.md`。
+
 模块按类自动加载、路径直接解析，没有模块注册钩子；主题模块走 extra 路径、自带平行目录模板，可覆盖核心同名模板。详见 `docs/20-模块系统.md`。面板只有一个 filter：
 
 - `wkr_admin_menu`（filter）：`DashboardMenu::menu()` 生成核心菜单项后交由回调增删改，再按 `order` 排序、按 role 过滤。主题在 hooks.php 里用它追加 `Demo::getMenuItem()`，不必改面板文件。
@@ -109,7 +113,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定接�
 
 ## 8. 代码位置
 
-- 清单对应的触发点：`src/DB/Row.php`、`src/DB/Query/AbstractQuery.php`、`src/Cache/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`、`src/Permission/PostPermissionController.php`、`src/Permission/PostQueryPermission.php`、`src/Schema/PostStatuses.php`、`src/Api/Query/Post/Edit.php`、`src/Service/AttachmentService.php`、`src/Service/OssService.php`
+- 清单对应的触发点：`src/DB/Row.php`、`src/DB/Query/AbstractQuery.php`、`src/Cache/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`、`src/Permission/PostPermissionController.php`、`src/Permission/PostQueryPermission.php`、`src/Schema/PostStatuses.php`、`src/Api/Query/Post/Edit.php`、`src/Service/AttachmentService.php`、`src/Service/OssService.php`、`src/Function/frontend.php` 的 `wkr_head()`
 - 翻译 filter 触发点：`src/Function/i18n.php`；面板菜单 filter 触发点：`src/Frontend/DashboardMenu.php` 的 `menu()`
 - meta 白名单触发点：`src/Api/Query/Posts.php` 的 `Posts::filterPublicMeta()` 与 `src/Api/Query/Users.php` 的 `Users::filterPublicMeta()`（API 出口，底层 loader 不收窄）；状态白名单触发点：`src/Permission/PostQueryPermission.php` 的 `applyQueryScope()`。
 - 查询层标签声明：`src/DB/Query/PostsQuery.php`、`src/DB/Query/UsersQuery.php` 的 `hooks()`；触发点在 `AbstractQuery::query()`

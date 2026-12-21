@@ -42,21 +42,14 @@
  * 加载遮罩没有走 wnd_loading 的 JS 注入方式，而是外壳常驻标记 + CSS 类切换（见 dashboard.css）。
  */
 
-// 项目全局数据容器：对齐插件 wnd，后续项目级数据统一挂这里，避免各脚本各取各的。
-window.wkr = window.wkr || {};
-wkr.lang = 'en';
-if ( typeof dashboard_data !== 'undefined' && dashboard_data.locale === 'zh_CN' ) {
-	wkr.lang = 'zh_CN';
-} else if ( typeof module_data !== 'undefined' && module_data.lang === 'zh_CN' ) {
-	wkr.lang = 'zh_CN';
-}
+// 项目全局数据由 wkr_head() 在 <head> 内联下发（对齐插件 wnd），前端只读，不再各脚本各取各的。
+// 保留 wkr_ 前缀的旧变量名，供既有模块与主题脚本继续使用；值统一来自服务端。
+var wkr_api_base   = wkr.apiBase;
+var wkr_module_api = wkr.moduleApi;
+var wkr_query_api  = wkr.queryApi;
+var wkr_action_api = wkr.actionApi;
 
-// 请求基址：当前按同源部署，API 前缀固定相对路径 '/api'。
-// 与各 api 基址、最近一次挂载失败原因一样都是全局状态，与插件裸全局 var 同风格。
-var wkr_api_base = '/api';
-var wkr_module_api = wkr_api_base + '/module';
-var wkr_query_api  = wkr_api_base + '/query';
-var wkr_action_api = wkr_api_base + '/action';
+// 最近一次挂载失败原因：运行时状态，与插件裸全局 var 同风格。
 var wkr_embed_last_error = '';
 
 // 单请求默认超时（毫秒）：防止某个接口挂起把面板永久停在 loading。0 = 不限时。
@@ -229,12 +222,18 @@ async function wkr_action( action, params = {}, headers = {} ) {
 	return wkr_request_api( wkr_resource_url( wkr_action_api, 'action', action ), params, 'POST', headers );
 }
 
+// 静态资源版本戳：取 wkr_head() 下发的版本号，第三方库更新缓存只改 WKR_VER。
+function wkr_asset_version( url ) {
+	const separator = url.indexOf( '?' ) === -1 ? '?' : '&';
+	return url + separator + 'v=' + encodeURIComponent( wkr.ver || '0' );
+}
+
 // 按需加载脚本/样式：与插件 wnd_load_script / wnd_load_style 同形，Promise 化以便 await。
-// cropper 与 spark-md5 只在图片上传真正用到时才从本站点 assets/lib 拉取。
+// cropper 与 spark-md5 只在图片上传真正用到时才从本站点 assets/lib 拉取，均带版本戳。
 function wkr_load_script( src ) {
 	return new Promise( ( resolve, reject ) => {
 		const script = document.createElement( 'script' );
-		script.src = src;
+		script.src = wkr_asset_version( src );
 		script.onload = () => resolve();
 		script.onerror = () => reject( new Error( 'Failed to load script: ' + src ) );
 		document.head.appendChild( script );
@@ -245,7 +244,7 @@ function wkr_load_style( href ) {
 	return new Promise( ( resolve, reject ) => {
 		const link = document.createElement( 'link' );
 		link.rel = 'stylesheet';
-		link.href = href;
+		link.href = wkr_asset_version( href );
 		link.onload = () => resolve();
 		link.onerror = () => reject( new Error( 'Failed to load style: ' + href ) );
 		document.head.appendChild( link );

@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 use App\Frontend\PageRouter;
 use App\Frontend\Permalink;
+use App\Frontend\Theme;
 use App\Permission\PostQueryPermission;
 use App\Schema\Taxonomies;
 
@@ -165,4 +166,53 @@ function wkr_paged_url( int $page ): string {
  */
 function wkr_asset( string $path ): string {
 	return $path . '?v=' . (string) ( filemtime( WKR_ROOT . $path ) ?: 0 );
+}
+
+/**
+ * 触发 wkr_head 动作：对齐 wp_head()，函数本身不输出任何内容。
+ *
+ * 输出什么由挂载到 wkr_head 的回调决定，默认回调在 default-hooks.php 注册。
+ * 调用方在 <head> 内调用一次，并传入当前 $view 供回调按页面决定输出。
+ *
+ * @param array<string, mixed> $view 当前模板变量
+ */
+function wkr_head( array $view = array() ): void {
+	do_action( 'wkr_head', $view );
+}
+
+/**
+ * wkr_head 默认回调：输出服务端下发的全局 JS 变量 wkr。
+ *
+ * @param array<string, mixed> $view 当前模板变量
+ */
+function wkr_head_global_data( array $view = array() ): void {
+	$locale = wkr_locale();
+	$lang   = $locale === 'zh_CN' ? 'zh_CN' : 'en';
+	$data   = array(
+		'ver'          => WKR_VER,
+		'apiBase'      => '/api',
+		'moduleApi'    => '/api/module',
+		'queryApi'     => '/api/query',
+		'actionApi'    => '/api/action',
+		'locale'       => $locale,
+		'lang'         => $lang,
+		'theme'        => Theme::getName(),
+		'adminPath'    => PageRouter::ADMIN_PATH,
+		'settingsPath' => PageRouter::SETTINGS_PATH,
+	);
+
+	$json = (string) json_encode(
+		$data,
+		JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+	);
+
+	echo '<script>const wkr = ' . $json . ';</script>' . PHP_EOL;
+}
+
+/**
+ * wkr_head 默认回调：输出带文件版本戳的公共样式。
+ */
+function wkr_head_common_styles(): void {
+	echo '<link rel="stylesheet" href="' . wkr_asset( '/assets/css/bulma.min.css' ) . '">' . PHP_EOL;
+	echo '<link rel="stylesheet" href="' . wkr_asset( '/assets/fontawesome/7.3.1/css/all.min.css' ) . '">' . PHP_EOL;
 }
