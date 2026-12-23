@@ -7,7 +7,6 @@ use App\Auth\AuthUser;
 use App\Service\ServiceException;
 use App\Verification\AuthCodePolicy;
 use function __;
-use function get_option;
 use function wkr_get_config;
 
 /**

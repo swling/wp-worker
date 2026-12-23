@@ -15,7 +15,7 @@ use function wkr_update_user_meta;
  * 第三方 openID 与 WordPress 用户的绑定、创建与登录。
  *
  * 与 wnd-frontend 的 Wnd_Social_Login_Handler 共用 wnd_auths 表与用户字段口径：
- * 已有绑定直接取出用户 ID；没有绑定时创建 author 用户并写入绑定。
+ * 已有绑定直接取出用户 ID；没有绑定时按站点默认角色创建用户并写入绑定。
  * 依赖 WP 数据表与 meta 格式，数据访问走 src/DB/Table/。
  */
 final class SocialLogin {
@@ -154,7 +154,7 @@ final class SocialLogin {
 	}
 
 	/**
-	 * 写入新用户 meta：角色、等级、昵称与第三方头像。
+	 * 写入新用户昵称与第三方头像；角色与等级由 UserService 统一写入。
 	 *
 	 * @param int $userId 新用户 ID
 	 * @param string $name 昵称
@@ -162,10 +162,6 @@ final class SocialLogin {
 	 * @return void 无返回值
 	 */
 	private static function writeMeta( int $userId, string $name, string $avatarUrl ): void {
-		$prefix = $GLOBALS['wpdb']->prefix;
-
-		update_user_meta( $userId, $prefix . 'capabilities', array( 'author' => true ) );
-		update_user_meta( $userId, $prefix . 'user_level', 0 );
 		update_user_meta( $userId, 'nickname', $name );
 
 		if ( $avatarUrl === '' ) {

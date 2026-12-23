@@ -128,7 +128,6 @@ final class Register extends ActionApi {
 				'user_email'   => $email,
 				'display_name' => $displayName,
 				'password'     => $this->password,
-				'role'         => 'author',
 			)
 		);
 		$authCode->bindUser( $userId );

@@ -9,6 +9,7 @@ use App\Service\ServiceException;
 use InvalidArgumentException;
 use LogicException;
 use function __;
+use function get_option;
 use function has_role;
 use function update_user_meta;
 
@@ -32,7 +33,7 @@ final class UserService extends AbstractService {
 	/**
 	 * 新建用户及其 meta，登录名必填且唯一，密码哈希后写入。
 	 *
-	 * @param array<string, mixed> $data user_login 必填，password 可选明文，role 与 meta 为可选键
+	 * @param array<string, mixed> $data user_login 必填，password 可选明文，role 可选（不传则按站点 default_role），meta 为可选键
 	 * @return int 新用户 ID
 	 */
 	public function create( array $data ): int {
@@ -43,6 +44,12 @@ final class UserService extends AbstractService {
 		}
 
 		static::checkLoginAvailable( $login );
+		if ( array_key_exists( 'role', $data ) ) {
+			$role = $this->normalizeText( $data['role'] );
+			static::checkRole( $role );
+		} else {
+			$role = static::getDefaultRole();
+		}
 		$users = new Users();
 
 		// 收集核心列：校验邮箱，补显示名与别名的缺省值及注册时间。
@@ -76,9 +83,7 @@ final class UserService extends AbstractService {
 		}
 
 		// 主表成功后再写角色与 meta。
-		if ( array_key_exists( 'role', $data ) ) {
-			$this->writeRole( $userId, $this->normalizeText( $data['role'] ) );
-		}
+		$this->writeRole( $userId, $role );
 		$this->writeMeta( $userId, $data['meta'] ?? null );
 
 		return $userId;
@@ -125,6 +130,12 @@ final class UserService extends AbstractService {
 			throw new ServiceException( 'user_not_found', __( 'User not found', 'wkr' ) );
 		}
 
+		$role = '';
+		if ( array_key_exists( 'role', $data ) ) {
+			$role = $this->normalizeText( $data['role'] );
+			static::checkRole( $role );
+		}
+
 		// 收集核心列：传了邮箱才判重（排除自身），传了密码才改哈希。
 		$userData = array();
 		foreach ( self::USER_COLUMNS as $column ) {
@@ -150,7 +161,7 @@ final class UserService extends AbstractService {
 
 		// 角色与 meta 按是否传入独立处理，本次未传则不动。
 		if ( array_key_exists( 'role', $data ) ) {
-			$this->writeRole( $userId, $this->normalizeText( $data['role'] ) );
+			$this->writeRole( $userId, $role );
 		}
 
 		if ( array_key_exists( 'meta', $data ) ) {
@@ -206,17 +217,41 @@ final class UserService extends AbstractService {
 	}
 
 	/**
-	 * 写入角色与等级：只接受框架声明的三种角色。
+	 * 新用户默认角色：取 WordPress default_role 选项，仅接受框架声明的角色；
+	 * WP 默认的 subscriber 或未配置时回落到框架最低角色 author。
 	 *
-	 * @param int $userId 用户 ID
-	 * @param string $role 角色名
-	 * @return void 无返回值，非法角色抛 ServiceException
+	 * @return string 角色名
 	 */
-	private function writeRole( int $userId, string $role ): void {
+	private static function getDefaultRole(): string {
+		$role = get_option( 'default_role', '' );
+
+		if ( is_string( $role ) && isset( static::ROLE_LEVELS[ $role ] ) ) {
+			return $role;
+		}
+
+		return 'author';
+	}
+
+	/**
+	 * 校验角色名是否在框架声明的三种角色内；写库前调用，避免非法角色留下脏数据。
+	 *
+	 * @param string $role 角色名
+	 * @return void 非法角色抛 ServiceException
+	 */
+	private static function checkRole( string $role ): void {
 		if ( ! isset( static::ROLE_LEVELS[ $role ] ) ) {
 			throw new ServiceException( 'unknown_role', __( 'Unknown role', 'wkr' ) );
 		}
+	}
 
+	/**
+	 * 写入角色与等级：角色合法性由调用方写库前经 checkRole() 校验。
+	 *
+	 * @param int $userId 用户 ID
+	 * @param string $role 角色名
+	 * @return void 无返回值
+	 */
+	private function writeRole( int $userId, string $role ): void {
 		global $wpdb;
 
 		update_user_meta( $userId, $wpdb->prefix . 'capabilities', array( $role => true ) );

@@ -209,6 +209,40 @@ test( '资料更新：写入核心列与 user meta，且只改自己', function 
 	assertSame( 'My bio', $wndMeta['description'] );
 } );
 
+test( '资料更新：夹带特权字段与任意 meta 键一律忽略', function (): void {
+	$fixture  = userProfileFixture();
+	$database = $fixture[0];
+	$medoo    = $fixture[1];
+	$before   = $medoo->get( 'users', '*', array( 'ID' => 7 ) );
+
+	$body = userProfileDispatch(
+		$database,
+		'/api/action/user/update-profile',
+		'POST',
+		7,
+		array(
+			'user' => array(
+				'description'     => 'Safe bio',
+				'role'            => 'administrator',
+				'user_email'      => 'hijack@example.com',
+				'user_pass'       => 'hacked',
+				'wp_capabilities' => array( 'administrator' => true ),
+				'status'          => 'ok',
+				'avatar'          => 999,
+			),
+		)
+	);
+
+	assertSame( 200, $body['status'] );
+	assertSame( $before['user_email'], $medoo->get( 'users', 'user_email', array( 'ID' => 7 ) ) );
+	assertSame( $before['user_pass'], $medoo->get( 'users', 'user_pass', array( 'ID' => 7 ) ) );
+	assertSame( $before['display_name'], $medoo->get( 'users', 'display_name', array( 'ID' => 7 ) ) );
+	assertSame( serialize( array( 'author' => true ) ), $medoo->get( 'usermeta', 'meta_value', array( 'user_id' => 7, 'meta_key' => 'wp_capabilities' ) ) );
+	assertSame( null, $medoo->get( 'usermeta', 'umeta_id', array( 'user_id' => 7, 'meta_key' => 'status' ) ) );
+	$wndMeta = unserialize( (string) $medoo->get( 'usermeta', 'meta_value', array( 'user_id' => 7, 'meta_key' => 'wnd_meta' ) ) );
+	assertSame( array( 'description' => 'Safe bio' ), $wndMeta );
+} );
+
 test( '资料更新：匿名返回 401', function (): void {
 	$database = userProfileFixture()[0];
 	$body     = userProfileDispatch(

@@ -408,6 +408,57 @@ test( 'UserService 忽略角色与等级等特权 meta key', function (): void {
 	assertSame( 'en_US', $meta->getValue( 8, 'locale' ) );
 } );
 
+test( 'UserService 非法角色在写库前拒绝，create 不留裸用户、update 不改动主表', function (): void {
+	serviceFixture();
+	$service = new UserService();
+	$users   = new Users();
+	$meta    = new UserMeta();
+
+	assertThrows(
+		InvalidArgumentException::class,
+		static fn () => $service->create( array( 'user_login' => 'ghost', 'role' => 'subscriber' ) )
+	);
+	assertSame( null, $users->getByLogin( 'ghost' ) );
+
+	$userId = $service->create( array( 'user_login' => 'member', 'role' => 'editor' ) );
+	assertSame( array( 'editor' => true ), $meta->getValue( $userId, 'wp_capabilities' ) );
+	assertSame( '7', $meta->getValue( $userId, 'wp_user_level' ) );
+
+	assertThrows(
+		InvalidArgumentException::class,
+		static fn () => $service->update( $userId, array( 'display_name' => 'Hacked', 'role' => 'subscriber' ) )
+	);
+	assertSame( 'member', $users->get( $userId )['display_name'] );
+	assertSame( array( 'editor' => true ), $meta->getValue( $userId, 'wp_capabilities' ) );
+} );
+
+test( 'UserService 未传 role 时按 default_role 写入默认角色，update 不传 role 不动角色', function (): void {
+	$cases = array(
+		array( null, 'author', 2 ),
+		array( 'editor', 'editor', 7 ),
+		array( 'administrator', 'administrator', 10 ),
+		array( 'subscriber', 'author', 2 ),
+		array( 'ghost', 'author', 2 ),
+	);
+
+	foreach ( $cases as $index => $case ) {
+		serviceFixture();
+		if ( $case[0] !== null ) {
+			update_option( 'default_role', $case[0] );
+		}
+
+		$service = new UserService();
+		$userId  = $service->create( array( 'user_login' => 'new-' . $index ) );
+		$meta    = new UserMeta();
+		assertSame( array( $case[1] => true ), $meta->getValue( $userId, 'wp_capabilities' ) );
+		assertSame( (string) $case[2], $meta->getValue( $userId, 'wp_user_level' ) );
+
+		$service->update( $userId, array( 'display_name' => 'Renamed' ) );
+		assertSame( array( $case[1] => true ), $meta->getValue( $userId, 'wp_capabilities' ) );
+		assertSame( (string) $case[2], $meta->getValue( $userId, 'wp_user_level' ) );
+	}
+} );
+
 test( 'PostService 新建与更新填充日期字段', function (): void {
 	serviceFixture();
 	$service = new PostService();
@@ -539,12 +590,35 @@ test( 'SocialLogin 经 UserService 建用户并写齐角色与头像', function 
 
 	$meta = new UserMeta();
 	assertSame( array( 'author' => true ), $meta->getValue( $userId, 'wp_capabilities' ) );
-	assertSame( '0', $meta->getValue( $userId, 'wp_user_level' ) );
+	assertSame( '2', $meta->getValue( $userId, 'wp_user_level' ) );
+	assertSame( 'Alice', $meta->getValue( $userId, 'nickname' ) );
 	assertSame( 'https://example.com/a.png', $meta->getWndMeta( $userId, 'avatar_url' ) );
 	assertSame( $userId, (int) ( new WndAuths() )->find( array( 'type' => 'google', 'identifier' => 'g-123' ) )['user_id'] );
 
 	assertSame( $userId, SocialLogin::login( 'google', array( 'open_id' => 'g-123' ) ) );
 	assertSame( 1, ( new Users() )->count() );
+} );
+
+test( 'SocialLogin 按 default_role 设定新建用户角色与等级', function (): void {
+	$cases = array(
+		array( null, 'author', 2 ),
+		array( 'editor', 'editor', 7 ),
+		array( 'administrator', 'administrator', 10 ),
+		array( 'subscriber', 'author', 2 ),
+		array( 'ghost', 'author', 2 ),
+	);
+
+	foreach ( $cases as $index => $case ) {
+		serviceFixture();
+		if ( $case[0] !== null ) {
+			update_option( 'default_role', $case[0] );
+		}
+
+		$userId = SocialLogin::login( 'google', array( 'open_id' => 'g-role-' . $index ) );
+		$meta   = new UserMeta();
+		assertSame( array( $case[1] => true ), $meta->getValue( $userId, 'wp_capabilities' ) );
+		assertSame( (string) $case[2], $meta->getValue( $userId, 'wp_user_level' ) );
+	}
 } );
 
 test( 'SocialLogin 邮箱被占用时拒绝创建新用户与绑定', function (): void {

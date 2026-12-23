@@ -23,8 +23,8 @@ final class UpdateProfile extends ActionApiUser {
 	/** @var array<string, string> 待更新核心字段 */
 	private array $coreData = array();
 
-	/** @var array<string, mixed> 待更新 user meta */
-	private array $metaData = array();
+	/** @var ?string 待更新简介，null 表示本次未提交 */
+	private ?string $description = null;
 
 	/**
 	 * 解析请求体 user 分区，只取白名单字段。
@@ -49,7 +49,7 @@ final class UpdateProfile extends ActionApiUser {
 		}
 
 		if ( array_key_exists( 'description', $fields ) ) {
-			$this->metaData['description'] = is_string( $fields['description'] ) ? trim( $fields['description'] ) : '';
+			$this->description = is_string( $fields['description'] ) ? trim( $fields['description'] ) : '';
 		}
 	}
 
@@ -63,8 +63,8 @@ final class UpdateProfile extends ActionApiUser {
 			( new UserService() )->update( $this->userId, $this->coreData );
 		}
 
-		foreach ( $this->metaData as $key => $value ) {
-			wkr_update_user_meta( $this->userId, $key, $value );
+		if ( $this->description !== null ) {
+			wkr_update_user_meta( $this->userId, 'description', $this->description );
 		}
 
 		return array( 'ID' => $this->userId );

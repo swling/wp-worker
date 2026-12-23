@@ -416,6 +416,42 @@ test( '邮箱注册成功：验码建号、author 角色、绑定设备、签发
 	assertSame( '', $medoo->get( 'wnd_auths', 'credential', array( 'identifier' => 'new@example.com', 'type' => 'email' ) ) );
 } );
 
+test( '注册角色取 WordPress default_role 选项，未声明角色回落 author', function (): void {
+	$fixture  = accountRecoveryFixture();
+	$database = $fixture[0];
+	$medoo    = $fixture[1];
+
+	$cases = array(
+		array( null, 'author', 2 ),
+		array( 'editor', 'editor', 7 ),
+		array( 'subscriber', 'author', 2 ),
+		array( 'ghost', 'author', 2 ),
+	);
+	$index = 0;
+	foreach ( $cases as $expect ) {
+		$index += 1;
+		if ( $expect[0] !== null ) {
+			update_option( 'default_role', $expect[0] );
+		}
+		$email = 'role' . $index . '@example.com';
+		seedDeviceCode( $medoo, 'email', $email, '556677' );
+
+		$body = accountRecoveryDispatch( $database, '/api/action/auth/register', 'POST', null, array(
+			'device_type'           => 'email',
+			'user_login'            => 'roleuser' . $index,
+			'user_email'            => $email,
+			'password'              => 'pass-role-' . $index,
+			'password_confirmation' => 'pass-role-' . $index,
+			'auth_code'             => '556677',
+		) );
+		assertSame( 200, $body['status'] );
+		$userId = $body['data']['ID'];
+		$caps   = unserialize( (string) $medoo->get( 'usermeta', 'meta_value', array( 'user_id' => $userId, 'meta_key' => 'wp_capabilities' ) ) );
+		assertSame( array( $expect[1] => true ), $caps );
+		assertSame( (string) $expect[2], (string) $medoo->get( 'usermeta', 'meta_value', array( 'user_id' => $userId, 'meta_key' => 'wp_user_level' ) ) );
+	}
+} );
+
 test( '强制手机且禁止自定义用户名时：手机验证码建号并自动登录', function (): void {
 	$fixture  = accountRecoveryFixture();
 	$database = $fixture[0];
