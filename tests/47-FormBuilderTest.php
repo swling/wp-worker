@@ -195,6 +195,23 @@ test( 'FormBuilder：payload 分区、提交动作、post_id 与提示写入结�
 	assertFalse( array_key_exists( 'method', $structure ) );
 } );
 
+test( 'FormBuilder：页头与页脚 HTML 写入结构，不进入字段集合', function (): void {
+	$builder = new FormBuilder();
+	$builder->addText( array( 'name' => 'a' ) );
+	$builder->setHeaderHtml( '<p>Header</p>' );
+	$builder->setFooterHtml( '<a href="#">Footer</a>' );
+
+	$structure = $builder->getStructure();
+	assertSame( '', ( new FormBuilder() )->getStructure()['header_html'] );
+	assertSame( '', ( new FormBuilder() )->getStructure()['footer_html'] );
+	assertSame( '<p>Header</p>', $structure['header_html'] );
+	assertSame( '<a href="#">Footer</a>', $structure['footer_html'] );
+	assertSame( 1, count( $structure['fields'] ) );
+	assertSame( 'a', $structure['fields'][0]['name'] );
+	assertFalse( array_key_exists( 'before_html', $structure ) );
+	assertFalse( array_key_exists( 'after_html', $structure ) );
+} );
+
 test( 'FormBuilder：分步字段写入结构，不保留插件式前后置 HTML 与脚本注入', function (): void {
 	$builder = new FormBuilder();
 	$builder->addText( array( 'name' => 'a' ) );
@@ -343,6 +360,8 @@ test( '通用模板：v-for 渲染字段，反馈在表单下方，样式内联'
 
 	assertTrue( str_contains( $js, '<wkr-field v-for=' ) );
 	assertTrue( str_contains( $js, ':field="field"' ) );
+	assertTrue( strpos( $js, 'v-if="form.header_html"' ) < strpos( $js, '<wkr-field v-for=' ) );
+	assertTrue( strpos( $js, 'type="submit"' ) < strpos( $js, 'v-if="form.footer_html"' ) );
 	assertTrue( strpos( $js, '</form>' ) < strpos( $js, 'v-show="msg"' ) );
 	// 居中只作用于底部提交按钮（bulma is-grouped-centered），表单本身不限宽居中。
 	assertTrue( str_contains( $js, 'field is-grouped is-grouped-centered' ) );

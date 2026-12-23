@@ -525,6 +525,7 @@ const WkrField = {
 const WKR_FORM_TEMPLATE = `
 <div class="wkr-form" :class="formClasses" :style="{ '--wkr-label-width': labelWidth }">
 	<form v-bind="formAttrs" @submit.prevent="handleSubmit">
+		<div v-if="form.header_html" v-html="form.header_html"></div>
 		<wkr-field v-for="(field, index) in form.fields" :key="index"
 			:field="field" :horizontal="isHorizontal" :form-size="form.size" :context="controlContext"></wkr-field>
 		<div class="field is-grouped is-grouped-centered">
@@ -534,6 +535,7 @@ const WKR_FORM_TEMPLATE = `
 		</div>
 	</form>
 	<div v-show="msg" class="notification is-light is-small" :class="{ 'is-danger': hasError }">{{ msg }}</div>
+	<div v-if="form.footer_html" class="has-text-centered mt-3" v-html="form.footer_html"></div>
 </div>`;
 
 // 挂载前规范化结构：props 必须是对象；数组 value 由生成端给对形状。

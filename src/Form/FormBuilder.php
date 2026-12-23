@@ -46,6 +46,12 @@ final class FormBuilder {
 	/** @var string 必填校验失败提示 */
 	private string $requiredMessage = '';
 
+	/** @var string 所有字段之前的页头 HTML */
+	private string $headerHtml = '';
+
+	/** @var string 提交按钮之后的页脚 HTML */
+	private string $footerHtml = '';
+
 	/** @var array<int, array<string, mixed>> 字段声明 */
 	private array $fields = array();
 
@@ -207,6 +213,24 @@ final class FormBuilder {
 		$this->requiredMessage = $message;
 
 		return $this;
+	}
+
+	/**
+	 * 设置所有字段之前的页头 HTML：仅用于说明或辅助展示，不参与字段收集与必填校验。
+	 * @param string $html HTML 片段
+	 * @return void
+	 */
+	public function setHeaderHtml( string $html ): void {
+		$this->headerHtml = $html;
+	}
+
+	/**
+	 * 设置提交按钮之后的页脚 HTML：仅用于次要辅助入口，不参与字段收集与必填校验。
+	 * @param string $html HTML 片段
+	 * @return void
+	 */
+	public function setFooterHtml( string $html ): void {
+		$this->footerHtml = $html;
 	}
 
 	/**
@@ -436,6 +460,8 @@ final class FormBuilder {
 			'payload_root'     => $this->payloadRoot,
 			'saved_message'    => $this->savedMessage,
 			'required_message' => $this->requiredMessage,
+			'header_html'      => $this->headerHtml,
+			'footer_html'      => $this->footerHtml,
 		);
 	}
 }
