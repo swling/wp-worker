@@ -8,7 +8,7 @@ use App\Cloud\CloudClientAliyun;
 use App\Cloud\CloudClientAliyunROA;
 use App\Cloud\CloudClientBaiduBce;
 use App\Cloud\CloudClientQcloud;
-use App\Option\SiteOptions;
+use App\SiteOptions;
 use Exception;
 use function apply_filters;
 

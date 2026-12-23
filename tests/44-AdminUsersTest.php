@@ -11,7 +11,7 @@ use App\DB\RequestRowCache;
 use App\DB\Table\Wpdb;
 use App\Frontend\DashboardMenu;
 use App\Http\Request;
-use App\Option\SiteOptions;
+use App\SiteOptions;
 use App\Router;
 
 /**

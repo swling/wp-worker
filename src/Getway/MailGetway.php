@@ -4,7 +4,7 @@ declare( strict_types=1 );
 namespace App\Getway;
 
 use App\Getway\CloudClientFactory;
-use App\Option\SiteOptions;
+use App\SiteOptions;
 use App\Service\ServiceException;
 use Exception;
 use function __;

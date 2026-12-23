@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\Option;
+namespace App;
 
 use App\Cache\QueryCache;
 use App\DB\Table\Options;

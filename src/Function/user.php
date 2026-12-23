@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-use App\Option\SiteOptions;
+use App\SiteOptions;
 
 /**
  * 用户相关的全局读取函数：头像地址与 wnd_meta 里的用户资料读写分开，

@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Getway;
 
-use App\Option\SiteOptions;
+use App\SiteOptions;
 use App\Oss\ObjectStorage;
 use App\Oss\ObjectStorageFactory;
 use InvalidArgumentException;

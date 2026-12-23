@@ -5,7 +5,7 @@ namespace App\Service;
 
 use App\DB\Table\WndAttachments;
 use App\Getway\OssGetway;
-use App\Option\SiteOptions;
+use App\SiteOptions;
 use App\Oss\ObjectStorage;
 use Throwable;
 

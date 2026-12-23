@@ -4,7 +4,7 @@ declare( strict_types=1 );
 use App\Cache\CacheBackendFactory;
 use App\Cache\QueryCache;
 use App\DB\RequestRowCache;
-use App\Option\SiteOptions;
+use App\SiteOptions;
 
 /**
  * 站点配置请求内全局数据：固定 wnd 与 WordPress 原生 option 的数据结构与默认值。

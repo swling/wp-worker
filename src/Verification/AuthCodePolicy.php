@@ -4,7 +4,7 @@ declare( strict_types=1 );
 namespace App\Verification;
 
 use App\Auth\Auth;
-use App\Option\SiteOptions;
+use App\SiteOptions;
 use App\Service\ServiceException;
 use function __;
 

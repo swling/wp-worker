@@ -13,7 +13,7 @@ use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
 use App\DB\Table\WndAuths;
 use App\DB\Table\Wpdb;
-use App\Option\SiteOptions;
+use App\SiteOptions;
 use App\Service\PostService;
 use App\Service\PostWriteData;
 use App\Service\OptionService;

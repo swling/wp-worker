@@ -6,7 +6,7 @@ namespace App\Api\Action\Admin;
 use App\Api\ActionApiAdmin;
 use App\Http\HttpException;
 use App\Http\Request;
-use App\Option\SiteOptions;
+use App\SiteOptions;
 use function wkr_update_config;
 
 /**

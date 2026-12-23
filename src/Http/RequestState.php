@@ -7,7 +7,7 @@ use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
 use App\DB\RequestRowCache;
 use App\Logging\Logger;
-use App\Option\SiteOptions;
+use App\SiteOptions;
 use function wkr_locale_reset;
 
 /**

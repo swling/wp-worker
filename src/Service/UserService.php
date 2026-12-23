@@ -5,7 +5,7 @@ namespace App\Service;
 
 use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
-use App\Option\SiteOptions;
+use App\SiteOptions;
 use App\Service\ServiceException;
 use InvalidArgumentException;
 use LogicException;

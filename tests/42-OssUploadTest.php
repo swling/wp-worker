@@ -8,7 +8,7 @@ use App\DB\Table\PostMeta;
 use App\DB\Table\WndAttachments;
 use App\DB\Table\UserMeta;
 use App\Getway\OssGetway;
-use App\Option\SiteOptions;
+use App\SiteOptions;
 use App\Oss\ObjectStorageFactory;
 use App\Service\AttachmentService;
 use App\Service\OssService;
@@ -132,7 +132,7 @@ test( 'OSS 对齐插件分为纯网关工厂、业务处理与动作编排三层
 	assertTrue( str_contains( $service, 'public function deleteObject( array $attachment ): void' ) );
 
 	// 网关对齐 Wnd_Object_Storage：只做配置衔接与厂商实例创建，不含业务编排、响应字段与协议请求。
-	assertTrue( str_contains( $getway, 'use App\\Option\\SiteOptions;' ) );
+	assertTrue( str_contains( $getway, 'use App\\SiteOptions;' ) );
 	assertTrue( str_contains( $getway, 'private readonly bool $ossEnabled' ) );
 	assertTrue( str_contains( $getway, 'public function __construct()' ) );
 	assertSame( 1, substr_count( $getway, 'SiteOptions::isOssEnabled()' ) );
@@ -145,7 +145,7 @@ test( 'OSS 对齐插件分为纯网关工厂、业务处理与动作编排三层
 
 	// 业务处理对齐 Wnd_OSS_Handler：构造读 SiteOptions 到只读属性，持有网关，只管附件业务与白名单。
 	assertTrue( str_contains( $service, 'use App\\Getway\\OssGetway;' ) );
-	assertTrue( str_contains( $service, 'use App\\Option\\SiteOptions;' ) );
+	assertTrue( str_contains( $service, 'use App\\SiteOptions;' ) );
 	assertTrue( str_contains( $service, 'private readonly OssGetway $getway' ) );
 	assertFalse( str_contains( $service, 'ObjectStorageFactory' ) );
 	assertFalse( str_contains( $service, 'HttpClient' ) );

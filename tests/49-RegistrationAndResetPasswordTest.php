@@ -16,7 +16,7 @@ use App\Getway\CloudClientFactory;
 use App\Getway\MailGetway;
 use App\Getway\SmsGetway;
 use App\Http\Request;
-use App\Option\SiteOptions;
+use App\SiteOptions;
 use App\Router;
 use App\Service\ServiceException;
 use App\Verification\AuthCode;
