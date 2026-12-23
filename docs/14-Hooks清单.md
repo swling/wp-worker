@@ -75,8 +75,8 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定接�
 
 附件存储只有一条自有扩展点；物理文件删除复用 Row 自带的 `wkr_before_attachment_delete`：
 
-- `wkr_attachment_url`（filter）：`AttachmentService::getAttachmentUrl()` / `buildAttachmentUrl()` 拼出默认相对路径 URL 后触发，第一参数为 URL，`acceptedArgs=2` 再收附件记录数组，返回最终可访问 URL。OSS 驱动在 `default-hooks.php` 顶部由 `OssService::registerHooks()` 注册 `rewriteUrl()`，回调内按当前站点 option 判断是否改写；签名不设钩子。
-- `wkr_before_attachment_delete`（action，Row 自带）：`WndAttachments::delete()` 删记录前触发，参数为删除条件数组（含 `ID`），供存储驱动删物理文件。OSS 驱动注册 `deleteFile()`，按 ID 查回完整附件行；没有挂载驱动时记录仍会被清掉。
+- `wkr_attachment_url`（filter）：`AttachmentService::getAttachmentUrl()` / `buildAttachmentUrl()` 拼出默认相对路径 URL 后触发，第一参数为 URL，`acceptedArgs=2` 再收附件记录数组，返回最终可访问 URL。`OssService` 在 `default-hooks.php` 顶部由 `registerHooks()` 注册 `rewriteUrl()`，按附件记录判断公开/私有后拼 URL 或签链接，厂商签名实例由 `OssGetway` 产出；签名不设钩子。
+- `wkr_before_attachment_delete`（action，Row 自带）：`WndAttachments::delete()` 删记录前触发，参数为删除条件数组（含 `ID`），供存储驱动删物理文件。`OssService` 注册 `deleteFile()`，按 ID 查回完整附件行后由 `OssService` 删除远端对象，厂商实例由 `OssGetway` 产出；没有挂载驱动时记录仍会被清掉。
 
 云签名客户端沿用插件的密钥覆盖钩子，便于给特定产品单独指定密钥：
 
@@ -117,7 +117,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定接�
 
 ## 8. 代码位置
 
-- 清单对应的触发点：`src/DB/Row.php`、`src/DB/Query/AbstractQuery.php`、`src/Http/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`、`src/Permission/PostPermissionController.php`、`src/Permission/PostQueryPermission.php`、`src/Schema/PostStatuses.php`、`src/Api/Query/Post/Edit.php`、`src/Service/AttachmentService.php`、`src/Service/OssService.php`、`src/Getway/CloudClientFactory.php`、`src/Function/frontend.php` 的 `wkr_head()`
+- 清单对应的触发点：`src/DB/Row.php`、`src/DB/Query/AbstractQuery.php`、`src/Http/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`、`src/Permission/PostPermissionController.php`、`src/Permission/PostQueryPermission.php`、`src/Schema/PostStatuses.php`、`src/Api/Query/Post/Edit.php`、`src/Service/AttachmentService.php`、`src/Service/OssService.php`、`src/Getway/OssGetway.php`、`src/Getway/CloudClientFactory.php`、`src/Function/frontend.php` 的 `wkr_head()`
 - 翻译 filter 触发点：`src/Function/i18n.php`；面板菜单 filter 触发点：`src/Frontend/DashboardMenu.php` 的 `menu()`
 - meta 白名单触发点：`src/Api/Query/Posts.php` 的 `Posts::filterPublicMeta()` 与 `src/Api/Query/Users.php` 的 `Users::filterPublicMeta()`（API 出口，底层 loader 不收窄）；状态白名单触发点：`src/Permission/PostQueryPermission.php` 的 `applyQueryScope()`。
 - 查询层标签声明：`src/DB/Query/PostsQuery.php`、`src/DB/Query/UsersQuery.php` 的 `hooks()`；触发点在 `AbstractQuery::query()`

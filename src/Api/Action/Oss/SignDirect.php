@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Api\Action\Oss;
 
 use App\Api\ActionApi;
+use App\Getway\OssGetway;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Service\OssService;
@@ -14,12 +15,16 @@ use InvalidArgumentException;
  *
  * 临时节点的浏览器直传签名：不写附件记录。节点 bucket 必须列入插件配置的
  * oss_direct_bucket，避免与站内常规存储节点共用签名权限，该准入判断在 checkAccess() 完成。
- * 对齐插件 Wnd_Sign_OSS_Direct：PUT 上传与 DELETE 删除各自解析、各自签名，字段落在带类型属性上。
+ * 对齐插件 Wnd_Sign_OSS_Direct：PUT 上传与 DELETE 删除各自解析、签名直接调 OssGetway 产出，
+ * 字段落在带类型属性上。
  */
 final class SignDirect extends ActionApi {
 	/** 签名接口按 IP 限流，避免被当作开放的签名放大器。 */
 	protected int $rateLimitMax    = 20;
 	protected int $rateLimitWindow = 60;
+
+	/** @var int 临时直传节点签名有效期（秒），对齐插件 Wnd_Sign_OSS_Direct 的 1800 */
+	private int $signedUrlExpires = 1800;
 
 	/** @var string 请求方法，PUT 上传或 DELETE 删除 */
 	private string $method = 'PUT';
@@ -155,7 +160,30 @@ final class SignDirect extends ActionApi {
 		$userId       = $this->currentUser?->id ?? 0;
 		$relativePath = gmdate( 'Y/m/d/H/' ) . uniqid( 'oss-' ) . '_' . $userId . '.' . $this->extension;
 
-		return ( new OssService() )->signDirectPut( $this->provider, $this->endpoint, $relativePath, $this->mimeType, $this->md5, $this->query );
+		$storage = ( new OssGetway() )->createDirectStorage( $this->provider, $this->endpoint );
+		$storage->setObjectPath( $relativePath );
+
+		$headers = array( 'Content-Type' => $this->mimeType );
+		if ( $this->md5 !== '' ) {
+			$headers['Content-MD5'] = $this->md5;
+		}
+		$signedHeaders = $storage->generateHeaders( 'PUT', $headers );
+		$putUrl        = $storage->getFileUri();
+		$signedUrl     = $storage->buildSignedUrl( $this->signedUrlExpires, $this->query );
+
+		// 阿里云 OSS 内网地址需单独替换；腾讯云声明内外网智能解析。
+		$internal       = $this->provider === 'Aliyun' ? str_replace( '.aliyuncs.com', '-internal.aliyuncs.com', $putUrl ) : $putUrl;
+		$signedInternal = $this->provider === 'Aliyun' ? $storage->buildSignedUrl( $this->signedUrlExpires, $this->query, true ) : $signedUrl;
+
+		return array(
+			'put_url'         => $putUrl,
+			'url'             => $putUrl,
+			'signed_url'      => $signedUrl,
+			'internal'        => $internal,
+			'signed_internal' => $signedInternal,
+			'headers'         => $signedHeaders,
+			'object_path'     => ltrim( $storage->getObjectPath(), '/' ),
+		);
 	}
 
 	/**
@@ -164,6 +192,12 @@ final class SignDirect extends ActionApi {
 	 * @return array<string, mixed> 删除 URL 与 headers
 	 */
 	private function signDelete(): array {
-		return ( new OssService() )->signDirectDelete( $this->provider, $this->endpoint, $this->objectPath );
+		$storage = ( new OssGetway() )->createDirectStorage( $this->provider, $this->endpoint );
+		$storage->setObjectPath( $this->objectPath );
+
+		return array(
+			'delete_url' => $storage->getFileUri(),
+			'headers'    => $storage->generateHeaders( 'DELETE' ),
+		);
 	}
 }

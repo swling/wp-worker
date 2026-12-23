@@ -7,6 +7,7 @@ use App\DB\RequestRowCache;
 use App\DB\Table\PostMeta;
 use App\DB\Table\WndAttachments;
 use App\DB\Table\UserMeta;
+use App\Getway\OssGetway;
 use App\Option\SiteOptions;
 use App\Oss\ObjectStorageFactory;
 use App\Service\AttachmentService;
@@ -97,18 +98,25 @@ function spyAttachmentDelete( array &$deleted ): Closure {
 	};
 }
 
-test( 'OSS 只有 URL/删除两条钩子，签名走具名参数且不设钩子', function (): void {
-	$service = (string) file_get_contents( dirname( __DIR__ ) . '/src/Service/OssService.php' );
-	$app     = (string) file_get_contents( dirname( __DIR__ ) . '/src/Application.php' );
+test( 'OSS 对齐插件分为纯网关工厂、业务处理与动作编排三层，签名不设钩子', function (): void {
+	$root             = dirname( __DIR__ );
+	$service          = (string) file_get_contents( $root . '/src/Service/OssService.php' );
+	$getway           = (string) file_get_contents( $root . '/src/Getway/OssGetway.php' );
+	$signDirect       = (string) file_get_contents( $root . '/src/Api/Action/Oss/SignDirect.php' );
+	$deleteFiles      = (string) file_get_contents( $root . '/src/Api/Action/Oss/DeleteFiles.php' );
+	$objectStorage    = (string) file_get_contents( $root . '/src/Oss/ObjectStorage.php' );
+	$app              = (string) file_get_contents( $root . '/src/Application.php' );
+	$attachmentFacade = (string) file_get_contents( $root . '/src/Service/AttachmentService.php' );
 
-	// 对齐插件：只有 URL 重写与删除两条扩展点；签名是 OSS 特有动作，由 action 直接调具名方法。
+	// 对齐插件：只有 URL 重写与删除两条扩展点；签名是 OSS 特有动作，由动作层直接调网关。
 	assertTrue( str_contains( $service, "add_filter( 'wkr_attachment_url', array( static::class, 'rewriteUrl' ), 10, 2 )" ) );
 	assertTrue( str_contains( $service, "add_action( 'wkr_before_attachment_delete', array( static::class, 'deleteFile'" ) );
 	assertFalse( str_contains( $service, 'wkr_attachment_sign' ) );
+	assertFalse( str_contains( $getway, 'add_filter(' ) );
+	assertFalse( str_contains( $getway, 'add_action(' ) );
 	// URL 钩子只传 url + attachment 两参；门面已查好记录，不再多传一个不用的 attachmentId。
-	$attachmentService = (string) file_get_contents( dirname( __DIR__ ) . '/src/Service/AttachmentService.php' );
-	assertTrue( str_contains( $attachmentService, "apply_filters( 'wkr_attachment_url', \$url, \$attachment )" ) );
-	assertFalse( str_contains( $attachmentService, "apply_filters( 'wkr_attachment_url', \$url, \$attachmentId" ) );
+	assertTrue( str_contains( $attachmentFacade, "apply_filters( 'wkr_attachment_url', \$url, \$attachment )" ) );
+	assertFalse( str_contains( $attachmentFacade, "apply_filters( 'wkr_attachment_url', \$url, \$attachmentId" ) );
 	assertFalse( str_contains( $service, 'unset( $attachmentId )' ) );
 	// URL 薄壳纯转发整条 attachment；删除钩子只给 where，薄壳按 ID 查回完整行再转业务方法。
 	assertTrue( str_contains( $service, '->resolveUrl( $url, $attachment )' ) );
@@ -117,38 +125,59 @@ test( 'OSS 只有 URL/删除两条钩子，签名走具名参数且不设钩子'
 	assertFalse( str_contains( $service, 'isPrivateAttachment' ) );
 	assertFalse( str_contains( $service, 'new static()' ) );
 	// 门面复用 Row 删除钩子，不自造 wkr_before_delete_attachment。
-	assertFalse( str_contains( $attachmentService, 'wkr_before_delete_attachment' ) );
+	assertFalse( str_contains( $attachmentFacade, 'wkr_before_delete_attachment' ) );
 	// 私有判断下沉到业务方法，各自从附件记录取 meta_key。
 	assertSame( 2, substr_count( $service, "(string) \$attachment['meta_key'] === 'file'" ) );
 	assertTrue( str_contains( $service, 'public function resolveUrl( string $url, array $attachment ): string' ) );
 	assertTrue( str_contains( $service, 'public function deleteObject( array $attachment ): void' ) );
-	// 业务方法用具名参数，不接 array $fields。
-	assertTrue( str_contains( $service, 'signTicket( string $relativePath, string $mimeType, string $md5, bool $isPrivate' ) );
-	assertTrue( str_contains( $service, 'signDirectPut( string $provider, string $endpoint, string $relativePath' ) );
-	assertTrue( str_contains( $service, 'signDirectDelete( string $provider, string $endpoint, string $objectPath' ) );
-	assertFalse( str_contains( $service, '$fields[' ) );
-	// 不设单例：实例每次 new，构造时经 SiteOptions 把配置读到只读属性，无 getter/失效/请求号机制，不依赖 Application。
-	assertFalse( str_contains( $service, 'getInstance' ) );
-	assertFalse( str_contains( $service, 'refresh(' ) );
-	assertFalse( str_contains( $service, 'requestCount' ) );
-	assertFalse( str_contains( $service, 'use App\\Application' ) );
-	assertTrue( str_contains( $service, 'use App\\Option\\SiteOptions;' ) );
-	assertTrue( str_contains( $service, 'private readonly bool $ossEnabled' ) );
-	assertTrue( str_contains( $service, 'public function __construct()' ) );
-	// 构造函数统一读取一次，业务方法只访问实例属性。
-	assertSame( 1, substr_count( $service, 'SiteOptions::isOssEnabled()' ) );
-	assertFalse( str_contains( $service, 'function options()' ) );
-	// 五个业务方法是实例方法；只有两个 hook 入口因启动期注册约束写成 static 薄壳。
-	foreach ( array( 'signTicket', 'resolveUrl', 'deleteObject', 'signDirectPut', 'signDirectDelete' ) as $method ) {
-		assertTrue( str_contains( $service, 'public function ' . $method . '(' ) );
+
+	// 网关对齐 Wnd_Object_Storage：只做配置衔接与厂商实例创建，不含业务编排、响应字段与协议请求。
+	assertTrue( str_contains( $getway, 'use App\\Option\\SiteOptions;' ) );
+	assertTrue( str_contains( $getway, 'private readonly bool $ossEnabled' ) );
+	assertTrue( str_contains( $getway, 'public function __construct()' ) );
+	assertSame( 1, substr_count( $getway, 'SiteOptions::isOssEnabled()' ) );
+	foreach ( array( 'createStorage', 'createDirectStorage', 'isEnabled', 'hasPrivateEndpoint' ) as $method ) {
+		assertTrue( str_contains( $getway, 'public function ' . $method . '(' ) );
 	}
+	foreach ( array( 'signTicket', 'signDirectPut', 'signDirectDelete', 'deleteDirectFiles', 'buildPublicUrl', 'isDirectEndpoint', 'getDirectBuckets', 'HttpClient', 'simplexml_load_string', 'use App\\Service\\', 'WndAttachments', 'getInstance', 'refresh(', 'requestCount', 'use App\\Application' ) as $forbidden ) {
+		assertFalse( str_contains( $getway, $forbidden ) );
+	}
+
+	// 业务处理对齐 Wnd_OSS_Handler：构造读 SiteOptions 到只读属性，持有网关，只管附件业务与白名单。
+	assertTrue( str_contains( $service, 'use App\\Getway\\OssGetway;' ) );
+	assertTrue( str_contains( $service, 'use App\\Option\\SiteOptions;' ) );
+	assertTrue( str_contains( $service, 'private readonly OssGetway $getway' ) );
+	assertFalse( str_contains( $service, 'ObjectStorageFactory' ) );
+	assertFalse( str_contains( $service, 'HttpClient' ) );
+	assertTrue( str_contains( $service, '$storage->deleteFile()' ) );
+	assertFalse( str_contains( $service, '$fields[' ) );
+	assertTrue( str_contains( $service, 'signTicket( string $relativePath, string $mimeType, string $md5, bool $isPrivate' ) );
+	assertTrue( str_contains( $service, 'public function isDirectEndpoint( string $endpoint ): bool' ) );
 	assertFalse( str_contains( $service, 'public static function signTicket' ) );
 	assertTrue( str_contains( $service, 'public static function rewriteUrl' ) );
 	assertTrue( str_contains( $service, 'public static function deleteFile' ) );
-	// 两份签名共用 signPut，没有第二套 setObjectPath + generateHeaders 编排。
-	assertSame( 2, substr_count( $service, '$this->signPut(' ) );
-	assertFalse( is_file( dirname( __DIR__ ) . '/src/Oss/OssAttachmentDriver.php' ) );
+	assertSame( 1, substr_count( $service, '$this->signPut(' ) );
+
+	// 临时直传签名与批量删对齐插件三个 Action：准入调 OssService，签名/多删直接调 OssGetway。
+	foreach ( array( $signDirect, $deleteFiles ) as $action ) {
+		assertTrue( str_contains( $action, 'new OssService()' ) );
+		assertTrue( str_contains( $action, 'new OssGetway()' ) );
+		assertTrue( str_contains( $action, '->createDirectStorage(' ) );
+		assertFalse( str_contains( $action, 'HttpClient' ) );
+	}
+	assertTrue( str_contains( $signDirect, 'private int $signedUrlExpires = 1800' ) );
+	assertTrue( str_contains( $signDirect, '$storage->buildSignedUrl( $this->signedUrlExpires' ) );
+	assertSame( 2, substr_count( $signDirect, '$storage->buildSignedUrl( $this->signedUrlExpires' ) );
+	assertTrue( str_contains( $deleteFiles, '$storage->deleteBatch( $this->objectKeys )' ) );
+	foreach ( array( '<Quiet>false</Quiet>', "'delete' => ''", 'simplexml_load_string', 'count( $xml->Deleted )' ) as $protocol ) {
+		assertTrue( str_contains( $objectStorage, $protocol ) );
+		assertFalse( str_contains( $deleteFiles, $protocol ) );
+	}
+	assertTrue( str_contains( $objectStorage, 'public function deleteFile( int $timeout = 30 ): array' ) );
+	assertTrue( str_contains( $objectStorage, 'public function deleteBatch( array $files, int $timeout = 30 ): int' ) );
+	assertFalse( is_file( $root . '/src/Oss/OssAttachmentDriver.php' ) );
 	assertFalse( str_contains( $app, 'OssService' ) );
+	assertFalse( str_contains( $app, 'OssGetway' ) );
 } );
 
 test( '上传动作用带类型属性解析字段，不在方法间传递无结构数组', function (): void {
@@ -398,17 +427,24 @@ test( 'attachment/sign-upload 匿名 401、缺扩展名 422、私有节点返回
 	assertTrue( str_contains( $private['data']['signed_url'], 'x-oss-signature=' ) );
 } );
 
-test( '临时节点白名单校验在 action 层，Service 只执行签名', function (): void {
+test( '临时节点白名单校验在 action 层，Service 只提供准入判断', function (): void {
 	$database = ossFixture( ossOptionValues() );
 	$provider = 'Qcloud';
 	$endpoint = 'https://direct-bucket.cos.ap-shanghai.myqcloud.com';
 
-	$result = ( new OssService() )->signDirectPut( $provider, $endpoint, '2026/12/19/13/oss-7.png', 'image/png', '', array() );
-	assertTrue( str_starts_with( $result['put_url'], 'https://direct-bucket.cos.ap-shanghai.myqcloud.com/' ) );
-	assertTrue( str_contains( $result['signed_url'], 'sign=' ) );
-	assertTrue( isset( $result['headers']['authorization'] ) );
+	$allowed = postAction( $database, '/api/action/oss/sign-direct', null, array(
+		'method'    => 'PUT',
+		'provider'  => $provider,
+		'endpoint'  => $endpoint,
+		'extension' => 'png',
+		'mime_type' => 'image/png',
+	) );
+	assertSame( 200, $allowed['status'] );
+	assertTrue( str_starts_with( $allowed['data']['put_url'], 'https://direct-bucket.cos.ap-shanghai.myqcloud.com/' ) );
+	assertTrue( str_contains( $allowed['data']['signed_url'], 'sign=' ) );
+	assertTrue( isset( $allowed['data']['headers']['authorization'] ) );
 
-	// 白名单判断发生在 action：非白名单节点在 validate() 阶段返回 400。
+	// 白名单判断发生在 action：非白名单节点在 checkAccess() 阶段返回 400。
 	$denied = postAction( $database, '/api/action/oss/sign-direct', null, array(
 		'method'    => 'PUT',
 		'provider'  => $provider,
@@ -420,9 +456,8 @@ test( '临时节点白名单校验在 action 层，Service 只执行签名', fun
 
 	$service = (string) file_get_contents( dirname( __DIR__ ) . '/src/Service/OssService.php' );
 	assertTrue( str_contains( $service, 'public function isDirectEndpoint( string $endpoint ): bool' ) );
-	$create = strpos( $service, 'private function createDirectStorage' );
-	$sign   = strpos( $service, 'private function signPut' );
-	assertFalse( str_contains( substr( $service, $create, $sign - $create ), 'getDirectBuckets' ) );
+	assertTrue( str_contains( $service, '$this->directUploadBuckets' ) );
+	assertFalse( str_contains( $service, 'function checkAccess' ) );
 
 	$signDirect  = (string) file_get_contents( dirname( __DIR__ ) . '/src/Api/Action/Oss/SignDirect.php' );
 	$deleteFiles = (string) file_get_contents( dirname( __DIR__ ) . '/src/Api/Action/Oss/DeleteFiles.php' );
@@ -457,7 +492,7 @@ test( '未开启 OSS 时临时节点签名直接拒绝', function (): void {
 	ossFixture( array( 'enable_oss' => 0 ) );
 	assertThrows(
 		InvalidArgumentException::class,
-		static fn () => ( new OssService() )->signDirectDelete( 'Qcloud', 'https://direct-bucket.cos.ap-shanghai.myqcloud.com', '/a.png' )
+		static fn () => ( new OssGetway() )->createDirectStorage( 'Qcloud', 'https://direct-bucket.cos.ap-shanghai.myqcloud.com' )
 	);
 } );
 
@@ -480,7 +515,7 @@ test( '附件路径只到日期，临时节点路径在 action 层带小时生�
 	);
 
 	assertSame( 200, $body['status'] );
-	assertSame( 1, preg_match( '#^site/\d{4}/\d{2}/\d{2}/\d{2}/oss-[^/]+_0\.png$#', $body['data']['object_path'] ) );
+	assertSame( 1, preg_match( '#^\d{4}/\d{2}/\d{2}/\d{2}/oss-[^/]+_0\.png$#', $body['data']['object_path'] ) );
 } );
 
 test( 'post/edit 经 URL 钩子回填附件 URL：公开拼 base_url，私有签临时链接', function (): void {
@@ -646,18 +681,19 @@ test( 'oss/delete-files 校验：files 必须是非空数组、URL 合法、节�
 	assertSame( 400, $nonDirect['status'] );
 } );
 
-test( '批量删除按 XML 清单发送多删请求并以 Deleted 节点计数', function (): void {
-	$service = (string) file_get_contents( dirname( __DIR__ ) . '/src/Service/OssService.php' );
+test( '批量删除协议下沉到 ObjectStorage，Action 只做参数解析与结果返回', function (): void {
+	$root    = dirname( __DIR__ );
+	$action  = (string) file_get_contents( $root . '/src/Api/Action/Oss/DeleteFiles.php' );
+	$storage = (string) file_get_contents( $root . '/src/Oss/ObjectStorage.php' );
 
-	assertTrue( str_contains( $service, 'public function deleteDirectFiles(' ) );
-	assertTrue( str_contains( $service, '<Quiet>false</Quiet>' ) );
-	assertTrue( str_contains( $service, "'delete' => ''" ) );
-	assertTrue( str_contains( $service, 'simplexml_load_string' ) );
-	assertTrue( str_contains( $service, 'count( $xml->Deleted )' ) );
-
-	$action = (string) file_get_contents( dirname( __DIR__ ) . '/src/Api/Action/Oss/DeleteFiles.php' );
 	assertTrue( str_contains( $action, "files' => 'files must be a non-empty array'" ) );
-	assertTrue( str_contains( $action, "deleteDirectFiles( \$this->provider, \$this->endpoint, \$this->objectKeys )" ) );
+	assertTrue( str_contains( $action, '->createDirectStorage(' ) );
+	assertTrue( str_contains( $action, 'return $storage->deleteBatch( $this->objectKeys );' ) );
+	assertTrue( str_contains( $storage, 'public function deleteBatch( array $files, int $timeout = 30 ): int' ) );
+	assertTrue( str_contains( $storage, '<Quiet>false</Quiet>' ) );
+	assertTrue( str_contains( $storage, "'delete' => ''" ) );
+	assertTrue( str_contains( $storage, 'simplexml_load_string' ) );
+	assertTrue( str_contains( $storage, 'count( $xml->Deleted )' ) );
 } );
 
 test( '防孤立：post_parent 与 user_id 同时为空时拒绝创建附件', function (): void {

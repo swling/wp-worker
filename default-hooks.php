@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-// 附件存储驱动：注册 URL 改写与删除两条钩子；生效与否由回调内新建实例按当前站点判断。
+// 附件存储扩展点：注册 OSS URL 改写与远端删除两条钩子；生效与否由回调内新建实例按当前站点判断。
 // 换存储后端时替换这一行即可。
 \App\Service\OssService::registerHooks();
 

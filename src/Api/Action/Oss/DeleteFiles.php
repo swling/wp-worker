@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Api\Action\Oss;
 
 use App\Api\ActionApi;
+use App\Getway\OssGetway;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Service\OssService;
@@ -14,7 +15,7 @@ use InvalidArgumentException;
  *
  * 批量删除临时节点的浏览器直传文件：对齐插件 Wnd_Delete_Files_OSS，文件不写附件记录，
  * 只按 URL 解析出的对象键删除。节点必须列入插件配置的 oss_direct_bucket 白名单，
- * 该准入判断在 checkAccess() 完成。字段在 validate() 解析为带类型属性，execute() 直接消费属性。
+ * 该准入判断在 checkAccess() 完成。字段在 parseData() 解析为带类型属性，execute() 直接消费属性。
  */
 final class DeleteFiles extends ActionApi {
 	/** 签名接口按 IP 限流，避免被当作开放的批量删除放大器。 */
@@ -84,11 +85,27 @@ final class DeleteFiles extends ActionApi {
 	#[\Override]
 	protected function execute(): array {
 		try {
-			$count = ( new OssService() )->deleteDirectFiles( $this->provider, $this->endpoint, $this->objectKeys );
+			$count = $this->deleteFiles();
 		} catch ( InvalidArgumentException $e ) {
 			throw HttpException::badRequest( 'oss_delete_failed', $e->getMessage() );
 		}
 
 		return array( 'count' => $count );
+	}
+
+	/**
+	 * 委托对象存储的多删原语，返回成功删除的对象数。
+	 *
+	 * @return int 成功删除的对象数
+	 * @throws InvalidArgumentException 远端返回失败或 XML 无法解析
+	 */
+	private function deleteFiles(): int {
+		if ( $this->objectKeys === array() ) {
+			return 0;
+		}
+
+		$storage = ( new OssGetway() )->createDirectStorage( $this->provider, $this->endpoint );
+
+		return $storage->deleteBatch( $this->objectKeys );
 	}
 }
