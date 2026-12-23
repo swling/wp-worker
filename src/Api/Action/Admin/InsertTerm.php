@@ -1,8 +1,9 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\Api\Action\Term;
+namespace App\Api\Action\Admin;
 
+use App\Api\Action\Admin\ActionApiTermAdmin;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Schema\Taxonomies;
@@ -10,13 +11,13 @@ use App\Service\TermService;
 use InvalidArgumentException;
 
 /**
- * POST /api/action/term/insert
+ * POST /api/action/admin/insert-term
  *
  * 新建分类项：请求体 { term: { taxonomy, name, slug, parent, description } }。
  * 权限由管理员动作基类裁决；validate 校验必填字段，taxonomy 声明由 TermService 校验；
  * execute 只转交写入并把业务异常转成 400。
  */
-final class Insert extends ActionApiTermAdmin {
+final class InsertTerm extends ActionApiTermAdmin {
 	/** @var array<string, mixed> 待创建 term 的字段，交 TermService */
 	private array $data = array();
 

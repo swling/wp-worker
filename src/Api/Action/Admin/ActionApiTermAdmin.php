@@ -1,15 +1,16 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\Api\Action\Term;
+namespace App\Api\Action\Admin;
 
 use App\Api\ActionApiAdmin;
 use App\Http\Request;
 
 /**
- * term 写动作基类：只承载三个动作共用的管理员身份、请求分区与字段读取。
+ * term 写动作基类：只承载三个动作共用的 term 请求分区与字段读取。
  *
- * 操作对象是 term_taxonomy 行；分类项名称与别名存在 terms 表，由 TermService 一起维护。
+ * 管理员身份由 ActionApiAdmin 裁决；操作对象是 term_taxonomy 行，
+ * 分类项名称与别名存在 terms 表，由 TermService 一起维护。
  * 目标存在性与 taxonomy 合法性由 TermService 在写入时裁决，权限阶段只读身份、不读库。
  */
 abstract class ActionApiTermAdmin extends ActionApiAdmin {

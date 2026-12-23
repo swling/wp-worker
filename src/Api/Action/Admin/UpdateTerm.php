@@ -1,8 +1,9 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\Api\Action\Term;
+namespace App\Api\Action\Admin;
 
+use App\Api\Action\Admin\ActionApiTermAdmin;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Schema\Taxonomies;
@@ -10,12 +11,12 @@ use App\Service\TermService;
 use InvalidArgumentException;
 
 /**
- * POST /api/action/term/update
+ * POST /api/action/admin/update-term
  *
  * 更新分类项：请求体 { term: { term_taxonomy_id, name, slug, taxonomy, parent, description } }。
  * 权限由管理员动作基类裁决，目标存在性由 TermService 写入时裁决；未带字段保持原值。
  */
-final class Update extends ActionApiTermAdmin {
+final class UpdateTerm extends ActionApiTermAdmin {
 	/** @var int 目标 term 关联行 ID */
 	private int $id = 0;
 
