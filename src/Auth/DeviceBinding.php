@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Auth;
 
+use App\Auth\Auth;
 use App\DB\Table\Users;
 use App\DB\Table\WndAuths;
 use App\Service\ServiceException;
@@ -28,9 +29,24 @@ final class DeviceBinding {
 	public static function findUserByDevice( string $channel, string $device ): ?array {
 		$user = $channel === AuthCodePolicy::EMAIL
 			? ( new Users() )->getByEmail( $device )
-			: self::findUserByPhoneAuth( $device );
+			: static::findUserByPhoneAuth( $device );
 		if ( ! is_array( $user ) || (int) ( $user['ID'] ?? 0 ) <= 0 ) {
 			return null;
+		}
+
+		return $user;
+	}
+
+	/**
+	 * 按归一化设备定位已绑定账号，未找到时抛业务异常。
+	 * @param string $channel email 或 phone
+	 * @param string $device  归一化后的设备地址
+	 * @return array<string, mixed> 目标用户行
+	 */
+	public static function requireUserByDevice( string $channel, string $device ): array {
+		$user = static::findUserByDevice( $channel, $device );
+		if ( $user === null ) {
+			throw new ServiceException( 'account_not_found', __( 'Account not found', 'wkr' ) );
 		}
 
 		return $user;
@@ -71,20 +87,40 @@ final class DeviceBinding {
 	}
 
 	/**
+	 * 绑定或换绑时复核目标用户密码，该通道首次绑定免校验。
+	 * 对齐插件 Wnd_Binder 的密码复核。
+	 * @param int    $userId   目标用户 ID
+	 * @param string $channel  email 或 phone
+	 * @param string $password 用户提交的现有密码
+	 * @return void 密码错误抛 ServiceException
+	 */
+	public static function checkPasswordForBinding( int $userId, string $channel, string $password ): void {
+		if ( static::getBoundDevice( $userId, $channel ) === '' ) {
+			return;
+		}
+
+		$user = ( new Users() )->get( $userId );
+		$hash = is_array( $user ) ? (string) ( $user['user_pass'] ?? '' ) : '';
+		if ( $hash === '' || ! Auth::verifyPassword( $password, $hash ) ) {
+			throw new ServiceException( 'invalid_current_password', __( 'Current password is incorrect', 'wkr' ) );
+		}
+	}
+
+	/**
 	 * 将新设备写入用户绑定，替换同通道旧绑定并清理旧记录。
 	 * 对齐插件 Wnd_Binder::bind_device() / Wnd_Auth_DB::update_user_openid()。
-	 * @param int    $userId  当前登录用户 ID
+	 * @param int    $userId  目标用户 ID
 	 * @param string $channel email 或 phone
 	 * @param string $device  已归一化且已验码的新设备地址
 	 * @return void 设备被他人占用或写入失败抛 ServiceException
 	 */
 	public static function bind( int $userId, string $channel, string $device ): void {
-		$owner = self::findUserByDevice( $channel, $device );
+		$owner = static::findUserByDevice( $channel, $device );
 		if ( $owner !== null && (int) $owner['ID'] !== $userId ) {
 			throw new ServiceException( 'device_bound', __( 'Device is already bound to another account', 'wkr' ) );
 		}
 
-		$oldDevice = self::getBoundDevice( $userId, $channel );
+		$oldDevice = static::getBoundDevice( $userId, $channel );
 		if ( $oldDevice === $device ) {
 			return;
 		}

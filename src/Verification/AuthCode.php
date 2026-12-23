@@ -46,6 +46,9 @@ abstract class AuthCode {
 	/** @var bool 本次验证码是否已通过校验，未通过禁止绑定用户 */
 	private bool $verified = false;
 
+	/** @var ?array<string, mixed> 找回密码场景已定位的目标用户行，供验码阶段复用 */
+	private ?array $resetTargetUser = null;
+
 	/**
 	 * 按设备通道构造对应子类，对齐插件 Wnd_Auth_Code::get_instance()。
 	 * @param string $channel email 或 phone
@@ -107,10 +110,10 @@ abstract class AuthCode {
 	}
 
 	/**
-	 * 读取当前设备地址，供子类投递。
+	 * 读取归一化后的设备地址，供子类投递与调用方写库。
 	 * @return string 归一化后的邮箱或手机号
 	 */
-	protected function getDevice(): string {
+	public function getDevice(): string {
 		return $this->device;
 	}
 
@@ -251,13 +254,27 @@ abstract class AuthCode {
 	 * @return void 不合法抛 ServiceException
 	 */
 	private function checkResetPasswordIdentity(): void {
+		$this->findResetPasswordUser();
+		if ( $this->currentUserId > 0 ) {
+			$this->checkCurrentUserDevice();
+		}
+	}
+
+	/**
+	 * 定位找回密码的目标用户并缓存，避免发码准入与权威设备核对重复查库。
+	 * @return array<string, mixed> 目标用户行
+	 */
+	private function findResetPasswordUser(): array {
+		if ( $this->resetTargetUser !== null ) {
+			return $this->resetTargetUser;
+		}
 		$user = DeviceBinding::findUserByDevice( $this->channel, $this->device );
 		if ( $user === null ) {
 			throw new ServiceException( 'user_not_found', __( 'Account not found', 'wkr' ) );
 		}
-		if ( $this->currentUserId > 0 ) {
-			$this->checkCurrentUserDevice();
-		}
+		$this->resetTargetUser = $user;
+
+		return $user;
 	}
 
 	/**
@@ -278,10 +295,7 @@ abstract class AuthCode {
 			return $this->device;
 		}
 
-		$user = DeviceBinding::findUserByDevice( $this->channel, $this->device );
-		if ( $user === null ) {
-			throw new ServiceException( 'user_not_found', __( 'Account not found', 'wkr' ) );
-		}
+		$user      = $this->findResetPasswordUser();
 		$authority = DeviceBinding::getBoundDevice( (int) $user['ID'], $this->channel );
 		if ( $authority !== $this->device ) {
 			throw new ServiceException( 'account_not_bound', __( 'Account is not bound to this device', 'wkr' ) );

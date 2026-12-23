@@ -5,8 +5,10 @@ namespace App\Service;
 
 use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
+use App\Service\ServiceException;
 use InvalidArgumentException;
 use LogicException;
+use function __;
 use function has_role;
 use function update_user_meta;
 
@@ -40,10 +42,8 @@ final class UserService extends AbstractService {
 			throw new InvalidArgumentException( 'user_login is required' );
 		}
 
+		static::checkLoginAvailable( $login );
 		$users = new Users();
-		if ( $users->getByLogin( $login ) !== null ) {
-			throw new ServiceException( 'user_login_exists', 'User login already exists' );
-		}
 
 		// 收集核心列：校验邮箱，补显示名与别名的缺省值及注册时间。
 		$userData = array( 'user_login' => $login );
@@ -85,6 +85,33 @@ final class UserService extends AbstractService {
 	}
 
 	/**
+	 * 校验新密码长度与二次确认，注册与重置密码共用；绑定/换绑的密码复核走 DeviceBinding::checkPasswordForBinding()。
+	 * @param string $password     新密码明文
+	 * @param string $confirmation 二次确认密码
+	 * @return void 不合法抛 422
+	 */
+	public static function checkNewPassword( string $password, string $confirmation ): void {
+		if ( strlen( $password ) < 6 ) {
+			throw new ServiceException( 'validation_failed', __( 'Data validation failed', 'wkr' ), 422, array( 'password' => __( 'Password must be at least 6 characters', 'wkr' ) ) );
+		}
+		if ( $password !== $confirmation ) {
+			throw new ServiceException( 'validation_failed', __( 'Data validation failed', 'wkr' ), 422, array( 'password_confirmation' => __( 'Passwords do not match', 'wkr' ) ) );
+		}
+	}
+
+	/**
+	 * 校验登录名尚未被占用。
+	 * @param string $login 登录名
+	 * @return void 已存在抛 ServiceException
+	 */
+	public static function checkLoginAvailable( string $login ): void {
+		if ( ( new Users() )->getByLogin( $login ) !== null ) {
+			$message = __( 'Username already exists', 'wkr' );
+			throw new ServiceException( 'user_login_exists', $message, 422, array( 'user_login' => $message ) );
+		}
+	}
+
+	/**
 	 * 更新用户核心列、密码、角色与 meta。
 	 *
 	 * @param int                  $userId 用户 ID
@@ -95,7 +122,7 @@ final class UserService extends AbstractService {
 		// 目标用户必须存在。
 		$users = new Users();
 		if ( $users->get( $userId ) === null ) {
-			throw new ServiceException( 'user_not_found', 'User not found' );
+			throw new ServiceException( 'user_not_found', __( 'User not found', 'wkr' ) );
 		}
 
 		// 收集核心列：传了邮箱才判重（排除自身），传了密码才改哈希。
@@ -145,17 +172,17 @@ final class UserService extends AbstractService {
 	 */
 	public function updateStatus( int $userId, string $status ): int {
 		if ( ! in_array( $status, array( 'banned', 'ok' ), true ) ) {
-			throw new ServiceException( 'unknown_status', 'Unknown status' );
+			throw new ServiceException( 'unknown_status', __( 'Unknown status', 'wkr' ) );
 		}
 
 		$users = new Users();
 		$user  = $users->get( $userId );
 		if ( $user === null ) {
-			throw new ServiceException( 'user_not_found', 'User not found' );
+			throw new ServiceException( 'user_not_found', __( 'User not found', 'wkr' ) );
 		}
 
 		if ( $status === 'banned' && has_role( 'administrator', $userId ) ) {
-			throw new ServiceException( 'cannot_ban_administrator', 'Cannot ban an administrator' );
+			throw new ServiceException( 'cannot_ban_administrator', __( 'Cannot ban an administrator', 'wkr' ) );
 		}
 
 		return update_user_meta( $userId, 'status', $status );
@@ -170,7 +197,7 @@ final class UserService extends AbstractService {
 	public function delete( int $userId ): int {
 		$users = new Users();
 		if ( $users->get( $userId ) === null ) {
-			throw new ServiceException( 'user_not_found', 'User not found' );
+			throw new ServiceException( 'user_not_found', __( 'User not found', 'wkr' ) );
 		}
 
 		( new UserMeta() )->delete( array( 'user_id' => $userId ) );
@@ -187,7 +214,7 @@ final class UserService extends AbstractService {
 	 */
 	private function writeRole( int $userId, string $role ): void {
 		if ( ! isset( static::ROLE_LEVELS[ $role ] ) ) {
-			throw new ServiceException( 'unknown_role', 'Unknown role' );
+			throw new ServiceException( 'unknown_role', __( 'Unknown role', 'wkr' ) );
 		}
 
 		global $wpdb;
@@ -235,11 +262,11 @@ final class UserService extends AbstractService {
 			return '';
 		}
 		if ( filter_var( $email, FILTER_VALIDATE_EMAIL ) === false ) {
-			throw new ServiceException( 'invalid_email', 'Invalid email' );
+			throw new ServiceException( 'invalid_email', __( 'Invalid email', 'wkr' ) );
 		}
 		$existing = ( new Users() )->getByEmail( $email );
 		if ( $existing !== null && (int) $existing['ID'] !== $excludeUserId ) {
-			throw new ServiceException( 'user_email_exists', 'User email already exists' );
+			throw new ServiceException( 'user_email_exists', __( 'User email already exists', 'wkr' ) );
 		}
 
 		return $email;

@@ -78,6 +78,10 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定接�
 - `wkr_attachment_url`（filter）：`AttachmentService::getAttachmentUrl()` / `buildAttachmentUrl()` 拼出默认相对路径 URL 后触发，第一参数为 URL，`acceptedArgs=2` 再收附件记录数组，返回最终可访问 URL。OSS 驱动在 `default-hooks.php` 顶部由 `OssService::registerHooks()` 注册 `rewriteUrl()`，回调内按当前站点 option 判断是否改写；签名不设钩子。
 - `wkr_before_attachment_delete`（action，Row 自带）：`WndAttachments::delete()` 删记录前触发，参数为删除条件数组（含 `ID`），供存储驱动删物理文件。OSS 驱动注册 `deleteFile()`，按 ID 查回完整附件行；没有挂载驱动时记录仍会被清掉。
 
+云签名客户端沿用插件的密钥覆盖钩子，便于给特定产品单独指定密钥：
+
+- `wkr_cloud_client_access_info`（filter）：`CloudClientFactory::getApiKey()` 触发，值为 `array()`，`acceptedArgs=4` 再收服务商、产品（DM / sms / oss / captcha）与端点。返回 `['secret_id' => 'xxx', 'secret_key' => 'xxx']` 即覆盖 option `wnd` 中的默认密钥；用于给特定服务商的特定产品、端点配置独立密钥。
+
 查询缓存另有 `Invalidator` 的对外失效方法，不是钩子，见 `docs/07-Redis缓存与失效通知.md`。
 
 翻译前后台共用一套，三个 filter 都在 `src/Function/i18n.php`：
@@ -113,7 +117,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定接�
 
 ## 8. 代码位置
 
-- 清单对应的触发点：`src/DB/Row.php`、`src/DB/Query/AbstractQuery.php`、`src/Http/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`、`src/Permission/PostPermissionController.php`、`src/Permission/PostQueryPermission.php`、`src/Schema/PostStatuses.php`、`src/Api/Query/Post/Edit.php`、`src/Service/AttachmentService.php`、`src/Service/OssService.php`、`src/Function/frontend.php` 的 `wkr_head()`
+- 清单对应的触发点：`src/DB/Row.php`、`src/DB/Query/AbstractQuery.php`、`src/Http/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`、`src/Permission/PostPermissionController.php`、`src/Permission/PostQueryPermission.php`、`src/Schema/PostStatuses.php`、`src/Api/Query/Post/Edit.php`、`src/Service/AttachmentService.php`、`src/Service/OssService.php`、`src/Getway/CloudClientFactory.php`、`src/Function/frontend.php` 的 `wkr_head()`
 - 翻译 filter 触发点：`src/Function/i18n.php`；面板菜单 filter 触发点：`src/Frontend/DashboardMenu.php` 的 `menu()`
 - meta 白名单触发点：`src/Api/Query/Posts.php` 的 `Posts::filterPublicMeta()` 与 `src/Api/Query/Users.php` 的 `Users::filterPublicMeta()`（API 出口，底层 loader 不收窄）；状态白名单触发点：`src/Permission/PostQueryPermission.php` 的 `applyQueryScope()`。
 - 查询层标签声明：`src/DB/Query/PostsQuery.php`、`src/DB/Query/UsersQuery.php` 的 `hooks()`；触发点在 `AbstractQuery::query()`
