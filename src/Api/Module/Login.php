@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Api\Module;
 
 use App\Api\ModuleApiVue;
+use App\Auth\RegistrationPolicy;
 
 /**
  * 登录模块：GET /api/module/login。
@@ -28,7 +29,8 @@ final class Login extends ModuleApiVue {
 	#[\Override]
 	protected function buildModuleData(): array {
 		return array(
-			'i18n' => array(
+			'registrationEnabled' => RegistrationPolicy::isRegistrationOpen(),
+			'i18n'                => array(
 				'account'     => __( 'Account', 'wkr' ),
 				// 本项目后端最终按 用户名 / 邮箱 / 手机 三种标识登录，placeholder 如实列出。
 				'accountHint' => __( 'Username, email or phone', 'wkr' ),
@@ -37,6 +39,8 @@ final class Login extends ModuleApiVue {
 				'submitting'  => __( 'Logging in…', 'wkr' ),
 				'show'        => __( 'Show password', 'wkr' ),
 				'hide'        => __( 'Hide password', 'wkr' ),
+				'noAccount'   => __( 'No account yet?', 'wkr' ),
+				'register'    => __( 'Register', 'wkr' ),
 				'close'       => __( 'Close', 'wkr' ),
 			),
 		);

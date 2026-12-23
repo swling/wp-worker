@@ -58,6 +58,10 @@
 				{{ i18n.submit }}
 			</button>
 		</div>
+
+		<div v-if="registrationEnabled" class="has-text-centered mt-4">
+			{{ i18n.noAccount }} <a href="#" @click.prevent="openRegister">{{ i18n.register }}</a>
+		</div>
 	</form>
 </div>
 <script>
@@ -69,6 +73,7 @@
 			data() {
 				return {
 					i18n: seed.i18n || {},
+					registrationEnabled: seed.registrationEnabled === true,
 					username: '',
 					password: '',
 					showPassword: false,
@@ -77,6 +82,9 @@
 				};
 			},
 			methods: {
+				openRegister() {
+					wkr_ajax_modal('user/register-form');
+				},
 				async submit() {
 					if (this.busy) {
 						return;

@@ -172,6 +172,13 @@ test( '账户模块：登录用户拿到密码表单结构', function (): void {
 	assertSame( 'fa-solid fa-lock', $form['fields'][0]['icon_left'] );
 	assertSame( 'fa-solid fa-lock', $form['fields'][1]['icon_left'] );
 	assertSame( 'fa-solid fa-lock', $form['fields'][2]['icon_left'] );
+	// 辅助入口在提交按钮之后的页脚区，以灰色文字链接水平并列，不用按钮抢焦点。
+	assertSame( '', $form['header_html'] );
+	$footer = $form['footer_html'];
+	assertTrue( str_contains( $footer, "wkr_ajax_modal('user/bind-account-form')" ) );
+	assertTrue( str_contains( $footer, "wkr_ajax_modal('user/reset-password-form')" ) );
+	assertTrue( str_contains( $footer, 'is-size-7 has-text-grey' ) );
+	assertFalse( str_contains( $footer, 'class="button' ) );
 } );
 
 test( '资料更新：写入核心列与 user meta，且只改自己', function (): void {
