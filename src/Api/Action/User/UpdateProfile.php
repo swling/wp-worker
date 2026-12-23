@@ -6,7 +6,6 @@ namespace App\Api\Action\User;
 use App\Api\ActionApiUser;
 use App\Http\HttpException;
 use App\Http\Request;
-use App\Service\ServiceException;
 use App\Service\UserService;
 use function wkr_update_user_meta;
 
@@ -60,12 +59,8 @@ final class UpdateProfile extends ActionApiUser {
 	 */
 	#[\Override]
 	protected function execute(): array {
-		try {
-			if ( $this->coreData !== array() ) {
-				( new UserService() )->update( $this->userId, $this->coreData );
-			}
-		} catch ( ServiceException $e ) {
-			throw HttpException::badRequest( $e->errorCode, $e->getMessage() );
+		if ( $this->coreData !== array() ) {
+			( new UserService() )->update( $this->userId, $this->coreData );
 		}
 
 		foreach ( $this->metaData as $key => $value ) {

@@ -5,7 +5,6 @@ namespace App\Api\Action\User;
 
 use App\Http\HttpException;
 use App\Http\Request;
-use App\Service\ServiceException;
 use App\Service\UserService;
 
 /**
@@ -62,11 +61,7 @@ final class Update extends ActionApiUserAdmin {
 	 */
 	#[\Override]
 	protected function execute(): array {
-		try {
-			( new UserService() )->update( $this->id, $this->data );
-		} catch ( ServiceException $e ) {
-			throw HttpException::badRequest( $e->errorCode, $e->getMessage() );
-		}
+		( new UserService() )->update( $this->id, $this->data );
 
 		return array( 'ID' => $this->id );
 	}

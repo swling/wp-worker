@@ -8,7 +8,6 @@ use App\Auth\Auth;
 use App\DB\Table\Users;
 use App\Http\HttpException;
 use App\Http\Request;
-use App\Service\ServiceException;
 use App\Service\UserService;
 
 /**
@@ -72,11 +71,7 @@ final class UpdatePassword extends ActionApiUser {
 			throw HttpException::badRequest( 'invalid_current_password', 'Current password is incorrect' );
 		}
 
-		try {
-			( new UserService() )->update( $this->userId, array( 'password' => $this->newPassword ) );
-		} catch ( ServiceException $e ) {
-			throw HttpException::badRequest( $e->errorCode, $e->getMessage() );
-		}
+		( new UserService() )->update( $this->userId, array( 'password' => $this->newPassword ) );
 
 		return array( 'ID' => $this->userId );
 	}

@@ -8,6 +8,8 @@ use App\DB\Database;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Http\Response;
+use App\Service\ServiceException;
+use InvalidArgumentException;
 use ReflectionClass;
 
 /**
@@ -19,7 +21,8 @@ use ReflectionClass;
  * 类文件由当前主题目录加载；该规则对所有 API 类型生效，模块、查询、动作一致。
  * 完整路径必须精确对应一个存在的类，否则 404。
  * 所有业务参数一律走查询串，路径里不出现参数段。
- * 接口抛出的 HttpException 在此统一转成错误响应；其它异常继续冒泡给 Application。
+ * 接口抛出的 HttpException、领域层 ServiceException 与遗留 InvalidArgumentException
+ * 在此统一转成错误响应；其它异常继续冒泡给 Application。
  */
 final class Router {
 	private const API_PREFIX   = '/api';
@@ -66,7 +69,8 @@ final class Router {
 	/**
 	 * 校验接口类约束，然后实例化并调用。
 	 *
-	 * HttpException 是预期错误，在这里就地转换；其它异常留给 Application 兜底。
+	 * HttpException、ServiceException 与 InvalidArgumentException 都是预期错误，在这里就地转换；
+	 * 逻辑错误与基础设施故障留给 Application 兜底。
 	 *
 	 * @param Request $request 当前请求
 	 * @param class-string $class
@@ -83,7 +87,23 @@ final class Router {
 			return $api->handle( $request );
 		} catch ( HttpException $e ) {
 			return $e->toResponse();
+		} catch ( ServiceException $e ) {
+			return $this->serviceErrorResponse( $e );
+		} catch ( InvalidArgumentException $e ) {
+			return HttpException::badRequest( 'invalid_argument', $e->getMessage() )->toResponse();
 		}
+	}
+
+	/**
+	 * 把服务层业务异常映射为统一错误响应，保留状态码、错误码与字段错误。
+	 * @param ServiceException $e 服务层业务异常
+	 * @return Response 由本异常构造的错误响应
+	 */
+	private function serviceErrorResponse( ServiceException $e ): Response {
+		$http         = new HttpException( $e->status, $e->errorCode, $e->getMessage() );
+		$http->errors = $e->errors;
+
+		return $http->toResponse();
 	}
 
 	/**

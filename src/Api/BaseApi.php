@@ -17,7 +17,10 @@ use App\Http\Response;
  * 所有 API 类型的抽象根基类。
  *
  * 只负责固定请求处理流程：方法检测、权限检测、数据校验、业务执行、响应组装。
- * 具体职责由 QueryApi / ActionApi 等子类决定；预期错误一律抛 HttpException。
+ * 具体职责由 QueryApi / ActionApi 等子类决定。
+ * API 层的预期错误抛 HttpException；领域层业务裁决抛 ServiceException；
+ * 遗留参数校验异常 InvalidArgumentException 由 Router 统一兜底映射，
+ * 未预期异常由 Application 兜底转 500。详见 docs/22-异常处理规范.md。
  */
 abstract class BaseApi {
 	/** @var array<int, string> */
@@ -43,7 +46,7 @@ abstract class BaseApi {
 	/**
 	 * 模板方法：固定编排 方法检测 -> 权限检测 -> 参数校验 -> 业务执行 -> 响应组装。
 	 *
-	 * final 防止子类改写流程；任一步抛 HttpException 即由 Router 统一转成错误响应。
+	 * final 防止子类改写流程；任一步抛预期异常即由 Router 统一转成错误响应。
 	 */
 	final public function handle( Request $request ): Response {
 		$this->checkMethod( $request );

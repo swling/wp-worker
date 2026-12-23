@@ -3,9 +3,9 @@ declare( strict_types=1 );
 
 namespace App\Api;
 
+use App\Http\HttpException;
 use App\Http\Request;
 use App\Http\Response;
-use UnexpectedValueException;
 
 /**
  * 非标准响应 API 基类，对应 wnd-frontend 的 Wnd_Endpoint。
@@ -76,7 +76,7 @@ abstract class EndpointApi extends BaseApi {
 	#[\Override]
 	protected function respond( mixed $data ): Response {
 		if ( ! is_string( $data ) ) {
-			throw new UnexpectedValueException( 'EndpointApi::do() 必须返回字符串正文' );
+			throw HttpException::internal( 'invalid_endpoint_body', 'EndpointApi::do() 必须返回字符串正文' );
 		}
 
 		return Response::raw( $data, $this->resolveContentType( $this->contentType ) );

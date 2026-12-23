@@ -5,7 +5,6 @@ namespace App\Api\Action\Auth;
 
 use App\Api\ActionApi;
 use App\Http\Request;
-use App\Service\ServiceException;
 use App\Verification\AuthCode;
 
 /**
@@ -45,16 +44,12 @@ final class SendCode extends ActionApi {
 	 */
 	#[\Override]
 	protected function execute(): array {
-		try {
-			$authCode = AuthCode::getInstance( $this->channel, $this->device );
-			$authCode->setScenario( $this->scenario );
-			if ( $this->currentUser !== null ) {
-				$authCode->setCurrentUserId( $this->currentUser->id );
-			}
-			$authCode->send();
-		} catch ( ServiceException $e ) {
-			$this->throwServiceError( $e );
+		$authCode = AuthCode::getInstance( $this->channel, $this->device );
+		$authCode->setScenario( $this->scenario );
+		if ( $this->currentUser !== null ) {
+			$authCode->setCurrentUserId( $this->currentUser->id );
 		}
+		$authCode->send();
 
 		return array( 'sent' => true );
 	}

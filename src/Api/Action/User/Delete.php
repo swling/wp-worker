@@ -5,7 +5,6 @@ namespace App\Api\Action\User;
 
 use App\Http\HttpException;
 use App\Http\Request;
-use App\Service\ServiceException;
 use App\Service\UserService;
 
 /**
@@ -39,11 +38,7 @@ final class Delete extends ActionApiUserAdmin {
 	 */
 	#[\Override]
 	protected function execute(): array {
-		try {
-			( new UserService() )->delete( $this->id );
-		} catch ( ServiceException $e ) {
-			throw HttpException::badRequest( $e->errorCode, $e->getMessage() );
-		}
+		( new UserService() )->delete( $this->id );
 
 		return array( 'ID' => $this->id );
 	}
