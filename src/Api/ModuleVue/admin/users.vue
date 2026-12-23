@@ -136,7 +136,7 @@
 				return;
 			}
 			try {
-				await wkr_action('user/delete', { user: { ID: item.ID } });
+				await wkr_action('admin/delete-user', { user: { ID: item.ID } });
 				this.query();
 			} catch (e) {
 				wkr_alert_modal('<div class="notification is-danger is-light">' + wkr_escape_html(e.message || String(e)) + '</div>', false);

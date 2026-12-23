@@ -1,19 +1,20 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\Api\Action\User;
+namespace App\Api\Action\Admin;
 
+use App\Api\Action\Admin\ActionApiUserAdmin;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Service\UserService;
 
 /**
- * POST /api/action/user/delete
+ * POST /api/action/admin/delete-user
  *
  * 删除用户：请求体 { user: { ID } }。权限由管理员动作基类裁决，
  * 目标存在性由 UserService 写入时裁决，execute 只转交并转换错误码。
  */
-final class Delete extends ActionApiUserAdmin {
+final class DeleteUser extends ActionApiUserAdmin {
 	/** @var int 目标用户 ID */
 	private int $id = 0;
 

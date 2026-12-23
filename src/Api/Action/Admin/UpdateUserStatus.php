@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Api\Action\Admin;
 
-use App\Api\Action\User\ActionApiUserAdmin;
+use App\Api\Action\Admin\ActionApiUserAdmin;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Service\UserService;

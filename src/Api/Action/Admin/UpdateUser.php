@@ -1,21 +1,22 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\Api\Action\User;
+namespace App\Api\Action\Admin;
 
+use App\Api\Action\Admin\ActionApiUserAdmin;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Service\UserService;
 
 /**
- * POST /api/action/user/update
+ * POST /api/action/admin/update-user
  *
  * 更新用户：请求体 { user: { ID, user_email, display_name, password, role, meta } }。
  * 权限由管理员动作基类裁决；validate 校验必填、邮箱格式与角色声明，
  * 目标存在性、邮箱与角色由 UserService 写入时裁决，execute 只转交并转换错误码。
  * 登录名不可改。
  */
-final class Update extends ActionApiUserAdmin {
+final class UpdateUser extends ActionApiUserAdmin {
 	/** @var array<int, string> 可更新的用户列，登录名不在其中 */
 	private const WRITABLE_FIELDS = array( 'user_url', 'display_name', 'user_nicename', 'user_status', 'password', 'meta' );
 
