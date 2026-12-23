@@ -21,8 +21,9 @@ function optionFunctionsFixture(): array {
 	\App\Cache\ObjectCache::resetRuntime();
 
 	$values = fixtureConfig();
-	$values['db']['type']     = 'sqlite';
-	$values['db']['database'] = ':memory:';
+	$values['app']['debug']     = true;
+	$values['db']['type']       = 'sqlite';
+	$values['db']['database']   = ':memory:';
 	$values['cache']['enabled'] = false;
 
 	$config   = Config::fromArray( $values );

@@ -7,6 +7,7 @@ use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
 use App\DB\RequestRowCache;
 use App\Logging\Logger;
+use App\Option\SiteOptions;
 use function wkr_locale_reset;
 
 /**
@@ -21,6 +22,7 @@ use function wkr_locale_reset;
  * - 查询统计（QueryCache::$meta），由 resetStats() 清；
  * - 运行时对象缓存（ObjectCache::$runtime），由 resetRuntime() 清；
  * - 请求行缓存（RequestRowCache::$entries），由 reset() 清；
+ * - 站点配置（SiteOptions 静态配置数组），由 SiteOptions::reset() 复位，按需首次读取时重新加载；
  * - 日志上下文（Logger::$context），由 resetContext() 清，避免 setRequest() 之前触发错误时带上上一请求的客户端信息。
  *
  * 不收在此处的请求级状态（清理依赖请求上下文，留在各自装配步骤）：
@@ -44,6 +46,7 @@ final class RequestState {
 		QueryCache::resetStats();
 		ObjectCache::resetRuntime();
 		RequestRowCache::reset();
+		SiteOptions::reset();
 		Logger::resetContext();
 	}
 }

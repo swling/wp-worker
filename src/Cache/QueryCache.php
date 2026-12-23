@@ -74,18 +74,19 @@ final class QueryCache {
 	 * @param array<string, mixed>            $queryArgs  规范化后的查询参数，参与缓存键计算。
 	 * @param ?int                            $ttl    本接口的缓存秒数；null 表示使用全局配置，非正数表示关闭。
 	 * @param callable(): array<string, mixed> $loader 未命中时执行的查询回调，即子类的 query()。
+	 * @param bool                             $recordMeta 是否把本次状态写入响应 meta；内部配置读取传 false。
 	 * @return array<string, mixed> 查询结果；本次状态写入 meta（hit / miss / skipped / off / unavailable）。
 	 */
-	public function getOrLoad( array $tables, string $class, array $queryArgs, ?int $ttl, callable $loader ): array {
+	public function getOrLoad( array $tables, string $class, array $queryArgs, ?int $ttl, callable $loader, bool $recordMeta = true ): array {
 		if ( $tables === array() ) {
-			static::$meta = array( 'cache' => 'skipped' );
+			static::recordMeta( 'skipped', $recordMeta );
 			return $loader();
 		}
 
 		$baseTtl = $ttl ?? CacheBackendFactory::defaultTtl();
 
 		if ( $baseTtl <= 0 ) {
-			static::$meta = array( 'cache' => 'skipped' );
+			static::recordMeta( 'skipped', $recordMeta );
 			return $loader();
 		}
 
@@ -93,7 +94,7 @@ final class QueryCache {
 		$backend = CacheBackendFactory::current();
 
 		if ( $backend === null ) {
-			static::$meta = array( 'cache' => 'off' );
+			static::recordMeta( 'off', $recordMeta );
 			return $loader();
 		}
 
@@ -106,29 +107,41 @@ final class QueryCache {
 				$decoded = json_decode( $cached, true );
 
 				if ( is_array( $decoded ) ) {
-					static::$meta = array( 'cache' => 'hit' );
+					static::recordMeta( 'hit', $recordMeta );
 					return $decoded;
 				}
 			}
 		} catch ( CacheBackendException | JsonException $e ) {
-			static::$meta = array( 'cache' => 'unavailable' );
+			static::recordMeta( 'unavailable', $recordMeta );
 			Logger::error( '读取查询缓存失败：' . $e->getMessage() );
 			return $loader();
 		}
 
-		static::$meta = array( 'cache' => 'miss' );
-		$data         = $loader();
+		static::recordMeta( 'miss', $recordMeta );
+		$data = $loader();
 
 		// 写入失败只影响本次缓存，数据已在手上，不重复查库。
 		try {
 			$payload = json_encode( $data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR );
 			$backend->set( $key, $payload, $this->ttl( $baseTtl ), null );
 		} catch ( CacheBackendException | JsonException $e ) {
-			static::$meta = array( 'cache' => 'unavailable' );
+			static::recordMeta( 'unavailable', $recordMeta );
 			Logger::error( '写入查询缓存失败：' . $e->getMessage() );
 		}
 
 		return $data;
+	}
+
+	/**
+	 * 记录查询缓存状态；内部读取传 false 时不改写响应 meta。
+	 * @param string $state 缓存状态
+	 * @param bool   $recordMeta 是否写入
+	 * @return void 无返回值
+	 */
+	private static function recordMeta( string $state, bool $recordMeta ): void {
+		if ( $recordMeta ) {
+			static::$meta = array( 'cache' => $state );
+		}
 	}
 
 	/**
