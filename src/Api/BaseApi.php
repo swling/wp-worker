@@ -6,10 +6,10 @@ namespace App\Api;
 use App\Auth\Auth;
 use App\Auth\AuthUser;
 use App\Auth\Token;
-use App\Cache\RateLimiter;
 use App\DB\Database;
 use App\Http\Cookie;
 use App\Http\HttpException;
+use App\Http\RateLimiter;
 use App\Http\Request;
 use App\Http\Response;
 

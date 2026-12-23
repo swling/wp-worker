@@ -2,12 +2,12 @@
 declare( strict_types=1 );
 
 use App\Auth\Auth;
-use App\Cache\RequestState;
 use App\Config;
 use App\DB\LoggedMedoo;
 use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
 use App\DB\Table\Wpdb;
+use App\Http\RequestState;
 use App\Install\Installer;
 
 /**

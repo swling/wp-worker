@@ -69,7 +69,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定接�
 
 ## 5. 横切项
 
-- `wkr_rate_limit_params`（filter）：`src/Cache/RateLimiter.php` 调用，值为 `array( max, window )`，`acceptedArgs=2` 再收接口完整类名 `$apiClass`。可按时类名分派放宽或关闭限流，`max<=0` 不限流，`window<1` 按 1 秒。详见 `docs/09-运维横切项.md`。
+- `wkr_rate_limit_params`（filter）：`src/Http/RateLimiter.php` 调用，值为 `array( max, window )`，`acceptedArgs=2` 再收接口完整类名 `$apiClass`。可按时类名分派放宽或关闭限流，`max<=0` 不限流，`window<1` 按 1 秒。详见 `docs/09-运维横切项.md`。
 - `wkr_redis_connection_params`（filter）：`src/Cache/RedisConnection.php` 每请求配置连接时调用，值为 `array( host, port, password, database )`，`acceptedArgs=2` 再收当前 `Config`。返回数组作为最终连接参数并参与连接标识；返回非数组按类内默认值处理。默认连接参数不进 `config.php`，详见 `docs/07-Redis缓存与失效通知.md`。
 - `wkr_response_ready`（action）：`src/Application.php` 响应已组装、尚未发送时触发，参数 `Request`、`Response`（`acceptedArgs=2`）。适合上报、通知等附加处理；要改响应请直接改接口类。预检请求短路时不触发。详见 `docs/10-Hook钩子.md` 第 5 节。
 
@@ -113,7 +113,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定接�
 
 ## 8. 代码位置
 
-- 清单对应的触发点：`src/DB/Row.php`、`src/DB/Query/AbstractQuery.php`、`src/Cache/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`、`src/Permission/PostPermissionController.php`、`src/Permission/PostQueryPermission.php`、`src/Schema/PostStatuses.php`、`src/Api/Query/Post/Edit.php`、`src/Service/AttachmentService.php`、`src/Service/OssService.php`、`src/Function/frontend.php` 的 `wkr_head()`
+- 清单对应的触发点：`src/DB/Row.php`、`src/DB/Query/AbstractQuery.php`、`src/Http/RateLimiter.php`、`src/Cache/RedisConnection.php`、`src/Application.php`、`src/Permission/PostPermissionController.php`、`src/Permission/PostQueryPermission.php`、`src/Schema/PostStatuses.php`、`src/Api/Query/Post/Edit.php`、`src/Service/AttachmentService.php`、`src/Service/OssService.php`、`src/Function/frontend.php` 的 `wkr_head()`
 - 翻译 filter 触发点：`src/Function/i18n.php`；面板菜单 filter 触发点：`src/Frontend/DashboardMenu.php` 的 `menu()`
 - meta 白名单触发点：`src/Api/Query/Posts.php` 的 `Posts::filterPublicMeta()` 与 `src/Api/Query/Users.php` 的 `Users::filterPublicMeta()`（API 出口，底层 loader 不收窄）；状态白名单触发点：`src/Permission/PostQueryPermission.php` 的 `applyQueryScope()`。
 - 查询层标签声明：`src/DB/Query/PostsQuery.php`、`src/DB/Query/UsersQuery.php` 的 `hooks()`；触发点在 `AbstractQuery::query()`

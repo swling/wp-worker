@@ -1,8 +1,10 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\Cache;
+namespace App\Http;
 
+use App\Cache\ObjectCache;
+use App\Cache\QueryCache;
 use App\DB\RequestRowCache;
 use App\Logging\Logger;
 use function wkr_locale_reset;

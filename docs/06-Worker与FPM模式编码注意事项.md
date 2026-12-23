@@ -233,7 +233,7 @@ public function handle(): void {
 }
 ```
 
-所有静态状态的分类与清理入口集中在 `src/Cache/RequestState.php` 的类注释里，新增请求级缓存时同步登记。请求级状态分两种：无上下文依赖的，加进 `RequestState::reset()` 一处清；清理依赖 `Config` / `Request` / 连接的，留在各自装配步骤并在注释里注明。
+所有静态状态的分类与清理入口集中在 `src/Http/RequestState.php` 的类注释里，新增请求级缓存时同步登记。请求级状态分两种：无上下文依赖的，加进 `RequestState::reset()` 一处清；清理依赖 `Config` / `Request` / 连接的，留在各自装配步骤并在注释里注明。
 
 接口类由 `Router` 在每次分发时 `new $class( $database )`，不跨请求复用；`QueryApi` 在 `execute()` 时才懒创建 `QueryCache`。所以接口类里用实例属性临时存放当前请求数据虽然不会串请求，但仍建议只通过 `validate()` 返回的 `$input` 传递，保持无状态。唯一的例外是 `QueryApi::$resolvedArgs`：`resolveQueryArgs()` 跑完 `pre_query` 的最终参数存在这里，供 `query()` 执行时取用，以保证缓存键与查询同源；因接口类不跨请求复用且每次 `execute()` 都会重写，这个实例字段不串请求。
 

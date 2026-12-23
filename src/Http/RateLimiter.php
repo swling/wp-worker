@@ -1,10 +1,10 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\Cache;
+namespace App\Http;
 
-use App\Http\HttpException;
-use App\Http\Request;
+use App\Cache\CacheBackendException;
+use App\Cache\CacheBackendFactory;
 use App\Logging\Logger;
 use function apply_filters;
 

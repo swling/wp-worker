@@ -3,8 +3,8 @@ declare( strict_types=1 );
 
 use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
-use App\Cache\RequestState;
 use App\DB\RequestRowCache;
+use App\Http\RequestState;
 use App\Logging\Logger;
 
 /**

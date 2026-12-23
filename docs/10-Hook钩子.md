@@ -132,6 +132,6 @@ add_filter( 'wkr_rate_limit_params', static function ( array $params, string $cl
 - 主题级挂载点：`themes/{主题}/hooks.php`，由 `bootstrap.php` 按 `WKR_THEME` 加载
 - 响应就绪 action：`src/Application.php` 的 `handle()`
 - 附件存储扩展点：`src/Service/AttachmentService.php` 的 `buildAttachmentUrl()` 触发 `wkr_attachment_url`；物理文件删除复用 Row 自带的 `wkr_before_attachment_delete`（`src/DB/Row.php` 的 `delete()`，传 where 数组），OSS 驱动在 `default-hooks.php` 顶部由 `OssService::registerHooks()` 注册 `deleteFile()`。签名不设钩子。
-- 限流接入点：`src/Cache/RateLimiter.php` 的 `check()`；`src/Api/BaseApi.php` 传入接口类名
+- 限流接入点：`src/Http/RateLimiter.php` 的 `check()`；`src/Api/BaseApi.php` 传入接口类名
 - 文章状态声明：`src/Schema/PostStatuses.php` 的 `getAll()` 触发 `wkr_post_statuses`，内置状态带 public / private / protected / internal / 展示 / 可写 / 发布态属性，主题可覆盖或新增
 - 公开可查询的 status：`src/Permission/PostQueryPermission.php` 的 `applyQueryScope()` 触发 `wkr_posts_public_statuses`，默认值为 `PostStatuses::getPublicNames()`（即 `array( 'publish' )`）；回调接收并返回状态数组，可追加 `draft` 等状态
