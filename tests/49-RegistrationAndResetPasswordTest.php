@@ -3,10 +3,10 @@ declare( strict_types=1 );
 
 use App\Auth\Auth;
 use App\Auth\Token;
-use App\Cloud\CloudClientAliyun;
-use App\Cloud\CloudClientAliyunROA;
-use App\Cloud\CloudClientBaiduBce;
-use App\Cloud\CloudClientQcloud;
+use App\Cloud\Client\CloudClientAliyun;
+use App\Cloud\Client\CloudClientAliyunROA;
+use App\Cloud\Client\CloudClientBaiduBce;
+use App\Cloud\Client\CloudClientQcloud;
 use App\Config;
 use App\DB\Database;
 use App\DB\LoggedMedoo;

@@ -3,9 +3,9 @@ declare( strict_types=1 );
 
 namespace App\Getway;
 
+use App\Cloud\Storage\ObjectStorage;
+use App\Cloud\Storage\ObjectStorageFactory;
 use App\SiteOptions;
-use App\Oss\ObjectStorage;
-use App\Oss\ObjectStorageFactory;
 use InvalidArgumentException;
 
 /**
@@ -13,7 +13,7 @@ use InvalidArgumentException;
  *
  * 与 CloudClientFactory 同角色：构造时从 SiteOptions 读配置快照，
  * 按服务商与节点产出 ObjectStorage 实例；URL 拼装、票据字段组装、
- * 节点准入与协议编排均在 Service / Action / App\Oss 各层，本类不参与。
+ * 节点准入与协议编排均在 Service / Action / App\Cloud\Storage 各层，本类不参与。
  * 不设单例，每次调用新建实例，worker 多域名因此天然隔离。
  */
 final class OssGetway {

@@ -1,6 +1,7 @@
 <?php
 declare( strict_types=1 );
 
+use App\Cloud\Storage\ObjectStorageFactory;
 use App\Config;
 use App\DB\Database;
 use App\DB\RequestRowCache;
@@ -9,7 +10,6 @@ use App\DB\Table\WndAttachments;
 use App\DB\Table\UserMeta;
 use App\Getway\OssGetway;
 use App\SiteOptions;
-use App\Oss\ObjectStorageFactory;
 use App\Service\AttachmentService;
 use App\Service\OssService;
 
@@ -104,7 +104,7 @@ test( 'OSS 对齐插件分为纯网关工厂、业务处理与动作编排三层
 	$getway           = (string) file_get_contents( $root . '/src/Getway/OssGetway.php' );
 	$signDirect       = (string) file_get_contents( $root . '/src/Api/Action/Oss/SignDirect.php' );
 	$deleteFiles      = (string) file_get_contents( $root . '/src/Api/Action/Oss/DeleteFiles.php' );
-	$objectStorage    = (string) file_get_contents( $root . '/src/Oss/ObjectStorage.php' );
+	$objectStorage    = (string) file_get_contents( $root . '/src/Cloud/Storage/ObjectStorage.php' );
 	$app              = (string) file_get_contents( $root . '/src/Application.php' );
 	$attachmentFacade = (string) file_get_contents( $root . '/src/Service/AttachmentService.php' );
 
@@ -175,7 +175,7 @@ test( 'OSS 对齐插件分为纯网关工厂、业务处理与动作编排三层
 	}
 	assertTrue( str_contains( $objectStorage, 'public function deleteFile( int $timeout = 30 ): array' ) );
 	assertTrue( str_contains( $objectStorage, 'public function deleteBatch( array $files, int $timeout = 30 ): int' ) );
-	assertFalse( is_file( $root . '/src/Oss/OssAttachmentDriver.php' ) );
+	assertFalse( is_file( $root . '/src/Cloud/Storage/OssAttachmentDriver.php' ) );
 	assertFalse( str_contains( $app, 'OssService' ) );
 	assertFalse( str_contains( $app, 'OssGetway' ) );
 } );
@@ -684,7 +684,7 @@ test( 'oss/delete-files 校验：files 必须是非空数组、URL 合法、节�
 test( '批量删除协议下沉到 ObjectStorage，Action 只做参数解析与结果返回', function (): void {
 	$root    = dirname( __DIR__ );
 	$action  = (string) file_get_contents( $root . '/src/Api/Action/Oss/DeleteFiles.php' );
-	$storage = (string) file_get_contents( $root . '/src/Oss/ObjectStorage.php' );
+	$storage = (string) file_get_contents( $root . '/src/Cloud/Storage/ObjectStorage.php' );
 
 	assertTrue( str_contains( $action, "files' => 'files must be a non-empty array'" ) );
 	assertTrue( str_contains( $action, '->createDirectStorage(' ) );

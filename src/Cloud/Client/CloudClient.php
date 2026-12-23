@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\Cloud;
+namespace App\Cloud\Client;
 
 use App\Http\HttpClient;
 use Exception;

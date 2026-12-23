@@ -11,7 +11,7 @@ use function __;
 
 /**
  * 邮件发送网关：复用插件的阿里云 DM 配置（option wnd 的 aliyun_dm_account 与 accesskey），
- * 与插件接管 wp_mail 的实现同口径；签名由 App\Cloud\CloudClientAliyun 统一处理。
+ * 与插件接管 wp_mail 的实现同口径；签名由 App\Cloud\Client\CloudClientAliyun 统一处理。
  */
 final class MailGetway {
 	/**

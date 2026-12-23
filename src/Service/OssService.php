@@ -3,10 +3,10 @@ declare( strict_types=1 );
 
 namespace App\Service;
 
+use App\Cloud\Storage\ObjectStorage;
 use App\DB\Table\WndAttachments;
 use App\Getway\OssGetway;
 use App\SiteOptions;
-use App\Oss\ObjectStorage;
 use Throwable;
 
 /**

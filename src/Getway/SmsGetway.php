@@ -12,7 +12,7 @@ use function __;
 
 /**
  * 短信发送网关：按 plugin option wnd 的 sms_sp 复用阿里云 / 腾讯云短信配置，
- * 与 wnd-frontend 的 Wnd_Sms 同口径；签名与请求由 App\Cloud 下的签名客户端统一处理。
+ * 与 wnd-frontend 的 Wnd_Sms 同口径；签名与请求由 App\Cloud\Client 下的签名客户端统一处理。
  * 未配置服务商、签名或模板时直接报错，不静默吞掉验证码短信。
  */
 final class SmsGetway {

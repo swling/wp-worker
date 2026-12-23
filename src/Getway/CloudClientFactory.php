@@ -3,11 +3,11 @@ declare( strict_types=1 );
 
 namespace App\Getway;
 
-use App\Cloud\CloudClient;
-use App\Cloud\CloudClientAliyun;
-use App\Cloud\CloudClientAliyunROA;
-use App\Cloud\CloudClientBaiduBce;
-use App\Cloud\CloudClientQcloud;
+use App\Cloud\Client\CloudClient;
+use App\Cloud\Client\CloudClientAliyun;
+use App\Cloud\Client\CloudClientAliyunROA;
+use App\Cloud\Client\CloudClientBaiduBce;
+use App\Cloud\Client\CloudClientQcloud;
 use App\SiteOptions;
 use Exception;
 use function apply_filters;
@@ -15,7 +15,7 @@ use function apply_filters;
 /**
  * 云平台签名客户端工厂：移植自 wnd-frontend 的 Wnd\Getway\Wnd_Cloud_Client 的服务选择与密钥读取。
  * 负责配置衔接（option wnd 密钥、wkr_cloud_client_access_info 过滤器）与服务商实例化，
- * 签名实现在 App\Cloud 下；支持插件全部四种服务商。
+ * 签名实现在 App\Cloud\Client 下；支持插件全部四种服务商。
  */
 final class CloudClientFactory {
 	/** @var array<string, class-string<CloudClient>> 服务商到实现类的映射；密钥键由 SiteOptions 收口 */
