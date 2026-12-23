@@ -13,6 +13,7 @@ use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
 use App\DB\Table\WndAuths;
 use App\DB\Table\Wpdb;
+use App\Option\SiteOptions;
 use App\Service\PostService;
 use App\Service\PostWriteData;
 use App\Service\OptionService;
@@ -101,6 +102,7 @@ function serviceFixture(): Wpdb {
 		option_value TEXT,
 		autoload TEXT DEFAULT "yes"
 	)' );
+	SiteOptions::reset();
 
 	return $wpdb;
 }
@@ -445,6 +447,7 @@ test( 'UserService 未传 role 时按 default_role 写入默认角色，update �
 		serviceFixture();
 		if ( $case[0] !== null ) {
 			update_option( 'default_role', $case[0] );
+			SiteOptions::reset();
 		}
 
 		$service = new UserService();
@@ -612,6 +615,7 @@ test( 'SocialLogin 按 default_role 设定新建用户角色与等级', function
 		serviceFixture();
 		if ( $case[0] !== null ) {
 			update_option( 'default_role', $case[0] );
+			SiteOptions::reset();
 		}
 
 		$userId = SocialLogin::login( 'google', array( 'open_id' => 'g-role-' . $index ) );

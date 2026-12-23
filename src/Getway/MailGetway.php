@@ -4,11 +4,10 @@ declare( strict_types=1 );
 namespace App\Getway;
 
 use App\Getway\CloudClientFactory;
+use App\Option\SiteOptions;
 use App\Service\ServiceException;
 use Exception;
 use function __;
-use function get_option;
-use function wkr_get_config;
 
 /**
  * 邮件发送网关：复用插件的阿里云 DM 配置（option wnd 的 aliyun_dm_account 与 accesskey），
@@ -20,9 +19,7 @@ final class MailGetway {
 	 * @return bool 发信地址与阿里云密钥齐全返回 true
 	 */
 	public function isConfigured(): bool {
-		$config = wkr_get_config();
-
-		return trim( (string) ( $config['aliyun_dm_account'] ?? '' ) ) !== ''
+		return SiteOptions::getMailSender() !== ''
 			&& CloudClientFactory::hasCredentials( 'Aliyun', 'DM' );
 	}
 
@@ -39,17 +36,16 @@ final class MailGetway {
 			throw new ServiceException( 'email_not_configured', __( 'Email delivery is not configured', 'wkr' ) );
 		}
 
-		$config = wkr_get_config();
 		$client = CloudClientFactory::create( 'Aliyun', 'DM' );
 
 		$apiParams = array(
 			'RegionId'       => 'cn-hangzhou',
 			'Action'         => 'SingleSendMail',
 			'Version'        => '2015-11-23',
-			'AccountName'    => trim( (string) ( $config['aliyun_dm_account'] ?? '' ) ),
+			'AccountName'    => SiteOptions::getMailSender(),
 			'AddressType'    => 1,
 			'ReplyToAddress' => 'true',
-			'FromAlias'      => (string) get_option( 'blogname', 'Site' ),
+			'FromAlias'      => SiteOptions::getSiteName(),
 			'Subject'        => $subject,
 			'ToAddress'      => $to,
 			'HtmlBody'       => $message,

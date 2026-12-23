@@ -16,6 +16,7 @@ use App\Getway\CloudClientFactory;
 use App\Getway\MailGetway;
 use App\Getway\SmsGetway;
 use App\Http\Request;
+use App\Option\SiteOptions;
 use App\Router;
 use App\Service\ServiceException;
 use App\Verification\AuthCode;
@@ -74,6 +75,7 @@ function accountRecoveryFixture(): array {
 	$medoo->insert( 'options', array( 'option_name' => 'wnd', 'option_value' => serialize( array( 'min_verification_interval' => 60 ) ), 'autoload' => 'yes' ) );
 
 	$GLOBALS['wpdb'] = new Wpdb( $medoo, 'wp_', 'utf8mb4' );
+	SiteOptions::reset();
 
 	return array( $database, $medoo );
 }
@@ -147,6 +149,7 @@ function accountRecoveryConfig( LoggedMedoo $medoo, array $values ): void {
 		array( 'option_name' => 'wnd' )
 	);
 	RequestRowCache::reset();
+	SiteOptions::reset();
 }
 
 /**
@@ -185,6 +188,7 @@ test( '登录模块按注册开关与可用通道下发注册选项', function (
 
 	$fixture[1]->update( 'options', array( 'option_value' => '0' ), array( 'option_name' => 'users_can_register' ) );
 	RequestRowCache::reset();
+	SiteOptions::reset();
 	$closed = accountRecoveryDispatch( $fixture[0], '/api/module/login', 'GET', null );
 	assertTrue( str_contains( $closed['data']['structure'], '"registrationEnabled":false' ) );
 
@@ -213,6 +217,7 @@ test( '注册弹窗模块按 config 下发通道、默认通道与用户名字�
 
 	$fixture[1]->update( 'options', array( 'option_value' => '0' ), array( 'option_name' => 'users_can_register' ) );
 	RequestRowCache::reset();
+	SiteOptions::reset();
 	$closed = accountRecoveryDispatch( $fixture[0], '/api/module/user/register-form', 'GET', null );
 	assertSame( 403, $closed['status'] );
 	assertSame( 'registration_closed', $closed['error']['code'] );
@@ -432,6 +437,7 @@ test( '注册角色取 WordPress default_role 选项，未声明角色回落 aut
 		$index += 1;
 		if ( $expect[0] !== null ) {
 			update_option( 'default_role', $expect[0] );
+			SiteOptions::reset();
 		}
 		$email = 'role' . $index . '@example.com';
 		seedDeviceCode( $medoo, 'email', $email, '556677' );
@@ -524,12 +530,14 @@ test( '注册校验：通道限制、字段非法、验证码错误或过期均�
 
 	$medoo->update( 'options', array( 'option_value' => '0' ), array( 'option_name' => 'users_can_register' ) );
 	RequestRowCache::reset();
+	SiteOptions::reset();
 	$closed = accountRecoveryDispatch( $database, '/api/action/auth/register', 'POST', null, $payload );
 	assertSame( 403, $closed['status'] );
 	assertSame( 'registration_closed', $closed['error']['code'] );
 
 	$medoo->update( 'options', array( 'option_value' => '1' ), array( 'option_name' => 'users_can_register' ) );
 	RequestRowCache::reset();
+	SiteOptions::reset();
 	$loggedIn = accountRecoveryDispatch( $database, '/api/action/auth/register', 'POST', 7, $payload );
 	assertSame( 403, $loggedIn['status'] );
 	assertSame( 'already_logged_in', $loggedIn['error']['code'] );

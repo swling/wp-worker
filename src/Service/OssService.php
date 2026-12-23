@@ -5,9 +5,9 @@ namespace App\Service;
 
 use App\DB\Table\WndAttachments;
 use App\Http\HttpClient;
+use App\Option\SiteOptions;
 use App\Oss\ObjectStorage;
 use App\Oss\ObjectStorageFactory;
-use App\Oss\OssOptions;
 use InvalidArgumentException;
 use Throwable;
 
@@ -16,18 +16,61 @@ use Throwable;
  *
  * 对齐插件 Wnd_OSS_Handler：实例持有配置、业务方法用具名参数；签名是 OSS 特有动作，
  * 由上传 action 直接调用，不设钩子。与插件的差异：插件每请求重新构造 handler，本项目
- * 不设单例，每次调用新建实例、构造时读当前站点 option，worker 多域名因此天然隔离。
+ * 不设单例，每次调用新建实例、构造时经 SiteOptions 读当前站点配置到只读属性，
+ * worker 多域名因此天然隔离。
  * hook 注册表启动期锁定，回调入口用 static 薄壳在触发时新建实例，不绑定跨请求实例。
  */
 final class OssService {
-	/** @var OssOptions 当前实例的配置，构造时按当前站点 option 读取 */
-	private readonly OssOptions $options;
+	/** @var bool 是否开启对象存储 */
+	private readonly bool $ossEnabled;
+
+	/** @var string 服务商标识，Aliyun / Qcloud */
+	private readonly string $ossProvider;
+
+	/** @var string 常规节点完整 URL */
+	private readonly string $ossEndpoint;
+
+	/** @var string 常规节点外网访问 URL */
+	private readonly string $ossBaseUrl;
+
+	/** @var string 节点内子目录 */
+	private readonly string $ossDirectory;
+
+	/** @var string 私有节点完整 URL */
+	private readonly string $ossPrivateEndpoint;
+
+	/** @var int 私有链接有效期（秒） */
+	private readonly int $privateLinkExpirationSeconds;
+
+	/** @var array<int, string> 允许浏览器直传的 bucket 名（小写） */
+	private readonly array $ossDirectUploadBuckets;
+
+	/** @var array<string, string> 服务商到 AccessKey ID 的映射 */
+	private readonly array $secretIds;
+
+	/** @var array<string, string> 服务商到 AccessKey Secret 的映射 */
+	private readonly array $secretKeys;
 
 	/**
-	 * 构造时读取当前站点配置；实例不跨请求共享，配置无需失效机制。
+	 * 构造时统一从 SiteOptions 读取当前站点配置到只读属性；实例不跨请求共享。
 	 */
 	public function __construct() {
-		$this->options = new OssOptions();
+		$this->ossEnabled                   = SiteOptions::isOssEnabled();
+		$this->ossProvider                  = SiteOptions::getOssProvider();
+		$this->ossEndpoint                  = SiteOptions::getOssEndpoint();
+		$this->ossBaseUrl                   = SiteOptions::getOssBaseUrl();
+		$this->ossDirectory                 = SiteOptions::getOssDirectory();
+		$this->ossPrivateEndpoint           = SiteOptions::getOssPrivateEndpoint();
+		$this->privateLinkExpirationSeconds = SiteOptions::getPrivateLinkExpires();
+		$this->ossDirectUploadBuckets       = SiteOptions::getDirectUploadBuckets();
+		$this->secretIds                    = array(
+			'Aliyun' => SiteOptions::getSecretIdFor( 'Aliyun' ),
+			'Qcloud' => SiteOptions::getSecretIdFor( 'Qcloud' ),
+		);
+		$this->secretKeys                   = array(
+			'Aliyun' => SiteOptions::getSecretKeyFor( 'Aliyun' ),
+			'Qcloud' => SiteOptions::getSecretKeyFor( 'Qcloud' ),
+		);
 	}
 
 	/**
@@ -84,7 +127,7 @@ final class OssService {
 			'method'      => 'PUT',
 			'upload_url'  => $put['url'],
 			'url'         => $this->buildPublicUrl( $relativePath ),
-			'signed_url'  => $isPrivate ? $storage->buildSignedUrl( $this->options->getSignExpires() ) : '',
+			'signed_url'  => $isPrivate ? $storage->buildSignedUrl( $this->privateLinkExpirationSeconds ) : '',
 			'headers'     => $put['headers'],
 			'object_path' => $put['object_path'],
 		);
@@ -99,19 +142,19 @@ final class OssService {
 	 */
 	public function resolveUrl( string $url, array $attachment ): string {
 		$filePath = (string) $attachment['file_path'];
-		if ( ! $this->options->isEnabled() || $filePath === '' ) {
+		if ( ! $this->ossEnabled || $filePath === '' ) {
 			return $url;
 		}
 
 		$isPrivate = (string) $attachment['meta_key'] === 'file';
-		if ( ! $isPrivate || $this->options->getPrivateEndpoint() === '' ) {
+		if ( ! $isPrivate || $this->ossPrivateEndpoint === '' ) {
 			return $this->buildPublicUrl( $filePath );
 		}
 
 		$storage = $this->createStorage( true );
 		$storage->setObjectPath( $this->prependDir( $filePath ) );
 
-		return $storage->buildSignedUrl( $this->options->getSignExpires() );
+		return $storage->buildSignedUrl( $this->privateLinkExpirationSeconds );
 	}
 
 	/**
@@ -122,7 +165,7 @@ final class OssService {
 	 */
 	public function deleteObject( array $attachment ): void {
 		$filePath = (string) $attachment['file_path'];
-		if ( ! $this->options->isEnabled() || $filePath === '' ) {
+		if ( ! $this->ossEnabled || $filePath === '' ) {
 			return;
 		}
 
@@ -246,7 +289,7 @@ final class OssService {
 		$host   = parse_url( $endpoint, PHP_URL_HOST );
 		$bucket = is_string( $host ) ? explode( '.', $host )[0] : '';
 
-		return $bucket !== '' && in_array( strtolower( $bucket ), $this->options->getDirectBuckets(), true );
+		return $bucket !== '' && in_array( strtolower( $bucket ), $this->ossDirectUploadBuckets, true );
 	}
 
 	/**
@@ -259,7 +302,7 @@ final class OssService {
 	private function createDirectStorage( string $provider, string $endpoint ): ObjectStorage {
 		$this->assertEnabled();
 
-		return ObjectStorageFactory::create( $provider, $endpoint, $this->options->getSecretIdFor( $provider ), $this->options->getSecretKeyFor( $provider ) );
+		return ObjectStorageFactory::create( $provider, $endpoint, $this->secretIds[ $provider ] ?? '', $this->secretKeys[ $provider ] ?? '' );
 	}
 
 	/**
@@ -306,7 +349,7 @@ final class OssService {
 	 * @return string OSS 对象路径
 	 */
 	private function prependDir( string $relativePath ): string {
-		$dir = $this->options->getDir();
+		$dir = $this->ossDirectory;
 
 		return $dir === '' ? $relativePath : $dir . '/' . $relativePath;
 	}
@@ -318,7 +361,7 @@ final class OssService {
 	 * @return string 文件访问 URL
 	 */
 	private function buildPublicUrl( string $relativePath ): string {
-		return $this->options->getBaseUrl() . '/' . ltrim( $relativePath, '/' );
+		return $this->ossBaseUrl . '/' . ltrim( $relativePath, '/' );
 	}
 
 	/**
@@ -328,15 +371,16 @@ final class OssService {
 	 * @return ObjectStorage 签名实例
 	 */
 	private function createStorage( bool $isPrivate ): ObjectStorage {
-		$endpoint = $this->options->getEndpoint();
+		$provider = $this->ossProvider;
+		$endpoint = $this->ossEndpoint;
 		if ( $isPrivate ) {
-			if ( $this->options->getPrivateEndpoint() === '' ) {
+			if ( $this->ossPrivateEndpoint === '' ) {
 				throw new InvalidArgumentException( 'Private OSS endpoint is not configured' );
 			}
-			$endpoint = $this->options->getPrivateEndpoint();
+			$endpoint = $this->ossPrivateEndpoint;
 		}
 
-		return ObjectStorageFactory::create( $this->options->getProvider(), $endpoint, $this->options->getSecretId(), $this->options->getSecretKey() );
+		return ObjectStorageFactory::create( $provider, $endpoint, $this->secretIds[ $provider ] ?? '', $this->secretKeys[ $provider ] ?? '' );
 	}
 
 	/**
@@ -345,7 +389,7 @@ final class OssService {
 	 * @return void 无返回值
 	 */
 	private function assertEnabled(): void {
-		if ( ! $this->options->isEnabled() ) {
+		if ( ! $this->ossEnabled ) {
 			throw new InvalidArgumentException( 'Object storage is disabled' );
 		}
 	}

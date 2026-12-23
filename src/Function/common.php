@@ -13,7 +13,8 @@ use App\Service\AttachmentService;
  */
 
 /**
- * 读取插件配置数组：集中配置 option 名，调用方不感知存储键，改名只在此处维护。
+ * 读取插件配置原数组：集中配置 option 名，供设置页原样回填与写入。
+ * 业务代码不直接读原始键，统一走 App\Option\SiteOptions 的固定结构。
  *
  * @return array<string, mixed> 配置数组；option 不存在或值非数组时为空数组。
  */

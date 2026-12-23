@@ -5,11 +5,11 @@ namespace App\Service;
 
 use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
+use App\Option\SiteOptions;
 use App\Service\ServiceException;
 use InvalidArgumentException;
 use LogicException;
 use function __;
-use function get_option;
 use function has_role;
 use function update_user_meta;
 
@@ -223,9 +223,9 @@ final class UserService extends AbstractService {
 	 * @return string 角色名
 	 */
 	private static function getDefaultRole(): string {
-		$role = get_option( 'default_role', '' );
+		$role = SiteOptions::getDefaultRole();
 
-		if ( is_string( $role ) && isset( static::ROLE_LEVELS[ $role ] ) ) {
+		if ( isset( static::ROLE_LEVELS[ $role ] ) ) {
 			return $role;
 		}
 

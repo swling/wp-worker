@@ -4,9 +4,9 @@ declare( strict_types=1 );
 namespace App\Verification;
 
 use App\Auth\Auth;
+use App\Option\SiteOptions;
 use App\Service\ServiceException;
 use function __;
-use function wkr_get_config;
 
 /**
  * 验证码策略：只负责读取验证通道准入与验证码相关配置，
@@ -21,9 +21,6 @@ final class AuthCodePolicy {
 
 	/** @var string 手机通道 */
 	public const PHONE = 'phone';
-
-	/** @var int 默认发码间隔（秒） */
-	private const DEFAULT_INTERVAL = 60;
 
 	/** @var int 重复发送时沿用同一验证码的窗口（秒），对齐插件 Wnd_Auth_Code::check_send() */
 	private const REUSE_TIME = 300;
@@ -95,9 +92,7 @@ final class AuthCodePolicy {
 	 * @return bool disable_email_reg 非 1 时允许
 	 */
 	public static function isEmailRegistrationAllowed(): bool {
-		$config = wkr_get_config();
-
-		return (int) ( $config['disable_email_reg'] ?? 0 ) !== 1;
+		return SiteOptions::allowsEmailRegister();
 	}
 
 	/**
@@ -105,9 +100,7 @@ final class AuthCodePolicy {
 	 * @return bool enable_sms 为 1 时启用
 	 */
 	public static function isPhoneEnabled(): bool {
-		$config = wkr_get_config();
-
-		return (int) ( $config['enable_sms'] ?? 0 ) === 1;
+		return SiteOptions::isPhoneEnabled();
 	}
 
 	/**
@@ -116,10 +109,7 @@ final class AuthCodePolicy {
 	 * @return string 模板 ID，未配置返回空串
 	 */
 	public static function getSmsTemplate( string $scenario ): string {
-		$config = wkr_get_config();
-		$key    = $scenario === 'register' ? 'sms_template_r' : 'sms_template_v';
-
-		return trim( (string) ( $config[ $key ] ?? '' ) );
+		return $scenario === 'register' ? SiteOptions::getSmsRegisterTemplate() : SiteOptions::getSmsVerifyTemplate();
 	}
 
 	/**
@@ -152,9 +142,6 @@ final class AuthCodePolicy {
 	 * @return int 发送间隔秒数
 	 */
 	public static function getVerificationInterval(): int {
-		$config   = wkr_get_config();
-		$interval = (int) ( $config['min_verification_interval'] ?? 0 );
-
-		return $interval > 0 ? $interval : static::DEFAULT_INTERVAL;
+		return SiteOptions::getCodeInterval();
 	}
 }

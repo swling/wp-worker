@@ -11,6 +11,7 @@ use App\DB\RequestRowCache;
 use App\DB\Table\Wpdb;
 use App\Frontend\DashboardMenu;
 use App\Http\Request;
+use App\Option\SiteOptions;
 use App\Router;
 
 /**
@@ -42,6 +43,7 @@ function adminUsersFixture(): array {
 	$wpdb            = new Wpdb( $medoo, 'wp_', 'utf8mb4' );
 	$GLOBALS['wpdb'] = $wpdb;
 	wp_cache_flush_runtime();
+	RequestRowCache::reset();
 
 	$medoo->exec( 'CREATE TABLE wp_users (
 		ID INTEGER PRIMARY KEY, user_login TEXT DEFAULT "", user_nicename TEXT DEFAULT "",
@@ -427,6 +429,8 @@ test( 'wkr_get_avatar_url：全局函数按附件优先、第三方次之、默�
 		'option_name'  => 'wnd',
 		'option_value' => serialize( array( 'default_avatar_url' => 'https://example.com/default.jpg' ) ),
 	) );
+	RequestRowCache::reset();
+	SiteOptions::reset();
 	$fixture[2]->medoo()->insert( 'usermeta', array(
 		'user_id'    => 7,
 		'meta_key'   => 'wnd_meta',
@@ -440,6 +444,8 @@ test( 'wkr_get_avatar_url：全局函数按附件优先、第三方次之、默�
 		'option_name'  => 'wnd',
 		'option_value' => serialize( array( 'default_avatar_url' => 'https://example.com/default.jpg' ) ),
 	) );
+	RequestRowCache::reset();
+	SiteOptions::reset();
 	assertSame( 'https://example.com/default.jpg', wkr_get_avatar_url( 7 ) );
 } );
 
@@ -469,6 +475,8 @@ test( 'user/profile：无自定义头像时回退 wnd 配置的默认头像', st
 		'option_name'  => 'wnd',
 		'option_value' => serialize( array( 'default_avatar_url' => 'https://example.com/default.jpg' ) ),
 	) );
+	RequestRowCache::reset();
+	SiteOptions::reset();
 
 	$body = json_decode( adminUsersApiBody( $fixture, '/api/query/user/profile', array( 'id' => 7 ), 7 ), true );
 
@@ -490,6 +498,8 @@ test( 'user/profile：avatar 附件不存在时回退默认头像，不读 avata
 		'option_name'  => 'wnd',
 		'option_value' => serialize( array( 'default_avatar_url' => 'https://example.com/default.jpg' ) ),
 	) );
+	RequestRowCache::reset();
+	SiteOptions::reset();
 
 	$body = json_decode( adminUsersApiBody( $fixture, '/api/query/user/profile', array( 'id' => 7 ), 7 ), true );
 
@@ -574,4 +584,21 @@ test( 'config 接口：管理员读写配置，非管理员与匿名被拒', sta
 
 	$invalid = configApiBody( $fixture, '/api/action/admin/update-config', 'POST', array() );
 	assertSame( 422, $invalid['status'] );
+} );
+
+test( 'config 写入后同请求内站点配置复位，后续读取拿到新值', static function (): void {
+	$fixture = adminUsersFixture();
+	$fixture[2]->medoo()->insert( 'options', array(
+		'option_name'  => 'wnd',
+		'option_value' => serialize( array( 'default_avatar_url' => 'https://example.com/old.jpg' ) ),
+		'autoload'     => 'yes',
+	) );
+	SiteOptions::reset();
+	assertSame( 'https://example.com/old.jpg', SiteOptions::getDefaultAvatarUrl() );
+
+	$write = configApiBody( $fixture, '/api/action/admin/update-config', 'POST', array(
+		'config' => array( 'default_avatar_url' => 'https://example.com/new.jpg' ),
+	) );
+	assertSame( 200, $write['status'] );
+	assertSame( 'https://example.com/new.jpg', SiteOptions::getDefaultAvatarUrl() );
 } );

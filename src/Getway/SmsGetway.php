@@ -4,11 +4,11 @@ declare( strict_types=1 );
 namespace App\Getway;
 
 use App\Getway\CloudClientFactory;
+use App\Option\SiteOptions;
 use App\Service\ServiceException;
 use App\Verification\AuthCodePolicy;
 use Exception;
 use function __;
-use function wkr_get_config;
 
 /**
  * 短信发送网关：按 plugin option wnd 的 sms_sp 复用阿里云 / 腾讯云短信配置，
@@ -22,19 +22,18 @@ final class SmsGetway {
 	 * @return bool 配置齐全返回 true
 	 */
 	public function isConfigured( string $template ): bool {
-		$config   = wkr_get_config();
-		$provider = trim( (string) ( $config['sms_sp'] ?? '' ) );
+		$provider = SiteOptions::getSmsProvider();
 		if ( $provider !== 'Aliyun' && $provider !== 'Qcloud' ) {
 			return false;
 		}
 		if ( ! CloudClientFactory::hasCredentials( $provider, 'sms' ) ) {
 			return false;
 		}
-		if ( trim( (string) ( $config['sms_sign'] ?? '' ) ) === '' || $template === '' ) {
+		if ( SiteOptions::getSmsSign() === '' || $template === '' ) {
 			return false;
 		}
 
-		return $provider !== 'Qcloud' || trim( (string) ( $config['sms_appid'] ?? '' ) ) !== '';
+		return $provider !== 'Qcloud' || SiteOptions::getSmsAppId() !== '';
 	}
 
 	/**
@@ -50,8 +49,7 @@ final class SmsGetway {
 			throw new ServiceException( 'sms_not_configured', __( 'SMS delivery is not configured', 'wkr' ) );
 		}
 
-		$config   = wkr_get_config();
-		$provider = trim( (string) ( $config['sms_sp'] ?? '' ) );
+		$provider = SiteOptions::getSmsProvider();
 		if ( $provider === 'Aliyun' ) {
 			$this->sendAliyun( $phone, $code, $template );
 			return;
@@ -68,13 +66,12 @@ final class SmsGetway {
 	 * @return void 无返回值
 	 */
 	private function sendAliyun( string $phone, string $code, string $template ): void {
-		$config    = wkr_get_config();
 		$apiParams = array(
 			'RegionId'      => 'cn-hangzhou',
 			'Action'        => 'SendSms',
 			'Version'       => '2017-05-25',
 			'PhoneNumbers'  => $phone,
-			'SignName'      => trim( (string) ( $config['sms_sign'] ?? '' ) ),
+			'SignName'      => SiteOptions::getSmsSign(),
 			'TemplateCode'  => $template,
 			'TemplateParam' => json_encode( array( 'code' => $code ), JSON_UNESCAPED_UNICODE ),
 		);
@@ -99,11 +96,10 @@ final class SmsGetway {
 	 * @return void 无返回值
 	 */
 	private function sendQcloud( string $phone, string $code, string $template ): void {
-		$config   = wkr_get_config();
 		$bodyData = array(
 			'TemplateID'       => $template,
-			'SmsSdkAppid'      => trim( (string) ( $config['sms_appid'] ?? '' ) ),
-			'Sign'             => trim( (string) ( $config['sms_sign'] ?? '' ) ),
+			'SmsSdkAppid'      => SiteOptions::getSmsAppId(),
+			'Sign'             => SiteOptions::getSmsSign(),
 			'PhoneNumberSet'   => array( '+86' . $phone ),
 			'TemplateParamSet' => array( $code, (string) AuthCodePolicy::getSmsValidMinutes() ),
 		);

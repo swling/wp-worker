@@ -6,6 +6,7 @@ namespace App\Api\Action\Admin;
 use App\Api\ActionApiAdmin;
 use App\Http\HttpException;
 use App\Http\Request;
+use App\Option\SiteOptions;
 use function wkr_update_config;
 
 /**
@@ -40,6 +41,8 @@ final class UpdateConfig extends ActionApiAdmin {
 	#[\Override]
 	protected function execute(): array {
 		wkr_update_config( $this->config );
+		// 同一请求后续若再读站点配置，不应拿到写入前的旧值。
+		SiteOptions::reset();
 
 		return array( 'config' => $this->config );
 	}

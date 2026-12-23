@@ -3,11 +3,12 @@ declare( strict_types=1 );
 
 use App\Config;
 use App\DB\Database;
+use App\DB\RequestRowCache;
 use App\DB\Table\PostMeta;
 use App\DB\Table\WndAttachments;
 use App\DB\Table\UserMeta;
+use App\Option\SiteOptions;
 use App\Oss\ObjectStorageFactory;
-use App\Oss\OssOptions;
 use App\Service\AttachmentService;
 use App\Service\OssService;
 
@@ -43,6 +44,8 @@ function ossFixture( array $overrides = array() ): Database {
 		$overrides
 	);
 	$medoo->insert( 'options', array( 'option_name' => 'wnd', 'option_value' => serialize( $values ), 'autoload' => 'yes' ) );
+	RequestRowCache::reset();
+	SiteOptions::reset();
 
 	// 测试直调 Router，不经过 Application::handle()，需手动装配驱动钩子；只装配一次。
 	// 回调内新建实例按当前 option 判断，实例不跨用例共享配置。
@@ -124,15 +127,16 @@ test( 'OSS 只有 URL/删除两条钩子，签名走具名参数且不设钩子'
 	assertTrue( str_contains( $service, 'signDirectPut( string $provider, string $endpoint, string $relativePath' ) );
 	assertTrue( str_contains( $service, 'signDirectDelete( string $provider, string $endpoint, string $objectPath' ) );
 	assertFalse( str_contains( $service, '$fields[' ) );
-	// 不设单例：实例每次 new、构造读配置到 readonly 属性，无 getter/失效/请求号机制，不依赖 Application。
+	// 不设单例：实例每次 new，构造时经 SiteOptions 把配置读到只读属性，无 getter/失效/请求号机制，不依赖 Application。
 	assertFalse( str_contains( $service, 'getInstance' ) );
 	assertFalse( str_contains( $service, 'refresh(' ) );
 	assertFalse( str_contains( $service, 'requestCount' ) );
 	assertFalse( str_contains( $service, 'use App\\Application' ) );
-	assertTrue( str_contains( $service, 'private readonly OssOptions $options' ) );
+	assertTrue( str_contains( $service, 'use App\\Option\\SiteOptions;' ) );
+	assertTrue( str_contains( $service, 'private readonly bool $ossEnabled' ) );
 	assertTrue( str_contains( $service, 'public function __construct()' ) );
-	// 配置只在构造时读取一次，全类只有一处 new OssOptions，业务方法直接读实例属性。
-	assertSame( 1, substr_count( $service, 'new OssOptions()' ) );
+	// 构造函数统一读取一次，业务方法只访问实例属性。
+	assertSame( 1, substr_count( $service, 'SiteOptions::isOssEnabled()' ) );
 	assertFalse( str_contains( $service, 'function options()' ) );
 	// 五个业务方法是实例方法；只有两个 hook 入口因启动期注册约束写成 static 薄壳。
 	foreach ( array( 'signTicket', 'resolveUrl', 'deleteObject', 'signDirectPut', 'signDirectDelete' ) as $method ) {
@@ -223,17 +227,18 @@ test( 'md5 与裁剪库已本地化，不依赖外网 CDN', function (): void {
 	assertTrue( is_file( $root . '/assets/lib/cropper/cropper.min.css' ) );
 } );
 
-test( 'OssOptions 读取插件 option 键并按服务商选择密钥', function (): void {
-	$options = new OssOptions( ossOptionValues() );
+test( 'SiteOptions 按对象存储 option 键归一化并按服务商选择密钥', function (): void {
+	SiteOptions::assign( ossOptionValues() );
 
-	assertTrue( $options->isEnabled() );
-	assertSame( 'Qcloud', $options->getProvider() );
-	assertSame( 'https://direct-bucket.cos.ap-shanghai.myqcloud.com', $options->getEndpoint() );
-	assertSame( 'https://cdn.example.com/qcloud', $options->getBaseUrl() );
-	assertSame( 'site', $options->getDir() );
-	assertSame( array( 'direct-bucket', 'other-bucket' ), $options->getDirectBuckets() );
-	assertSame( 'qcloud-ak', $options->getSecretId() );
-	assertSame( 'qcloud-sk', $options->getSecretKey() );
+	assertTrue( SiteOptions::isOssEnabled() );
+	assertSame( 'Qcloud', SiteOptions::getOssProvider() );
+	assertSame( 'https://direct-bucket.cos.ap-shanghai.myqcloud.com', SiteOptions::getOssEndpoint() );
+	assertSame( 'https://cdn.example.com/qcloud', SiteOptions::getOssBaseUrl() );
+	assertSame( 'site', SiteOptions::getOssDirectory() );
+	assertSame( array( 'direct-bucket', 'other-bucket' ), SiteOptions::getDirectUploadBuckets() );
+	assertSame( 'qcloud-ak', SiteOptions::getSecretIdFor( 'Qcloud' ) );
+	assertSame( 'qcloud-sk', SiteOptions::getSecretKeyFor( 'Qcloud' ) );
+	SiteOptions::reset();
 } );
 
 test( '对象存储工厂拒绝未知服务商与空密钥', function (): void {

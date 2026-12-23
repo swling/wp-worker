@@ -8,9 +8,9 @@ use App\Cloud\CloudClientAliyun;
 use App\Cloud\CloudClientAliyunROA;
 use App\Cloud\CloudClientBaiduBce;
 use App\Cloud\CloudClientQcloud;
+use App\Option\SiteOptions;
 use Exception;
 use function apply_filters;
-use function wkr_get_config;
 
 /**
  * 云平台签名客户端工厂：移植自 wnd-frontend 的 Wnd\Getway\Wnd_Cloud_Client 的服务选择与密钥读取。
@@ -18,12 +18,12 @@ use function wkr_get_config;
  * 签名实现在 App\Cloud 下；支持插件全部四种服务商。
  */
 final class CloudClientFactory {
-	/** @var array<string, array{0: string, 1: string, 2: class-string<CloudClient>}> 服务商到密钥键与实现类的映射 */
+	/** @var array<string, class-string<CloudClient>> 服务商到实现类的映射；密钥键由 SiteOptions 收口 */
 	private const PROVIDERS = array(
-		'Aliyun'    => array( 'aliyun_secretid', 'aliyun_secretkey', CloudClientAliyun::class ),
-		'AliyunROA' => array( 'aliyun_secretid', 'aliyun_secretkey', CloudClientAliyunROA::class ),
-		'Qcloud'    => array( 'tencent_secretid', 'tencent_secretkey', CloudClientQcloud::class ),
-		'BaiduBce'  => array( 'baidu_secretid', 'baidu_secretkey', CloudClientBaiduBce::class ),
+		'Aliyun'    => CloudClientAliyun::class,
+		'AliyunROA' => CloudClientAliyunROA::class,
+		'Qcloud'    => CloudClientQcloud::class,
+		'BaiduBce'  => CloudClientBaiduBce::class,
 	);
 
 	/**
@@ -41,7 +41,7 @@ final class CloudClientFactory {
 			throw new Exception( 'Cloud credentials are not configured for ' . $provider );
 		}
 
-		$class = static::PROVIDERS[ $provider ][2];
+		$class = static::PROVIDERS[ $provider ];
 
 		return new $class( $keys['secret_id'], $keys['secret_key'] );
 	}
@@ -67,12 +67,9 @@ final class CloudClientFactory {
 			);
 		}
 
-		$item   = static::PROVIDERS[ $provider ];
-		$config = wkr_get_config();
-
 		return array(
-			'secret_id'  => trim( (string) ( $config[ $item[0] ] ?? '' ) ),
-			'secret_key' => trim( (string) ( $config[ $item[1] ] ?? '' ) ),
+			'secret_id'  => SiteOptions::getSecretIdFor( $provider ),
+			'secret_key' => SiteOptions::getSecretKeyFor( $provider ),
 		);
 	}
 

@@ -4,10 +4,10 @@ declare( strict_types=1 );
 namespace App\Auth;
 
 use App\Auth\AuthUser;
+use App\Option\SiteOptions;
 use App\Service\ServiceException;
 use App\Verification\AuthCodePolicy;
 use function __;
-use function wkr_get_config;
 
 /**
  * 注册资料与准入策略：只负责站点注册开关、注册资料字段校验与协议配置。
@@ -70,7 +70,7 @@ final class RegistrationPolicy {
 	 * @return bool 开放注册返回 true
 	 */
 	public static function isRegistrationOpen(): bool {
-		return (bool) get_option( 'users_can_register' ) && static::getRegistrationChannels() !== array();
+		return SiteOptions::isRegistrationEnabled() && static::getRegistrationChannels() !== array();
 	}
 
 	/**
@@ -78,8 +78,7 @@ final class RegistrationPolicy {
 	 * @return string 协议页面 URL 或空串
 	 */
 	public static function getAgreementUrl(): string {
-		$config = wkr_get_config();
-		$pageId = (int) ( $config['agreement'] ?? 0 );
+		$pageId = SiteOptions::getAgreementPageId();
 
 		return $pageId > 0 ? '/?page_id=' . $pageId : '';
 	}
@@ -89,9 +88,7 @@ final class RegistrationPolicy {
 	 * @return bool disable_user_login 非 1 时允许
 	 */
 	public static function allowsCustomUsername(): bool {
-		$config = wkr_get_config();
-
-		return (int) ( $config['disable_user_login'] ?? 0 ) !== 1;
+		return SiteOptions::allowsCustomUsername();
 	}
 
 	/**
