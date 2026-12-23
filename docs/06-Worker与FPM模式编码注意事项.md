@@ -34,6 +34,8 @@ FPM 下每个请求结束时 PHP 会销毁所有变量、释放内存、断开�
 
    本项目处理：`src/Application.php`、`src/Router.php`。`Config` / `Database` / `Router` 都是 `readonly` 属性，只存共享基础设施；请求数据只通过方法参数传递，不写回实例属性。
 
+   例外：请求级实例（每请求新建、不跨请求复用）可用带类型属性与小方法设置当次请求上下文，如 `src/Verification/AuthCode.php` 的 `setScenario()` / `setCode()` / `setCurrentUserId()` 与 `QueryApi::$resolvedArgs`；设备通道与归一化地址由 `AuthCode::getInstance()` 在构造时固定；不得放静态属性或全局变量。
+
 2. 请求对象每请求重建
 
    worker 下的风险：复用旧请求对象会带着上次的 method / path / query。

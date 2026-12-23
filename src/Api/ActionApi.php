@@ -3,7 +3,9 @@ declare( strict_types=1 );
 
 namespace App\Api;
 
+use App\Http\HttpException;
 use App\Http\Request;
+use App\Service\ServiceException;
 
 /**
  * 动作类 API 基类：写操作，POST。
@@ -40,4 +42,15 @@ abstract class ActionApi extends BaseApi {
 	 * @return mixed 执行结果
 	 */
 	abstract protected function execute(): mixed;
+
+	/**
+	 * 把服务层业务异常统一转成 HTTP 异常，保留状态码、错误码与字段错误。
+	 * @param ServiceException $e 服务层业务异常
+	 * @return never 总是抛出 HttpException
+	 */
+	protected function throwServiceError( ServiceException $e ): never {
+		$http         = new HttpException( $e->status, $e->errorCode, $e->getMessage() );
+		$http->errors = $e->errors;
+		throw $http;
+	}
 }

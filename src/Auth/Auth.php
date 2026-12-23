@@ -143,7 +143,7 @@ final class Auth {
 	 * @param string $login 登录标识
 	 * @return bool 是否手机号格式
 	 */
-	private static function isMobile( string $login ): bool {
+	public static function isMobile( string $login ): bool {
 		return preg_match( '/^1[3-9]\d{9}$/', $login ) === 1;
 	}
 
