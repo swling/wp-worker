@@ -34,7 +34,7 @@
 		</div>
 	</div>
 
-	<div id="lists">
+	<div id="lists" class="mb-4">
 		<div v-for="(item, index) in data.results" :key="item.ID" class="box p-3 attachment-card" :class="{'is-selected': item.selected}">
 			<div class="is-flex is-align-items-center">
 				<label class="checkbox mr-2">

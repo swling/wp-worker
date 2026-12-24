@@ -62,9 +62,9 @@
 			</div>
 		</div>
 	</div>
-	<div id="posts-list">
+	<div id="posts-list" class="mb-4">
 		<div v-for="(item, index) in data.items" :key="item.ID" class="box post-card item p-3" :class="[statusItemClass(item.post_status), getItemClass(item)]">
-			<!-- 标题行：缩略图 + 标题 + 右上角状态 -->
+			<!-- 标题行：缩略图 + 状态 + 标题，右上角为内容类型 -->
 			<div class="is-flex is-justify-content-space-between is-align-items-start pb-2" style="border-bottom:1px solid #EEE;">
 				<div class="is-flex" style="min-width:0;">
 					<div v-if="item.thumbnail" class="mr-3" style="flex-shrink:0;">
@@ -77,7 +77,7 @@
 					</div>
 					<div style="min-width:0;">
 						<div class="is-flex is-align-items-center is-flex-wrap-wrap">
-							<span class="tag is-light mr-2">{{ postTypeLabel(item.post_type) }}</span>
+							<span class="tag is-light mr-2" :class="statusClass(item.post_status)">{{ item.post_status }}</span>
 							<a :href="item.link" target="_blank" rel="noopener" class="has-text-weight-semibold media-title">{{ item.post_title }}</a>
 						</div>
 						<!-- 元信息聚合一行：ID / 作者 / 日期 / 浏览量，图标化 -->
@@ -89,7 +89,7 @@
 						</div>
 					</div>
 				</div>
-				<span class="tag ml-2" :class="statusClass(item.post_status)">{{ item.post_status }}</span>
+				<span class="tag is-light ml-2">{{ postTypeLabel(item.post_type) }}</span>
 			</div>
 			<!-- term 分组标签：按 taxonomy 分组，组内名称点号分隔 -->
 			<div v-if="termGroups(item.terms).length" class="mt-2 is-flex is-flex-wrap-wrap">

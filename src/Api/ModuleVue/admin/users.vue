@@ -27,7 +27,7 @@
 			</div>
 		</div>
 	</div>
-	<div id="users-list">
+	<div id="users-list" class="mb-4">
 		<div v-for="item in data.items" :key="item.ID" class="box user-card item p-3" :class="statusItemClass(item.status)">
 			<!-- 第一行：用户 + 注册时间 -->
 			<div class="is-flex is-justify-content-space-between is-align-items-center pb-2" style="border-bottom:1px solid #EEE;">
