@@ -216,3 +216,12 @@ function wkr_head_common_styles(): void {
 	echo '<link rel="stylesheet" href="' . wkr_asset( '/assets/css/bulma.min.css' ) . '">' . PHP_EOL;
 	echo '<link rel="stylesheet" href="' . wkr_asset( '/assets/fontawesome/7.3.1/css/all.min.css' ) . '">' . PHP_EOL;
 }
+
+/**
+ * wkr_head 默认回调：内联输出压缩后的 [v-cloak] 骨架屏样式。
+ * 随页面首批 HTML 到达，避免 Vue 挂载前闪现未编译的模板文字。
+ */
+function wkr_head_inline_styles(): void {
+	$css = (string) file_get_contents( WKR_ROOT . '/assets/css/inline.min.css' );
+	echo '<style id="wkr-inline-css">' . $css . '</style>' . PHP_EOL;
+}

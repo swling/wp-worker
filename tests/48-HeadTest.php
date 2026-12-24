@@ -4,7 +4,7 @@ declare( strict_types=1 );
 use App\Frontend\PageRouter;
 
 /**
- * head 统一处理回归：版本号、全局 JS 变量、动作钩子、公共样式版本戳与模板接入。
+ * head 统一处理回归：版本号、全局 JS 变量、动作钩子、公共样式、[v-cloak] 内联样式与模板接入。
  */
 
 /**
@@ -33,6 +33,7 @@ test( 'wkr_head 只触发动作，本身不输出内容', function (): void {
 	$hooks = (string) file_get_contents( dirname( __DIR__ ) . '/default-hooks.php' );
 	assertTrue( str_contains( $hooks, "add_action( 'wkr_head', 'wkr_head_global_data' )" ) );
 	assertTrue( str_contains( $hooks, "add_action( 'wkr_head', 'wkr_head_common_styles' )" ) );
+	assertTrue( str_contains( $hooks, "add_action( 'wkr_head', 'wkr_head_inline_styles' )" ) );
 } );
 
 test( 'wkr_head 输出版本号与全局 JS 变量', function (): void {
@@ -57,6 +58,13 @@ test( 'wkr_head 公共样式带文件版本戳', function (): void {
 
 	assertTrue( str_contains( $html, '/assets/css/bulma.min.css?v=' ) );
 	assertTrue( str_contains( $html, '/assets/fontawesome/7.3.1/css/all.min.css?v=' ) );
+} );
+
+test( 'wkr_head 内联输出压缩后的 [v-cloak] 骨架屏样式', function (): void {
+	$html = headOutput();
+	$css  = (string) file_get_contents( dirname( __DIR__ ) . '/assets/css/inline.min.css' );
+
+	assertTrue( str_contains( $html, '<style id="wkr-inline-css">' . $css . '</style>' ) );
 } );
 
 test( 'wkr_head 触发动作钩子供主题追加 head 内容', function (): void {
