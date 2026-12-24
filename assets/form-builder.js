@@ -21,7 +21,8 @@
  */
 
 // ********************************* 复杂组件共用状态
-let wkrRichEditorSeq = 0;
+// 富文本编辑器 ID 与 post-form.js 共用 window.__wkrRichEditorSeq 全局单调序号，
+// 避免两个模块在同一页面生成重复 ID 而互相命中（详见 post-form.js 同处注释）。
 
 // ********************************* 富文本编辑器：tinymce 按需加载
 const WkrRichEditor = {
@@ -34,7 +35,7 @@ const WkrRichEditor = {
 	},
 	emits: ['update:modelValue'],
 	data() {
-		return { editor: null, resizeObserver: null, editorId: 'wkr-rich-editor-' + ( ++wkrRichEditorSeq ) };
+		return { editor: null, resizeObserver: null, editorId: 'wkr-rich-editor-' + ( window.__wkrRichEditorSeq = ( window.__wkrRichEditorSeq || 0 ) + 1 ) };
 	},
 	watch: {
 		modelValue( newVal ) {

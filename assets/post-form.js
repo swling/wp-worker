@@ -23,7 +23,10 @@
 // ********************************* 富文本编辑器
 // 每次挂载分配独立 ID：模块切换时旧实例的 DOM 先被替换、Vue 卸载晚一拍，
 // 固定 ID 会让新编辑器在 TinyMCE 注册表里撞上尚未销毁的旧实例而初始化失败。
-let richEditorSequence = 0;
+// 两个模块各自实现富文本编辑器，却共用 'wkr-rich-editor-' 前缀。若各用本地自增序号，两模块的 ID
+// 都从 1 开始、必然重复，在同一个 document 里互相命中（querySelector 抓错节点、TinyMCE 按 id 的
+// 注册表串号、beforeUnmount 的 destroy 误伤对方）→ 切换模块后一侧不渲染并抛 parentNode null。
+// 故 post-form.js 与 form-builder.js 共用挂在 window 上的同一个全局单调序号，杜绝跨模块撞号。
 
 const RichEditor = {
 	name: 'RichEditor',
@@ -34,7 +37,7 @@ const RichEditor = {
 	},
 	emits: ['update:modelValue'],
 	data() {
-		return { editor: null, resizeObserver: null, editorId: 'wkr-rich-editor-' + ( ++richEditorSequence ) };
+		return { editor: null, resizeObserver: null, editorId: 'wkr-rich-editor-' + ( window.__wkrRichEditorSeq = ( window.__wkrRichEditorSeq || 0 ) + 1 ) };
 	},
 	watch: {
 		modelValue( newVal ) {

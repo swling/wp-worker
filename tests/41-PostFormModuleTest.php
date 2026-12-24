@@ -217,15 +217,19 @@ test( '缩略图组件不注入 CSS，裁剪预览按视口缩小', function ():
 	assertTrue( str_contains( $card, 'max-height: 60vh' ) );
 } );
 
-test( '富文本编辑器每次挂载分配独立 ID，重复进入编辑不撞 TinyMCE 注册表', function (): void {
-	$js = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
+test( '富文本编辑器每次挂载分配独立 ID，跨模块共用全局序号避免撞 TinyMCE 注册表', function (): void {
+	$postFormJs = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
+	$formBuilderJs = (string) file_get_contents( dirname( __DIR__ ) . '/assets/form-builder.js' );
+	$sharedIdExpr = "editorId: 'wkr-rich-editor-' + ( window.__wkrRichEditorSeq = ( window.__wkrRichEditorSeq || 0 ) + 1 )";
 
-	assertTrue( str_contains( $js, 'let richEditorSequence = 0;' ) );
-	assertTrue( str_contains( $js, "editorId: 'wkr-rich-editor-' + ( ++richEditorSequence )" ) );
-	assertTrue( str_contains( $js, "const selector = '#' + this.editorId;" ) );
-	assertTrue( str_contains( $js, ':id="editorId"' ) );
-	assertFalse( str_contains( $js, 'id="rich-editor"' ) );
-	assertFalse( str_contains( $js, 'tinymce.activeEditor.destroy()' ) );
+	assertTrue( str_contains( $postFormJs, $sharedIdExpr ) );
+	assertTrue( str_contains( $formBuilderJs, $sharedIdExpr ) );
+	assertFalse( str_contains( $postFormJs, 'let richEditorSequence = 0;' ) );
+	assertFalse( str_contains( $formBuilderJs, 'let wkrRichEditorSeq = 0;' ) );
+	assertTrue( str_contains( $postFormJs, "const selector = '#' + this.editorId;" ) );
+	assertTrue( str_contains( $postFormJs, ':id="editorId"' ) );
+	assertFalse( str_contains( $postFormJs, 'id="rich-editor"' ) );
+	assertFalse( str_contains( $postFormJs, 'tinymce.activeEditor.destroy()' ) );
 } );
 
 test( 'get_data 从 hash 单独读 type，不被 module_data 的 post_type 遮蔽', function (): void {
