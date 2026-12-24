@@ -38,7 +38,7 @@ use function wkr_get_post_meta;
  */
 final class Edit extends QueryApi {
 	// 装载接口无 id 分支会创建或接管 auto-draft，按 IP 限流防刷；部署可用 wkr_rate_limit_params 调整。
-	protected int $rateLimitMax    = 10;
+	protected int $rateLimitMax    = 30;
 	protected int $rateLimitWindow = 60;
 
 	/** 装载接口有写副作用且按当前用户区分，不走查询缓存。 */
