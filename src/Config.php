@@ -24,6 +24,7 @@ final class Config {
 	public readonly string $tablePrefix;
 	public readonly bool $debug;
 	public readonly bool $apiOnly;
+	public readonly string $homeUrl;
 	public readonly int $tokenTtl;
 	public readonly int $tokenRenewBefore;
 
@@ -58,6 +59,7 @@ final class Config {
 		$this->tablePrefix   = static::stringValue( $db, 'prefix', 'wp_' );
 		$this->debug         = (bool) ( $app['debug'] ?? false );
 		$this->apiOnly       = (bool) ( $app['api_only'] ?? false );
+		$this->homeUrl       = rtrim( static::stringValue( $app, 'home_url', '' ), '/' );
 
 		// 缓存键前缀：命名空间加库标识派生的盐，多域名绑不同库时自动隔离。
 		// 具体后端的连接参数由后端类自己持有。

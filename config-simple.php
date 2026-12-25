@@ -33,6 +33,8 @@ $app   = array(
 	'debug'              => filter_var( getenv( 'APP_DEBUG' ) ?: 'false', FILTER_VALIDATE_BOOLEAN ),
 	// 纯 API 站点：开启后请求路径不再带 /api 前缀，例如 /query/post?id=1。
 	'api_only'           => false,
+	// 前端所有 URL 的根基，如 https://example.com；留空则按当前请求的 HTTP_HOST 推导。
+	'home_url'           => getenv( 'HOME_URL' ) ?: '',
 	// 令牌有效期与续签阈值（秒）：剩余有效期不足阈值时自动续签并写 cookie，
 	// 阈值必须小于有效期，否则每次请求都会续签、每次响应都会写 Set-Cookie。
 	'token_ttl'          => (int) ( getenv( 'TOKEN_TTL' ) ?: ( 3600 * 24 * 30 ) ),

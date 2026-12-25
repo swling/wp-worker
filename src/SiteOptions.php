@@ -32,6 +32,8 @@ final class SiteOptions {
 	private const DEFAULTS = array(
 		'primaryColor'          => 'primary',
 		'secondColor'           => 'primary',
+		'cdnEnabled'            => false,
+		'cdnUrl'                => '',
 		'defaultAvatarUrl'      => '',
 		'registrationEnabled'   => false,
 		'emailRegisterAllowed'  => true,
@@ -166,6 +168,30 @@ final class SiteOptions {
 		static::ensureLoaded();
 
 		return static::stringOption( 'secondColor' );
+	}
+
+	// ----------------------------------------------------------------------
+	// 静态资源 CDN
+	// ----------------------------------------------------------------------
+
+	/**
+	 * 是否启用静态资源 CDN；还需配置合法的 cdn_url 才会生效。
+	 * @return bool 启用返回 true
+	 */
+	public static function isCdnEnabled(): bool {
+		static::ensureLoaded();
+
+		return static::boolOption( 'cdnEnabled' );
+	}
+
+	/**
+	 * CDN 节点完整 URL，去掉结尾斜杠；非 http/https 视为未配置。
+	 * @return string CDN 节点 URL
+	 */
+	public static function getCdnUrl(): string {
+		static::ensureLoaded();
+
+		return static::stringOption( 'cdnUrl' );
 	}
 
 	// ----------------------------------------------------------------------
@@ -454,6 +480,8 @@ final class SiteOptions {
 			array(
 				'primaryColor'          => static::colorValue( $values, 'primary_color' ),
 				'secondColor'           => static::colorValue( $values, 'second_color' ),
+				'cdnEnabled'            => static::flagValue( $values, 'enable_cdn' ),
+				'cdnUrl'                => static::cdnUrlValue( $values, 'cdn_url' ),
 				'defaultAvatarUrl'      => static::stringValue( $values, 'default_avatar_url' ),
 				'registrationEnabled'   => (bool) ( $native['users_can_register'] ?? false ),
 				'emailRegisterAllowed'  => ! static::flagValue( $values, 'disable_email_reg' ),
@@ -589,6 +617,18 @@ final class SiteOptions {
 		$color = strtolower( static::stringValue( $values, $key ) );
 
 		return in_array( $color, static::COLOR_NAMES, true ) ? $color : 'primary';
+	}
+
+	/**
+	 * 读取 CDN 节点 URL：仅接受 http/https，去掉结尾斜杠。
+	 * @param array<string, mixed> $values 配置数组
+	 * @param string $key 键名
+	 * @return string 归一化后的 CDN URL，非法时为空串
+	 */
+	private static function cdnUrlValue( array $values, string $key ): string {
+		$url = rtrim( static::stringValue( $values, $key ), '/' );
+
+		return str_starts_with( $url, 'http://' ) || str_starts_with( $url, 'https://' ) ? $url : '';
 	}
 
 	/**

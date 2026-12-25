@@ -8,6 +8,7 @@ use App\Cache\CacheBackendFactory;
 use App\Cache\QueryCache;
 use App\DB\Database;
 use App\Frontend\PageRouter;
+use App\Frontend\SiteUrl;
 use App\Http\Cors;
 use App\Http\HttpException;
 use App\Http\Request;
@@ -93,6 +94,8 @@ final class Application {
 		CacheBackendFactory::configure( $this->config );
 		Token::configure( $this->config );
 		Auth::configure( $this->config );
+		// 注入前端所有 URL 的统一基准，供 home_url() 与静态资源 URL 使用，无查询开销。
+		SiteUrl::configure( $this->config->homeUrl );
 
 		// 4. 预检短路：避免被方法检测挡成 405，也不建立数据库连接。
 		$preflight = Cors::handle( $request );

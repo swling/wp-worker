@@ -15,6 +15,8 @@ test( 'SiteOptions 空配置时全部字段按固定默认值归一化', static 
 
 	assertSame( 'primary', SiteOptions::getPrimaryColor() );
 	assertSame( 'primary', SiteOptions::getSecondColor() );
+	assertFalse( SiteOptions::isCdnEnabled() );
+	assertSame( '', SiteOptions::getCdnUrl() );
 	assertSame( '', SiteOptions::getDefaultAvatarUrl() );
 	assertTrue( SiteOptions::allowsEmailRegister() );
 	assertTrue( SiteOptions::allowsCustomUsername() );
@@ -48,6 +50,8 @@ test( 'SiteOptions 按 wnd 原始键解析类型、开关、URL 与 bucket 列�
 	SiteOptions::assign( array(
 		'primary_color'             => ' Danger ',
 		'second_color'              => 'Warning',
+		'enable_cdn'                => 1,
+		'cdn_url'                   => ' https://cdn.example.com// ',
 		'default_avatar_url'        => ' https://example.com/a.jpg ',
 		'disable_email_reg'         => '1',
 		'disable_user_login'        => '0',
@@ -72,6 +76,8 @@ test( 'SiteOptions 按 wnd 原始键解析类型、开关、URL 与 bucket 列�
 
 	assertSame( 'danger', SiteOptions::getPrimaryColor() );
 	assertSame( 'warning', SiteOptions::getSecondColor() );
+	assertTrue( SiteOptions::isCdnEnabled() );
+	assertSame( 'https://cdn.example.com', SiteOptions::getCdnUrl() );
 	assertSame( 'https://example.com/a.jpg', SiteOptions::getDefaultAvatarUrl() );
 	assertFalse( SiteOptions::allowsEmailRegister() );
 	assertTrue( SiteOptions::allowsCustomUsername() );
@@ -119,6 +125,15 @@ test( 'SiteOptions 配色仅接受 Bulma 色名，空值或非法值回落 prima
 
 	assertSame( 'primary', SiteOptions::getPrimaryColor() );
 	assertSame( 'primary', SiteOptions::getSecondColor() );
+} );
+
+test( 'SiteOptions CDN 节点仅接受 http/https', static function (): void {
+	SiteOptions::assign( array(
+		'enable_cdn' => 1,
+		'cdn_url'    => 'javascript:alert(1)',
+	) );
+
+	assertSame( '', SiteOptions::getCdnUrl() );
 } );
 
 test( 'SiteOptions reset 复位到固定默认值', static function (): void {
