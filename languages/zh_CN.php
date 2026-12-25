@@ -208,4 +208,19 @@ return array(
 	'Unknown role'                     => '未知角色',
 	'Invalid email'                    => '邮箱格式不正确',
 	'User email already exists'        => '该邮箱已被注册',
+
+	// 系统设置页菜单
+	'General'      => '常规',
+	'API Keys'     => '密钥',
+	'Orders'       => '订单',
+	'Payments'     => '支付',
+	'SMS'          => '短信',
+	'Captcha'      => '验证码',
+	'Social Login' => '社交登录',
+	'Storage'      => '对象存储',
+	'CDN'          => 'CDN',
+	'App'          => 'App',
+	'Mail'         => '邮件',
+	'Affiliate'    => '推广',
+	'Optimization' => '优化',
 );

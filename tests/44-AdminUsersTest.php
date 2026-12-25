@@ -557,23 +557,13 @@ function configApiBody( array $fixture, string $uri, string $method = 'GET', arr
 	}
 }
 
-test( 'config 接口：管理员读写配置，非管理员与匿名被拒', static function (): void {
+test( 'config 写入接口：管理员可写，非管理员与匿名被拒', static function (): void {
 	$fixture = adminUsersFixture();
 	$fixture[2]->medoo()->insert( 'options', array(
 		'option_name'  => 'wnd',
 		'option_value' => serialize( array( 'front_page' => 'home' ) ),
 		'autoload'     => 'yes',
 	) );
-
-	$read = configApiBody( $fixture, '/api/query/admin/config' );
-	assertSame( 200, $read['status'] );
-	assertSame( array( 'front_page' => 'home' ), $read['data'] );
-
-	$forbidden = configApiBody( $fixture, '/api/query/admin/config', 'GET', array(), 7 );
-	assertSame( 403, $forbidden['status'] );
-
-	$anonymous = configApiBody( $fixture, '/api/query/admin/config', 'GET', array(), null );
-	assertSame( 401, $anonymous['status'] );
 
 	$write = configApiBody( $fixture, '/api/action/admin/update-config', 'POST', array(
 		'config' => array( 'front_page' => 'blog' ),

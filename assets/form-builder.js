@@ -515,8 +515,8 @@ const WkrField = {
 					<span v-if="field.icon_right && !isPassword" class="icon is-right" :class="size"><i :class="field.icon_right"></i></span>
 				</div>
 				<div v-if="field.addon_right" class="control" v-html="field.addon_right"></div>
+				<p v-if="field.help" class="help" :class="field.help_class">{{ field.help }}</p>
 			</div>
-			<p v-if="field.help" class="help" :class="field.help_class">{{ field.help }}</p>
 		</div>
 	</div>`,
 };

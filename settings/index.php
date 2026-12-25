@@ -1,6 +1,8 @@
 <?php
 declare( strict_types=1 );
 
+use App\Setting\SettingForm;
+
 // Caddy 的 php_server 会把设置目录索引直接执行本文件，绕过应用入口；
 // 此时没有 $view，转入单次请求处理，仍由 PageRouter 重新渲染本模板。
 if ( ! isset( $view ) ) {
@@ -11,8 +13,8 @@ if ( ! isset( $view ) ) {
 }
 
 /**
- * 独立系统设置入口：左侧菜单由 GET group 切换，右侧加载对应 Vue 表单。
- * 菜单写在本文件的 $groups 里，字段默认值在 settings.js，表单模板在 forms/{group}.php。
+ * 独立系统设置入口：左侧菜单由 GET group 切换，右侧按结构渲染对应表单。
+ * 菜单写在本文件的 $groups 里，字段声明在 forms/{group}.php，配置初值由 SettingForm::fillValues() 回填。
  *
  * @var array{
  *     request: App\Http\Request,
@@ -35,19 +37,19 @@ foreach ( wkr_locales() as $locale ) {
 }
 
 $groups = array(
-	'general'      => '常规设置',
-	'accesskey'    => '云平台 Access Key',
-	'transaction'  => '支付及订单设置',
-	'payment'      => '支付接口配置',
-	'sms'          => '短信配置',
-	'captcha'      => '验证码配置',
-	'social_login' => '社交登录',
-	'oss'          => '对象存储',
-	'cdn'          => 'CDN 配置',
-	'app'          => 'App 配置',
-	'email'        => 'Email 配置',
-	'affiliate'    => '营销推广',
-	'optimize'     => '优化选项',
+	'general'      => __( 'General', 'wkr' ),
+	'accesskey'    => __( 'API Keys', 'wkr' ),
+	'transaction'  => __( 'Orders', 'wkr' ),
+	'payment'      => __( 'Payments', 'wkr' ),
+	'sms'          => __( 'SMS', 'wkr' ),
+	'captcha'      => __( 'Captcha', 'wkr' ),
+	'social_login' => __( 'Social Login', 'wkr' ),
+	'oss'          => __( 'Storage', 'wkr' ),
+	'cdn'          => __( 'CDN', 'wkr' ),
+	'app'          => __( 'App', 'wkr' ),
+	'email'        => __( 'Mail', 'wkr' ),
+	'affiliate'    => __( 'Affiliate', 'wkr' ),
+	'optimize'     => __( 'Optimization', 'wkr' ),
 );
 $groupIcons = array(
 	'general'      => 'fa-gear',
@@ -75,6 +77,12 @@ $formFile = WKR_ROOT . $settingsPath . '/forms/' . $group . '.php';
 if ( ! is_file( $formFile ) ) {
 	$formFile = WKR_ROOT . $settingsPath . '/forms/general.php';
 }
+
+$formBuilder = SettingForm::createBuilder( $group );
+
+require $formFile;
+
+$formStructure = SettingForm::fillValues( $formBuilder->getStructure(), wkr_get_config() );
 
 $jsonEncode = static function ( mixed $value ): string {
 	return (string) json_encode(
@@ -121,14 +129,12 @@ $jsonEncode = static function ( mixed $value ): string {
 			</ul>
 			</nav>
 		</aside>
-		<main class="content settings-content" id="settings-form">
-			<?php include $formFile; ?>
-		</main>
+		<main class="content settings-content settings-form" id="settings-form"></main>
 	</div>
 </div>
 <script>
 // 单一设置数据对象，风格与面板 dashboard_data 统一（const xxx_data 全局，不挂 window）。
-const settings_data = <?= $jsonEncode( array( 'group' => $group, 'savedText' => __( 'Saved', 'wkr' ), 'locale' => wkr_locale(), 'dashboardPath' => home_url( \App\Frontend\PageRouter::ADMIN_PATH ) ) ) ?>;
+const settings_data = <?= $jsonEncode( array( 'group' => $group, 'savedText' => __( 'Saved', 'wkr' ), 'locale' => wkr_locale(), 'dashboardPath' => home_url( \App\Frontend\PageRouter::ADMIN_PATH ), 'form' => $formStructure ) ) ?>;
 </script>
 </body>
 </html>

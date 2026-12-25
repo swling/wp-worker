@@ -1,5 +1,5 @@
 /*
- * 系统设置页样式：Bulma 提供组件，本文件补两栏骨架、菜单与水平字段对齐。
+ * 系统设置页样式：Bulma 提供组件，本文件补两栏骨架与菜单样式。
  */
 [ v-cloak ] {
 	display: none;
@@ -61,30 +61,4 @@
 
 .settings-form {
 	max-width: 48rem;
-}
-
-/* 水平字段：label 固定宽度并垂直居中，避免每个字段多占一行。 */
-.settings-form .field.is-horizontal > .field-label {
-	flex: 0 0 12rem;
-}
-
-.settings-form .field.is-horizontal > .field-label .label {
-	margin-bottom: 0;
-}
-
-.settings-form .field.is-horizontal > .field-body {
-	flex: 1 1 auto;
-}
-
-.settings-form .radio-group {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 0.25rem 1.25rem;
-}
-
-.notice {
-	padding: 2rem 0;
-	color: #7a7a7a;
-	text-align: center;
 }

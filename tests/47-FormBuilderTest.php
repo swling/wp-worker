@@ -318,6 +318,8 @@ test( '通用渲染器：单字段密码眼睛与 bulma 样式外壳', function 
 	assertTrue( str_contains( $js, 'field.icon_left' ) );
 	assertTrue( str_contains( $js, 'field.addon_left' ) );
 	assertTrue( str_contains( $js, 'field.help_class' ) );
+	// 水平字段的 help 必须位于内层 .field 内、控件下方，避免成为 .field-body 的 flex 子项被排到右侧。
+	assertTrue( preg_match( '/field\.addon_right[^\n]*\n\s*<p v-if="field\.help"/', $js ) === 1 );
 	assertTrue( str_contains( $js, 'labelWidth' ) );
 } );
 

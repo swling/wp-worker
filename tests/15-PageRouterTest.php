@@ -174,6 +174,10 @@ function frontendResponse( string $uri, string $theme = 'default', array $option
 		}
 	}
 
+	if ( PageRouter::isSettingsPath( $uri ) ) {
+		$wpdb->medoo()->exec( 'CREATE TABLE IF NOT EXISTS wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )' );
+	}
+
 	if ( PageRouter::isAdminPath( $uri ) || PageRouter::isSettingsPath( $uri ) ) {
 		dashboardAdminIdentity();
 	}
@@ -555,15 +559,21 @@ test( '系统设置页独立渲染，GET group 切换对应表单', function ():
 	$email   = frontendBody( PageRouter::SETTINGS_PATH, 'default', true, array( 'group' => 'email' ) );
 
 	assertTrue( str_contains( $general, '<title>系统设置</title>' ) );
+	assertTrue( str_contains( $general, '>常规</a>' ) );
+	assertTrue( str_contains( $general, '>密钥</a>' ) );
+	assertTrue( str_contains( $general, '>订单</a>' ) );
+	assertTrue( str_contains( $general, '>邮件</a>' ) );
 	assertTrue( str_contains( $general, 'href="/settings?group=general"' ) );
 	assertTrue( str_contains( $general, 'href="/settings?group=accesskey"' ) );
 	assertTrue( str_contains( $general, 'href="/settings?group=sms"' ) );
 	assertTrue( str_contains( $general, 'href="/settings?group=oss"' ) );
 	assertTrue( str_contains( $general, 'href="/settings?group=optimize"' ) );
-	assertTrue( str_contains( $general, 'v-model.trim="form.front_page"' ) );
-	assertFalse( str_contains( $general, 'v-model.trim="form.aliyun_dm_account"' ) );
-	assertTrue( str_contains( $email, 'v-model.trim="form.aliyun_dm_account"' ) );
-	assertFalse( str_contains( $email, 'v-model.trim="form.front_page"' ) );
+	assertTrue( str_contains( $general, '"name":"front_page"' ) );
+	assertFalse( str_contains( $general, '"name":"aliyun_dm_account"' ) );
+	assertTrue( str_contains( $general, '"action":"admin/update-config"' ) );
+	assertTrue( str_contains( $general, '"payload_root":"config"' ) );
+	assertTrue( str_contains( $email, '"name":"aliyun_dm_account"' ) );
+	assertFalse( str_contains( $email, '"name":"front_page"' ) );
 	assertTrue( str_contains( $email, '"group":"email","savedText":"已保存","locale":"zh_CN"' ) );
 	assertTrue( str_contains( $email, 'id="settings-locale"' ) );
 	assertTrue( str_contains( $email, 'id="settings-logout"' ) );
@@ -574,12 +584,20 @@ test( '系统设置页独立渲染，GET group 切换对应表单', function ():
 	assertTrue( str_contains( $email, PageRouter::SETTINGS_PATH . '/settings.js' ) );
 	assertFalse( str_contains( $email, '/forms/email/script.js' ) );
 	assertFalse( str_contains( $email, '/forms/email/view.php' ) );
+
+	$english = frontendBody( PageRouter::SETTINGS_PATH, 'default', true, array( 'lang' => 'en_US' ) );
+	assertTrue( str_contains( $english, '<html lang="en_US">' ) );
+	assertTrue( str_contains( $english, '>General</a>' ) );
+	assertTrue( str_contains( $english, '>API Keys</a>' ) );
+	assertTrue( str_contains( $english, '>Mail</a>' ) );
+	assertTrue( str_contains( $english, '"label":"前端页面"' ) );
+	assertFalse( str_contains( $english, '常规' ) );
 } );
 
 test( '系统设置未知分组回落首个表单，页面不经主题外壳', function (): void {
 	$body = frontendBody( PageRouter::SETTINGS_PATH, 'default', true, array( 'group' => 'unknown' ) );
 
-	assertTrue( str_contains( $body, 'v-model.trim="form.front_page"' ) );
+	assertTrue( str_contains( $body, '"name":"front_page"' ) );
 	assertFalse( str_contains( $body, 'default · 公共页脚' ) );
 } );
 
