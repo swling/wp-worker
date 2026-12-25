@@ -222,10 +222,40 @@ async function wkr_action( action, params = {}, headers = {} ) {
 	return wkr_request_api( wkr_resource_url( wkr_action_api, 'action', action ), params, 'POST', headers );
 }
 
-// 静态资源版本戳：取 wkr_head() 下发的版本号，第三方库更新缓存只改 WKR_VER。
+// 站点根网址的路径部分：子目录部署（如 https://site.example.com/blog）时返回 /blog，根部署返回空串。
+function wkr_home_path() {
+	const home = typeof wkr !== 'undefined' && wkr.homeUrl ? String( wkr.homeUrl ) : '';
+	const match = /^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/]*(\/.*)$/i.exec( home );
+
+	return match ? match[1].replace( /\/+$/, '' ) : '';
+}
+
+// 静态资源 URL 解析：与服务端 AssetUrl::resolveUrl() 同规则，先补站点子目录前缀，命中 CDN 时再替换为 CDN 节点。
+function wkr_asset_url( url ) {
+	const cdn = typeof wkr !== 'undefined' && wkr.cdn ? wkr.cdn : {};
+	const text = String( url );
+
+	if ( ! text.startsWith( '/' ) || text.startsWith( '//' ) ) {
+		return text;
+	}
+
+	const qIndex = text.indexOf( '?' );
+	const path = qIndex === -1 ? text : text.slice( 0, qIndex );
+	const suffix = qIndex === -1 ? '' : text.slice( qIndex );
+	const siteUrl = wkr_home_path() + path + suffix;
+
+	if ( ! cdn.enabled || ! cdn.url ) {
+		return siteUrl;
+	}
+
+	return String( cdn.url ).replace( /\/+$/, '' ) + path + suffix;
+}
+
+// 静态资源版本戳：按 CDN 规则改写后取 wkr_head() 下发的版本号，第三方库更新缓存只改 WKR_VER。
 function wkr_asset_version( url ) {
-	const separator = url.indexOf( '?' ) === -1 ? '?' : '&';
-	return url + separator + 'v=' + encodeURIComponent( wkr.ver || '0' );
+	const resolved = wkr_asset_url( url );
+	const separator = resolved.indexOf( '?' ) === -1 ? '?' : '&';
+	return resolved + separator + 'v=' + encodeURIComponent( wkr.ver || '0' );
 }
 
 // 按需加载脚本/样式：与插件 wnd_load_script / wnd_load_style 同形，Promise 化以便 await。

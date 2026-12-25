@@ -94,8 +94,6 @@
 		cdn: {
 			enable_cdn: '',
 			cdn_url: '',
-			cdn_dir: '',
-			cdn_excludes: '',
 		},
 		app: {
 			wechat_app: '',
