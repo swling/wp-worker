@@ -52,8 +52,7 @@ $jsonEncode = static function ( mixed $value ): string {
 	);
 };
 
-$adminPath     = $view['adminPath'];
-$adminPathAttr = htmlspecialchars( $adminPath, ENT_QUOTES, 'UTF-8' );
+$adminPath = home_url( $view['adminPath'] );
 
 $locales = array();
 
@@ -71,7 +70,6 @@ foreach ( wkr_locales() as $locale ) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= esc_html__( 'Dashboard', 'wkr' ) ?></title>
 <?php wkr_head( $view ); ?>
-<link rel="stylesheet" href="<?= $adminPathAttr ?>/dashboard.css">
 </head>
 <body>
 <div id="admin-app" v-cloak>
@@ -84,7 +82,7 @@ foreach ( wkr_locales() as $locale ) {
 		<button v-if="loggedIn && hasMenuForModule" class="button is-ghost menu-toggle" type="button" aria-label="<?= esc_attr__( 'Open menu', 'wkr' ) ?>" @click="openSidebar">
 			<i class="fa-solid fa-bars" aria-hidden="true"></i>
 		</button>
-		<a v-if="! hasMenuForModule" class="button is-ghost" href="<?= $adminPathAttr ?>"><?= esc_html__( 'Back to dashboard', 'wkr' ) ?></a>
+		<a v-if="! hasMenuForModule" class="button is-ghost" href="<?= $adminPath ?>"><?= esc_html__( 'Back to dashboard', 'wkr' ) ?></a>
 		<h1 class="topbar-title"><?= __( 'Dashboard', 'wkr' ) ?></h1>
 		<span class="select is-small language-switch">
 			<select :value="locale" aria-label="<?= esc_attr__( 'Language', 'wkr' ) ?>" @change="switchLocale( $event.target.value )">
@@ -92,7 +90,7 @@ foreach ( wkr_locales() as $locale ) {
 			</select>
 		</span>
 		<?php if ( is_administrator() ) : ?>
-		<a v-if="loggedIn" class="button is-ghost" href="<?= htmlspecialchars( \App\Frontend\PageRouter::SETTINGS_PATH, ENT_QUOTES, 'UTF-8' ) ?>"><?= esc_html__( 'System settings', 'wkr' ) ?></a>
+		<a v-if="loggedIn" class="button is-ghost" href="<?= home_url( \App\Frontend\PageRouter::SETTINGS_PATH ) ?>"><?= esc_html__( 'System settings', 'wkr' ) ?></a>
 		<?php endif; ?>
 		<button v-if="loggedIn" class="button is-ghost" type="button" aria-label="<?= esc_attr__( 'Log out', 'wkr' ) ?>" title="<?= esc_attr__( 'Log out', 'wkr' ) ?>" @click="logout">
 			<i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
@@ -169,10 +167,5 @@ const dashboard_data = <?= $jsonEncode( array(
 	'query'    => $_GET,
 ) ) ?>;
 </script>
-<script src="<?= wkr_asset( '/assets/lib/vue.global.prod.js' ) ?>"></script>
-<script src="<?= wkr_asset( '/assets/wkr.js' ) ?>"></script>
-<script src="<?= wkr_asset( '/assets/filter.js' ) ?>"></script>
-<script src="<?= wkr_asset( '/assets/post-form.js' ) ?>"></script>
-<script src="<?= $adminPathAttr ?>/dashboard.js?v=<?= (string) (filemtime( WKR_ROOT . '/dashboard/dashboard.js' ) ?: 0) ?>"></script>
 </body>
 </html>

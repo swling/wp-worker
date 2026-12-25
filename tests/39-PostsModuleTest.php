@@ -109,8 +109,8 @@ test( 'Posts 已进入面板菜单，id 由类名约定为 posts', function (): 
 	assertSame( 'file-lines', $item['icon'] );
 } );
 
-test( '面板外壳在 wkr.js 之后引入 filter.js，Filter 基类可被模块脚本继承', function (): void {
-	$html = (string) file_get_contents( dirname( __DIR__ ) . '/dashboard/index.php' );
+test( 'head 页面资源清单在 wkr.js 之后引入 filter.js，Filter 基类可被模块脚本继承', function (): void {
+	$html = (string) file_get_contents( dirname( __DIR__ ) . '/src/Function/frontend.php' );
 	$js   = (string) file_get_contents( dirname( __DIR__ ) . '/assets/wkr.js' );
 	$base = (string) file_get_contents( dirname( __DIR__ ) . '/assets/filter.js' );
 

@@ -1,7 +1,9 @@
 <?php
 declare( strict_types=1 );
 
+use App\Frontend\AssetUrl;
 use App\Frontend\PageRouter;
+use App\Frontend\SiteUrl;
 use App\SiteOptions;
 
 /**
@@ -11,13 +13,14 @@ use App\SiteOptions;
 /**
  * 捕获一次 wkr_head() 的输出。
  *
+ * @param array<string, mixed> $view 当前模板变量
  * @return string head 输出正文
  */
-function headOutput(): string {
+function headOutput( array $view = array() ): string {
 	ob_start();
 
 	try {
-		wkr_head();
+		wkr_head( $view );
 
 		return (string) ob_get_clean();
 	} catch ( Throwable $e ) {
@@ -35,6 +38,7 @@ test( 'wkr_head 只触发动作，本身不输出内容', function (): void {
 	assertTrue( str_contains( $hooks, "add_action( 'wkr_head', 'wkr_head_global_data' )" ) );
 	assertTrue( str_contains( $hooks, "add_action( 'wkr_head', 'wkr_head_common_styles' )" ) );
 	assertTrue( str_contains( $hooks, "add_action( 'wkr_head', 'wkr_head_inline_styles' )" ) );
+	assertTrue( str_contains( $hooks, "add_action( 'wkr_head', 'wkr_head_page_assets' )" ) );
 } );
 
 test( 'wkr_head 输出版本号与全局 JS 变量', function (): void {
@@ -61,6 +65,27 @@ test( 'wkr_head 下发配置中的主辅配色', function (): void {
 		assertTrue( str_contains( headOutput(), '"color":{"primary":"danger","second":"warning"}' ) );
 	} finally {
 		SiteOptions::reset();
+	}
+} );
+
+test( 'wkr_head 下发配置中的 CDN 规则与根网址', function (): void {
+	SiteUrl::reset();
+	AssetUrl::reset();
+	SiteUrl::configure( 'https://site.example.com' );
+	SiteOptions::assign( array(
+		'enable_cdn' => 1,
+		'cdn_url'    => 'https://cdn.example.com/',
+	) );
+
+	try {
+		assertSame( 'https://site.example.com', home_url() );
+		assertSame( 'https://site.example.com/assets/a.css', home_url( '/assets/a.css' ) );
+		assertTrue( str_contains( headOutput(), '"cdn":{"enabled":true,"url":"https://cdn.example.com"}' ) );
+		assertTrue( str_starts_with( wkr_asset( '/assets/css/bulma.min.css' ), 'https://cdn.example.com/assets/css/bulma.min.css?v=' ) );
+	} finally {
+		SiteOptions::reset();
+		SiteUrl::reset();
+		AssetUrl::reset();
 	}
 } );
 
@@ -93,7 +118,7 @@ test( 'wkr_head 触发动作钩子供主题追加 head 内容', function (): voi
 	assertTrue( str_contains( $html, '<meta name="wkr-head-test" content="1">' ) );
 } );
 
-test( '前端主题、管理面板与设置页都接入 wkr_head', function (): void {
+test( '前端主题、管理面板与设置页都接入 wkr_head 且不再直挂静态资源', function (): void {
 	$root = dirname( __DIR__ );
 	$files = array(
 		'/themes/default/header.php',
@@ -104,6 +129,48 @@ test( '前端主题、管理面板与设置页都接入 wkr_head', function (): 
 	foreach ( $files as $file ) {
 		$content = (string) file_get_contents( $root . $file );
 		assertTrue( str_contains( $content, '<?php wkr_head( $view ); ?>' ), $file . ' 未调用 wkr_head()' );
+		assertFalse( str_contains( $content, 'wkr_asset(' ), $file . ' 仍直接挂载静态资源' );
+	}
+} );
+
+test( 'wkr_head 按页面类型只挂载该页面所需的静态资源，脚本统一 defer', function (): void {
+	$admin = headOutput( array( 'route' => array( 'type' => 'admin' ), 'theme' => 'default' ) );
+	assertTrue( str_contains( $admin, '/dashboard/dashboard.css?v=' ) );
+	assertTrue( str_contains( $admin, '<script defer src="' . wkr_asset( '/assets/lib/vue.global.prod.js' ) . '"></script>' ) );
+	assertTrue( str_contains( $admin, '<script defer src="' . wkr_asset( '/dashboard/dashboard.js' ) . '"></script>' ) );
+	assertFalse( str_contains( $admin, '/settings/settings.css' ) );
+	assertFalse( str_contains( $admin, '/themes/default/style.css' ) );
+
+	$settings = headOutput( array( 'route' => array( 'type' => 'settings' ), 'theme' => 'default' ) );
+	assertTrue( str_contains( $settings, '/settings/settings.css?v=' ) );
+	assertTrue( str_contains( $settings, '<script defer src="' . wkr_asset( '/settings/settings.js' ) . '"></script>' ) );
+	assertFalse( str_contains( $settings, '/dashboard/dashboard.css' ) );
+	assertFalse( str_contains( $settings, '/assets/post-form.js' ) );
+
+	$front = headOutput( array( 'route' => array( 'type' => 'home' ), 'theme' => 'default' ) );
+	assertTrue( str_contains( $front, '/themes/default/style.css?v=' ) );
+	assertFalse( str_contains( $front, '/dashboard/dashboard.css' ) );
+	assertFalse( str_contains( $front, '/settings/settings.css' ) );
+	assertFalse( str_contains( $front, '<script defer' ) );
+} );
+
+test( 'wkr_head 页面资源走统一 CDN 改写', function (): void {
+	SiteUrl::reset();
+	AssetUrl::reset();
+	SiteUrl::configure( 'https://site.example.com' );
+	SiteOptions::assign( array(
+		'enable_cdn' => 1,
+		'cdn_url'    => 'https://cdn.example.com',
+	) );
+
+	try {
+		$admin = headOutput( array( 'route' => array( 'type' => 'admin' ) ) );
+		assertTrue( str_contains( $admin, 'href="https://cdn.example.com/dashboard/dashboard.css?v=' ) );
+		assertTrue( str_contains( $admin, 'src="https://cdn.example.com/assets/wkr.js?v=' ) );
+	} finally {
+		SiteOptions::reset();
+		SiteUrl::reset();
+		AssetUrl::reset();
 	}
 } );
 
@@ -112,7 +179,9 @@ test( '前端 JS 从全局 wkr 读取项目数据并给按需加载的资源加�
 
 	assertTrue( str_contains( $js, 'var wkr_api_base   = wkr.apiBase;' ) );
 	assertTrue( str_contains( $js, 'var wkr_module_api = wkr.moduleApi;' ) );
+	assertTrue( str_contains( $js, 'function wkr_asset_url( url )' ) );
 	assertTrue( str_contains( $js, 'function wkr_asset_version( url )' ) );
+	assertTrue( str_contains( $js, 'const resolved = wkr_asset_url( url );' ) );
 	assertTrue( str_contains( $js, "script.src = wkr_asset_version( src );" ) );
 	assertTrue( str_contains( $js, 'link.href = wkr_asset_version( href );' ) );
 	assertTrue( str_contains( $js, "encodeURIComponent( wkr.ver || '0' )" ) );

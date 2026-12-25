@@ -98,7 +98,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定接�
 
 前端主题、管理面板与设置页的 `<head>` 都调用 `wkr_head( $view )`，它对齐 `wp_head()`：本身零输出，只触发 action，输出内容全由挂载的回调决定。
 
-- `wkr_head`（action）：`src/Function/frontend.php` 的 `wkr_head( array $view = array() )` 触发，参数为当前模板变量 `$view`。默认回调 `wkr_head_global_data()` 下发 `const wkr = {...}`（版本号 `WKR_VER`、接口前缀、语言、面板与设置路径），`wkr_head_common_styles()` 输出带文件版本戳的公共样式，两者在 `default-hooks.php` 里 `add_action` 挂载；主题可 `remove_action` 掉默认回调再挂自己的，按页面决定输出什么。详见 `docs/16-前端路由.md`。
+- `wkr_head`（action）：`src/Function/frontend.php` 的 `wkr_head( array $view = array() )` 触发，参数为当前模板变量 `$view`。默认回调 `wkr_head_global_data()` 下发 `const wkr = {...}`（版本号 `WKR_VER`、根网址与接口/面板绝对基址、语言、配色与 CDN 规则），`wkr_head_common_styles()` 输出带文件版本戳的公共样式，`wkr_head_page_assets()` 按 `$view['route']['type']` 只挂载当前页面的样式与 defer 脚本，均在 `default-hooks.php` 里 `add_action` 挂载；主题可 `remove_action` 掉默认回调再挂自己的，按页面决定输出什么。详见 `docs/16-前端路由.md`。
 
 模块按类自动加载、路径直接解析，没有模块注册钩子；主题模块走 extra 路径、自带平行目录模板，可覆盖核心同名模板。详见 `docs/20-模块系统.md`。面板只有一个 filter：
 

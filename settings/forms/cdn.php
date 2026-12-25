@@ -21,22 +21,6 @@
 			</div>
 		</div>
 		<div class="field is-horizontal">
-			<div class="field-label is-normal"><label class="label">CDN 目录</label></div>
-			<div class="field-body">
-				<div class="field">
-					<div class="control"><input class="input" type="text" v-model.trim="form.cdn_dir" placeholder="哪些目录下的静态资源启用 CDN，以英文逗号区分"></div>
-				</div>
-			</div>
-		</div>
-		<div class="field is-horizontal">
-			<div class="field-label is-normal"><label class="label">CDN 文件后缀排除</label></div>
-			<div class="field-body">
-				<div class="field">
-					<div class="control"><input class="input" type="text" v-model.trim="form.cdn_excludes" placeholder="排除的文件后缀名，以英文逗号区分"></div>
-				</div>
-			</div>
-		</div>
-		<div class="field is-horizontal">
 			<div class="field-label"></div>
 			<div class="field-body"><div class="field"><div class="control">
 				<button type="button" class="button is-primary" :class="{ 'is-loading': saving }" @click="save">保存</button>

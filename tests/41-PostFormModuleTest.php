@@ -186,10 +186,10 @@ test( 'module_data.taxonomies 按 post_type 声明下发（含层级标记与翻
 } );
 
 test( '前端组件层：post-form.js 复用 VueClass，提交走 post/insert 结构化分区，上传走统一票据直传', function (): void {
-	$shell = (string) file_get_contents( dirname( __DIR__ ) . '/dashboard/index.php' );
-	$js    = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
+	$headAssets = (string) file_get_contents( dirname( __DIR__ ) . '/src/Function/frontend.php' );
+	$js         = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
 
-	assertTrue( strpos( $shell, '/assets/filter.js' ) < strpos( $shell, '/assets/post-form.js' ) );
+	assertTrue( strpos( $headAssets, '/assets/filter.js' ) < strpos( $headAssets, '/assets/post-form.js' ) );
 	assertTrue( str_contains( $js, 'class PostFormComponent extends VueClass' ) );
 	assertTrue( str_contains( $js, 'const MultiLevelDropdown' ) );
 	assertTrue( str_contains( $js, 'const TagsInput' ) );

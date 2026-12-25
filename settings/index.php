@@ -90,7 +90,6 @@ $jsonEncode = static function ( mixed $value ): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= esc_html__( 'System settings', 'wkr' ) ?></title>
 <?php wkr_head( $view ); ?>
-<link rel="stylesheet" href="<?= htmlspecialchars( $settingsPath, ENT_QUOTES, 'UTF-8' ) ?>/settings.css">
 </head>
 <body>
 <div id="settings-app">
@@ -103,7 +102,7 @@ $jsonEncode = static function ( mixed $value ): string {
 				<?php endforeach; ?>
 			</select>
 		</span>
-		<a class="button is-ghost" href="<?= htmlspecialchars( \App\Frontend\PageRouter::ADMIN_PATH, ENT_QUOTES, 'UTF-8' ) ?>"><?= esc_html__( 'Back to dashboard', 'wkr' ) ?></a>
+		<a class="button is-ghost" href="<?= home_url( \App\Frontend\PageRouter::ADMIN_PATH ) ?>"><?= esc_html__( 'Back to dashboard', 'wkr' ) ?></a>
 		<button class="button is-ghost" type="button" aria-label="<?= esc_attr__( 'Log out', 'wkr' ) ?>" title="<?= esc_attr__( 'Log out', 'wkr' ) ?>" id="settings-logout">
 			<i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
 		</button>
@@ -116,7 +115,7 @@ $jsonEncode = static function ( mixed $value ): string {
 				<?php foreach ( $groups as $groupKey => $groupLabel ) : ?>
 				<li>
 					<a class="<?= $groupKey === $group ? 'is-active' : '' ?>"
-						href="<?= htmlspecialchars( $settingsPath . '?group=' . $groupKey, ENT_QUOTES, 'UTF-8' ) ?>"><i class="fa-solid <?= $groupIcons[ $groupKey ] ?>" aria-hidden="true"></i><?= $groupLabel ?></a>
+						href="<?= home_url( $settingsPath ) . '?group=' . $groupKey ?>"><i class="fa-solid <?= $groupIcons[ $groupKey ] ?>" aria-hidden="true"></i><?= $groupLabel ?></a>
 				</li>
 				<?php endforeach; ?>
 			</ul>
@@ -129,10 +128,7 @@ $jsonEncode = static function ( mixed $value ): string {
 </div>
 <script>
 // 单一设置数据对象，风格与面板 dashboard_data 统一（const xxx_data 全局，不挂 window）。
-const settings_data = <?= $jsonEncode( array( 'group' => $group, 'savedText' => __( 'Saved', 'wkr' ), 'locale' => wkr_locale(), 'dashboardPath' => \App\Frontend\PageRouter::ADMIN_PATH ) ) ?>;
+const settings_data = <?= $jsonEncode( array( 'group' => $group, 'savedText' => __( 'Saved', 'wkr' ), 'locale' => wkr_locale(), 'dashboardPath' => home_url( \App\Frontend\PageRouter::ADMIN_PATH ) ) ) ?>;
 </script>
-<script src="<?= wkr_asset( '/assets/lib/vue.global.prod.js' ) ?>"></script>
-<script src="<?= wkr_asset( '/assets/wkr.js' ) ?>"></script>
-<script src="<?= htmlspecialchars( $settingsPath, ENT_QUOTES, 'UTF-8' ) ?>/settings.js"></script>
 </body>
 </html>

@@ -11,8 +11,6 @@
  *     heading?: string
  * } $view
  */
-$styleMtime = filemtime( __DIR__ . '/style.css' );
-$styleQuery = $styleMtime === false ? '' : '?v=' . $styleMtime;
 ?>
 <!doctype html>
 <html lang="<?= htmlspecialchars( wkr_locale(), ENT_QUOTES, 'UTF-8' ) ?>">
@@ -21,13 +19,12 @@ $styleQuery = $styleMtime === false ? '' : '?v=' . $styleMtime;
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= htmlspecialchars( (string) ( $view['title'] ?? $view['heading'] ?? $view['theme'] . ' · ' . $view['route']['type'] ), ENT_QUOTES, 'UTF-8' ) ?></title>
 <?php wkr_head( $view ); ?>
-<link rel="stylesheet" href="/themes/<?= htmlspecialchars( $view['theme'], ENT_QUOTES, 'UTF-8' ) ?>/style.css<?= $styleQuery ?>">
 </head>
 <body>
 <nav class="navbar is-light" role="navigation" aria-label="main navigation">
 	<div class="container">
 		<div class="navbar-brand">
-			<a class="navbar-item" href="/"><?= htmlspecialchars( $view['theme'], ENT_QUOTES, 'UTF-8' ) ?> · <?= __( 'Common header', 'default' ) ?></a>
+			<a class="navbar-item" href="<?= home_url() ?>"><?= htmlspecialchars( $view['theme'], ENT_QUOTES, 'UTF-8' ) ?> · <?= __( 'Common header', 'default' ) ?></a>
 		</div>
 	</div>
 </nav>
