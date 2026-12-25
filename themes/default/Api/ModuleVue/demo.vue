@@ -8,7 +8,7 @@
 					<input class="input" v-model="message" :placeholder="i18n.message">
 				</div>
 				<div class="control">
-					<button class="button is-link" :disabled="busy">{{ i18n.send }}</button>
+					<button class="button" :class="`is-${wkr.color.primary}`" :disabled="busy">{{ i18n.send }}</button>
 				</div>
 			</div>
 		</form>

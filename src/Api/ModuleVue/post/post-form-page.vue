@@ -32,7 +32,7 @@
 			</div>
 		</div>
 		<div class="field is-grouped is-grouped-centered">
-			<button type="submit" class="button is-primary" :class="{ 'is-loading': submitting }">{{ i18n.submit }}</button>
+			<button type="submit" class="button" :class="[ `is-${wkr.color.primary}`, { 'is-loading': submitting } ]">{{ i18n.submit }}</button>
 		</div>
 	</form>
 	<div v-if="loading" class="has-text-centered has-text-grey">{{ i18n.loading }}</div>

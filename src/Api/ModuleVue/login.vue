@@ -54,7 +54,7 @@
 		</div>
 
 		<div class="field">
-			<button class="button is-primary is-fullwidth" type="submit" :disabled="busy" :class="{ 'is-loading': busy }">
+			<button class="button is-fullwidth" type="submit" :disabled="busy" :class="[ `is-${wkr.color.primary}`, { 'is-loading': busy } ]">
 				{{ i18n.submit }}
 			</button>
 		</div>

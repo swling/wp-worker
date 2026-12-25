@@ -90,7 +90,7 @@
 				<input class="input" type="text" v-model.trim="authCode" required :placeholder="i18n.code">
 			</div>
 			<div class="control">
-				<button class="button is-outlined" type="button" :disabled="sending || countdown > 0" :class="{ 'is-loading': sending }" @click="sendCode">
+				<button class="button is-outlined" type="button" :disabled="sending || countdown > 0" :class="[ `is-${wkr.color.second}`, { 'is-loading': sending } ]" @click="sendCode">
 					{{ countdown > 0 ? countdown + 's' : i18n.sendCode }}
 				</button>
 			</div>
@@ -134,7 +134,7 @@
 		</div>
 
 		<div class="field">
-			<button class="button is-primary is-fullwidth" type="submit" :disabled="busy" :class="{ 'is-loading': busy }">
+			<button class="button is-fullwidth" type="submit" :disabled="busy" :class="[ `is-${wkr.color.primary}`, { 'is-loading': busy } ]">
 				{{ i18n.submit }}
 			</button>
 		</div>

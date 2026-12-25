@@ -13,6 +13,8 @@ use App\SiteOptions;
 test( 'SiteOptions 空配置时全部字段按固定默认值归一化', static function (): void {
 	SiteOptions::assign( array() );
 
+	assertSame( 'primary', SiteOptions::getPrimaryColor() );
+	assertSame( 'primary', SiteOptions::getSecondColor() );
 	assertSame( '', SiteOptions::getDefaultAvatarUrl() );
 	assertTrue( SiteOptions::allowsEmailRegister() );
 	assertTrue( SiteOptions::allowsCustomUsername() );
@@ -44,6 +46,8 @@ test( 'SiteOptions 空配置时全部字段按固定默认值归一化', static 
 
 test( 'SiteOptions 按 wnd 原始键解析类型、开关、URL 与 bucket 列表', static function (): void {
 	SiteOptions::assign( array(
+		'primary_color'             => ' Danger ',
+		'second_color'              => 'Warning',
 		'default_avatar_url'        => ' https://example.com/a.jpg ',
 		'disable_email_reg'         => '1',
 		'disable_user_login'        => '0',
@@ -66,6 +70,8 @@ test( 'SiteOptions 按 wnd 原始键解析类型、开关、URL 与 bucket 列�
 		'oss_direct_bucket'         => ' Direct-Bucket, , other-bucket ',
 	) );
 
+	assertSame( 'danger', SiteOptions::getPrimaryColor() );
+	assertSame( 'warning', SiteOptions::getSecondColor() );
 	assertSame( 'https://example.com/a.jpg', SiteOptions::getDefaultAvatarUrl() );
 	assertFalse( SiteOptions::allowsEmailRegister() );
 	assertTrue( SiteOptions::allowsCustomUsername() );
@@ -106,6 +112,13 @@ test( 'SiteOptions 按服务商选择密钥，未知服务商回落阿里云', s
 	assertSame( 'baidu-key', SiteOptions::getSecretKeyFor( 'BaiduBce' ) );
 	assertSame( 'aliyun-id', SiteOptions::getSecretIdFor( 'Unknown' ) );
 	assertSame( 'aliyun-key', SiteOptions::getSecretKeyFor( 'Unknown' ) );
+} );
+
+test( 'SiteOptions 配色仅接受 Bulma 色名，空值或非法值回落 primary', static function (): void {
+	SiteOptions::assign( array( 'primary_color' => '', 'second_color' => 'is-danger" onclick="alert(1)' ) );
+
+	assertSame( 'primary', SiteOptions::getPrimaryColor() );
+	assertSame( 'primary', SiteOptions::getSecondColor() );
 } );
 
 test( 'SiteOptions reset 复位到固定默认值', static function (): void {

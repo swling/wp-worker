@@ -25,8 +25,13 @@ final class SiteOptions {
 	/** @var array<int, string> 站点配置涉及的 option 名，一次批量查出 */
 	private const OPTION_NAMES = array( 'wnd', 'users_can_register', 'blogname', 'default_role' );
 
+	/** @var array<int, string> 允许的 Bulma 配色名 */
+	private const COLOR_NAMES = array( 'primary', 'success', 'info', 'link', 'warning', 'danger', 'dark', 'black', 'light' );
+
 	/** @var array<string, mixed> 归一化配置的固定默认值 */
 	private const DEFAULTS = array(
+		'primaryColor'          => 'primary',
+		'secondColor'           => 'primary',
 		'defaultAvatarUrl'      => '',
 		'registrationEnabled'   => false,
 		'emailRegisterAllowed'  => true,
@@ -137,6 +142,30 @@ final class SiteOptions {
 		static::ensureLoaded();
 
 		return static::stringOption( 'siteName' );
+	}
+
+	// ----------------------------------------------------------------------
+	// 界面配色
+	// ----------------------------------------------------------------------
+
+	/**
+	 * 主色调：用于主操作按钮，未配置或非法值回落 primary。
+	 * @return string Bulma 配色名
+	 */
+	public static function getPrimaryColor(): string {
+		static::ensureLoaded();
+
+		return static::stringOption( 'primaryColor' );
+	}
+
+	/**
+	 * 辅色调：用于次要操作按钮，未配置或非法值回落 primary。
+	 * @return string Bulma 配色名
+	 */
+	public static function getSecondColor(): string {
+		static::ensureLoaded();
+
+		return static::stringOption( 'secondColor' );
 	}
 
 	// ----------------------------------------------------------------------
@@ -423,6 +452,8 @@ final class SiteOptions {
 		static::$values                = array_merge(
 			static::DEFAULTS,
 			array(
+				'primaryColor'          => static::colorValue( $values, 'primary_color' ),
+				'secondColor'           => static::colorValue( $values, 'second_color' ),
 				'defaultAvatarUrl'      => static::stringValue( $values, 'default_avatar_url' ),
 				'registrationEnabled'   => (bool) ( $native['users_can_register'] ?? false ),
 				'emailRegisterAllowed'  => ! static::flagValue( $values, 'disable_email_reg' ),
@@ -546,6 +577,18 @@ final class SiteOptions {
 		$raw = $values[ $key ] ?? '';
 
 		return is_scalar( $raw ) ? trim( (string) $raw ) : '';
+	}
+
+	/**
+	 * 读取配色选项：只接受预设的 Bulma 色名，空值或非法值回落 primary。
+	 * @param array<string, mixed> $values 配置数组
+	 * @param string $key 键名
+	 * @return string 归一化后的配色名
+	 */
+	private static function colorValue( array $values, string $key ): string {
+		$color = strtolower( static::stringValue( $values, $key ) );
+
+		return in_array( $color, static::COLOR_NAMES, true ) ? $color : 'primary';
 	}
 
 	/**

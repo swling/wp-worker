@@ -2,6 +2,7 @@
 declare( strict_types=1 );
 
 use App\Frontend\PageRouter;
+use App\SiteOptions;
 
 /**
  * head 统一处理回归：版本号、全局 JS 变量、动作钩子、公共样式、[v-cloak] 内联样式与模板接入。
@@ -51,6 +52,16 @@ test( 'wkr_head 输出版本号与全局 JS 变量', function (): void {
 	assertTrue( str_contains( $html, '"lang":"' . $lang . '"' ) );
 	assertTrue( str_contains( $html, '"adminPath":"' . PageRouter::ADMIN_PATH . '"' ) );
 	assertTrue( str_contains( $html, '"settingsPath":"' . PageRouter::SETTINGS_PATH . '"' ) );
+} );
+
+test( 'wkr_head 下发配置中的主辅配色', function (): void {
+	SiteOptions::assign( array( 'primary_color' => 'Danger', 'second_color' => 'warning' ) );
+
+	try {
+		assertTrue( str_contains( headOutput(), '"color":{"primary":"danger","second":"warning"}' ) );
+	} finally {
+		SiteOptions::reset();
+	}
 } );
 
 test( 'wkr_head 公共样式带文件版本戳', function (): void {
@@ -105,4 +116,5 @@ test( '前端 JS 从全局 wkr 读取项目数据并给按需加载的资源加�
 	assertTrue( str_contains( $js, "script.src = wkr_asset_version( src );" ) );
 	assertTrue( str_contains( $js, 'link.href = wkr_asset_version( href );' ) );
 	assertTrue( str_contains( $js, "encodeURIComponent( wkr.ver || '0' )" ) );
+	assertTrue( str_contains( $js, 'app.config.globalProperties.wkr = wkr;' ) );
 } );

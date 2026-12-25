@@ -37,7 +37,7 @@
 
 		<div class="field is-grouped is-grouped-centered mt-4">
 			<div class="control">
-				<button class="button is-primary is-small" type="submit" :disabled="busy" :class="{ 'is-loading': busy }">
+				<button class="button is-small" type="submit" :disabled="busy" :class="[ `is-${wkr.color.primary}`, { 'is-loading': busy } ]">
 					{{ busy ? i18n.submitting : i18n.submit }}
 				</button>
 			</div>

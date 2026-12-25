@@ -531,7 +531,7 @@ const WKR_FORM_TEMPLATE = `
 			:field="field" :horizontal="isHorizontal" :form-size="form.size" :context="controlContext"></wkr-field>
 		<div class="field is-grouped is-grouped-centered">
 			<div class="control">
-				<button type="submit" class="button is-primary" :class="[ formClasses, form.submit.class, { 'is-loading': busy } ]">{{ form.submit.text }}</button>
+				<button type="submit" class="button" :class="[ 'is-' + wkr.color.primary, formClasses, form.submit.class, { 'is-loading': busy } ]">{{ form.submit.text }}</button>
 			</div>
 		</div>
 	</form>

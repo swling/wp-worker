@@ -391,8 +391,9 @@ function wkr_mount_vue( selector, options ) {
 		return null;
 	}
 
-	// 创建并挂载 Vue 实例。
+	// 创建并挂载 Vue 实例；把全局 wkr 注入模板上下文，模块按钮可直接读取 wkr.color。
 	const app = Vue.createApp( options );
+	app.config.globalProperties.wkr = wkr;
 	app.mount( el );
 
 	// 保存原始 unmount，统一处理 Vue 与 Observer 的销毁，且幂等（可能被多次触发）。

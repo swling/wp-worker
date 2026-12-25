@@ -6,6 +6,7 @@ use App\Frontend\Permalink;
 use App\Frontend\Theme;
 use App\Permission\PostQueryPermission;
 use App\Schema\Taxonomies;
+use App\SiteOptions;
 
 /**
  * 主题模板的常用函数。
@@ -199,6 +200,10 @@ function wkr_head_global_data( array $view = array() ): void {
 		'theme'        => Theme::getName(),
 		'adminPath'    => PageRouter::ADMIN_PATH,
 		'settingsPath' => PageRouter::SETTINGS_PATH,
+		'color'        => array(
+			'primary' => SiteOptions::getPrimaryColor(),
+			'second'  => SiteOptions::getSecondColor(),
+		),
 	);
 
 	$json = (string) json_encode(
