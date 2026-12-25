@@ -6,7 +6,7 @@ use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
 use App\DB\RequestRowCache;
-use App\Setting\SettingForm;
+use App\Frontend\PageRouter;
 use App\SiteOptions;
 
 /**
@@ -14,18 +14,38 @@ use App\SiteOptions;
  */
 
 /**
- * 以指定分组构建一份设置表单结构。
+ * 渲染指定分组的设置页并取出表单结构。
  *
  * @param string $group 设置分组键
- * @param array<string, mixed> $config 配置值
+ * @param array<string, mixed> $config 注入的配置值
  * @return array<string, mixed> 表单结构数组
  */
 function settingsFormStructure( string $group, array $config = array() ): array {
-	$formBuilder = SettingForm::createBuilder( $group );
+	$query = array( 'group' => $group );
+	if ( isset( $_GET['lang'] ) && is_scalar( $_GET['lang'] ) ) {
+		$query['lang'] = (string) $_GET['lang'];
+	}
 
-	require dirname( __DIR__ ) . '/settings/forms/' . $group . '.php';
+	$params = array( 'query' => $query );
+	if ( $config !== array() ) {
+		$params['sql'] = array(
+			'CREATE TABLE IF NOT EXISTS wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )',
+		);
+		$params['rows'] = array(
+			'options' => array(
+				array(
+					'option_name'  => 'wnd',
+					'option_value' => serialize( $config ),
+					'autoload'     => 'yes',
+				),
+			),
+		);
+	}
 
-	return SettingForm::fillValues( $formBuilder->getStructure(), $config );
+	$body = responseBody( frontendResponse( PageRouter::SETTINGS_PATH, 'default', $params ) );
+	preg_match( '/const settings_data = (\{.*\});/s', $body, $matches );
+
+	return json_decode( $matches[1], true )['form'];
 }
 
 /**

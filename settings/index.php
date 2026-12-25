@@ -1,8 +1,6 @@
 <?php
 declare( strict_types=1 );
 
-use App\Setting\SettingForm;
-
 // Caddy 的 php_server 会把设置目录索引直接执行本文件，绕过应用入口；
 // 此时没有 $view，转入单次请求处理，仍由 PageRouter 重新渲染本模板。
 if ( ! isset( $view ) ) {
@@ -14,7 +12,7 @@ if ( ! isset( $view ) ) {
 
 /**
  * 独立系统设置入口：左侧菜单由 GET group 切换，右侧按结构渲染对应表单。
- * 菜单写在本文件的 $groups 里，字段声明在 forms/{group}.php，配置初值由 SettingForm::fillValues() 回填。
+ * 菜单写在本文件的 $groups 里，字段声明在 forms/{group}.php，配置初值就地回填。
  *
  * @var array{
  *     request: App\Http\Request,
@@ -51,6 +49,7 @@ $groups = array(
 	'affiliate'    => __( 'Affiliate', 'wkr' ),
 	'optimize'     => __( 'Optimization', 'wkr' ),
 );
+
 $groupIcons = array(
 	'general'      => 'fa-gear',
 	'accesskey'    => 'fa-key',
@@ -66,7 +65,9 @@ $groupIcons = array(
 	'affiliate'    => 'fa-bullhorn',
 	'optimize'     => 'fa-gauge-high',
 );
-$group        = (string) $view['route']['params']['group'];
+
+// 分组与声明文件：未知分组回落首个分组，缺失声明文件回落 general。
+$group = (string) $view['route']['params']['group'];
 
 if ( ! isset( $groups[ $group ] ) ) {
 	$group = array_key_first( $groups );
@@ -78,12 +79,46 @@ if ( ! is_file( $formFile ) ) {
 	$formFile = WKR_ROOT . $settingsPath . '/forms/general.php';
 }
 
-$formBuilder = SettingForm::createBuilder( $group );
+// 提交契约：所有分组共用 admin/update-config，按 config 分区提交。
+$formBuilder = new \App\Form\FormBuilder( 'settings-form-' . $group );
+$formBuilder->setAction( 'admin/update-config' );
+$formBuilder->setPayloadRoot( 'config' );
+$formBuilder->setSubmit( __( 'Save', 'wkr' ) );
+$formBuilder->setSavedMessage( __( 'Saved', 'wkr' ) );
+$formBuilder->setLabelWidth( '12rem' );
 
+// 声明文件只向生成器追加字段，再由生成器导出完整结构。
 require $formFile;
 
-$formStructure = SettingForm::fillValues( $formBuilder->getStructure(), wkr_get_config() );
+$formStructure = $formBuilder->getStructure();
 
+// 按字段名回填当前配置；单选与下拉对齐声明选项的值类型，避免严格比较时选中态落空。
+$configValues = wkr_get_config();
+
+foreach ( $formStructure['fields'] as &$field ) {
+	$name = (string) ( $field['name'] ?? '' );
+	if ( $name === '' || ! array_key_exists( $name, $configValues ) ) {
+		continue;
+	}
+
+	$value    = $configValues[ $name ];
+	$options  = $field['props']['options'] ?? array();
+	$isChoice = $field['type'] === 'radio' || $field['type'] === 'select';
+
+	if ( is_array( $options ) && $isChoice ) {
+		foreach ( $options as $optionValue ) {
+			if ( (string) $optionValue === (string) $value ) {
+				$value = $optionValue;
+				break;
+			}
+		}
+	}
+
+	$field['value'] = $value;
+}
+unset( $field );
+
+// 下发设置页的单一数据对象，转义字符兼顾内联脚本安全。
 $jsonEncode = static function ( mixed $value ): string {
 	return (string) json_encode(
 		$value,
