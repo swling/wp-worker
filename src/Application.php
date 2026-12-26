@@ -183,7 +183,7 @@ final class Application {
 
 			return Response::error(
 				'internal_error',
-				$this->config->debug ? $e->getMessage() : '服务器内部错误',
+				$this->config->debug ? $e->getMessage() : 'Internal Server Error',
 				500
 			);
 		}
