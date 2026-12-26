@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 2214" width="860" height="2214" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker>
+    <marker id="blue-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/></marker>
+    <marker id="orange-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#ea580c"/></marker>
+    <marker id="green-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#16a34a"/></marker>
+    <marker id="purple-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#7c3aed"/></marker>
+    <style>
+      .line { stroke: #64748b; stroke-width: 2.4; fill: none; marker-end: url(#arrow); }
+      .line-blue { stroke: #2563eb; stroke-width: 2.4; fill: none; marker-end: url(#blue-arrow); }
+      .line-orange { stroke: #ea580c; stroke-width: 2.4; fill: none; marker-end: url(#orange-arrow); }
+      .line-green { stroke: #16a34a; stroke-width: 2.4; fill: none; marker-end: url(#green-arrow); }
+      .line-purple { stroke: #7c3aed; stroke-width: 2.4; fill: none; marker-end: url(#purple-arrow); }
+      .step { fill: #ffffff; stroke: #475569; stroke-width: 1.8; }
+      .decision { fill: #fef9c3; stroke: #ca8a04; stroke-width: 1.8; }
+      .worker-step { fill: #eff6ff; stroke: #2563eb; stroke-width: 1.8; }
+      .fpm-step { fill: #fff7ed; stroke: #ea580c; stroke-width: 1.8; }
+      .page-step { fill: #ffffff; stroke: #16a34a; stroke-width: 1.8; }
+      .api-step { fill: #ffffff; stroke: #7c3aed; stroke-width: 1.8; }
+      .t { font-size: 17px; fill: #0f172a; text-anchor: middle; dominant-baseline: middle; }
+      .t-code { font-size: 16px; fill: #0f172a; text-anchor: middle; dominant-baseline: middle; font-family: Menlo,Consolas,monospace; }
+      .t-sm { font-size: 14px; fill: #475569; text-anchor: middle; dominant-baseline: middle; }
+      .t-blue { font-size: 16px; fill: #1e3a8a; text-anchor: middle; dominant-baseline: middle; font-family: Menlo,Consolas,monospace; }
+      .t-orange { font-size: 16px; fill: #7c2d12; text-anchor: middle; dominant-baseline: middle; font-family: Menlo,Consolas,monospace; }
+      .t-green { font-size: 16px; fill: #14532d; text-anchor: middle; dominant-baseline: middle; font-family: Menlo,Consolas,monospace; }
+      .t-purple { font-size: 16px; fill: #4c1d95; text-anchor: middle; dominant-baseline: middle; font-family: Menlo,Consolas,monospace; }
+      .t-dec { font-size: 17px; fill: #713f12; text-anchor: middle; dominant-baseline: middle; }
+      .band-title { font-size: 20px; font-weight: 600; }
+      .sub-title { font-size: 16px; font-weight: 600; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="860" height="2214" fill="#f8fafc"/>
+  <text x="430.0" y="48" class="band-title" fill="#0f172a">页面请求与模板渲染链路</text>
+  <text x="430.0" y="80" class="t-sm">非 /api/** 路径：PageRouter 按请求类型分三条路径</text>
+  <text x="430.0" y="108" class="t-sm" fill="#64748b">术语：Query 读数据｜Action 写操作｜Module 面板模块｜Endpoint 原始响应</text>
+  <rect x="40" y="140" width="780" height="168" rx="16" class="band band-b0" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5"/>
+  <text x="68" y="180" class="band-title" fill="#15803d" text-anchor="start">入口：Application::dispatch() → PageRouter::dispatch()</text>
+  <rect x="60.0" y="216" width="740" height="62" rx="10" class="page-step"/>
+  <text x="430.0" y="247.0" class="t">isPreview() 判定 → 按路径选择下列三类页面</text>
+  <path class="line" d="M 430.0 308 L 430.0 388"/>
+  <rect x="40" y="388" width="780" height="566" rx="16" class="band band-b1" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5"/>
+  <text x="68" y="428" class="band-title" fill="#15803d" text-anchor="start">A. 主题内容页：GET /、/category/slug、/post/slug</text>
+  <rect x="60.0" y="464" width="740" height="62" rx="10" class="page-step"/>
+  <text x="430.0" y="495.0" class="t-code">PageRouter::renderFront()：按路径段判首页 / 归档 / 详情 / 404</text>
+  <path class="line-green" d="M 430.0 526 L 430.0 578"/>
+  <rect x="60.0" y="578" width="740" height="90" rx="10" class="page-step"/>
+  <text x="430.0" y="609.0" class="t">ContentResolver（页面唯一数据入口，模板不写 SQL）</text>
+  <text x="430.0" y="637.0" class="t">列表走 PostsQuery + QueryCache；单条走 Posts + PostDataLoader</text>
+  <path class="line-green" d="M 430.0 668 L 430.0 720"/>
+  <rect x="60.0" y="720" width="740" height="90" rx="10" class="page-step"/>
+  <text x="430.0" y="751.0" class="t-code">PageRenderer::renderTheme()</text>
+  <text x="430.0" y="779.0" class="t-code">拼接 header.php + pages/{type}.php + footer.php，注入 $view</text>
+  <path class="line-green" d="M 430.0 810 L 430.0 862"/>
+  <rect x="60.0" y="862" width="740" height="62" rx="10" class="page-step"/>
+  <text x="430.0" y="893.0" class="t-code">wkr_head() 下发 const wkr 与样式 → HTML 响应</text>
+  <path class="line" d="M 430.0 954 L 430.0 1034"/>
+  <rect x="40" y="1034" width="780" height="566" rx="16" class="band band-b2" fill="#f0f9ff" stroke="#7dd3fc" stroke-width="1.5"/>
+  <text x="68" y="1074" class="band-title" fill="#0369a1" text-anchor="start">B. 管理面板外壳：GET /dashboard</text>
+  <rect x="60.0" y="1110" width="740" height="62" rx="10" class="step"/>
+  <text x="430.0" y="1141.0" class="t-code">PageRouter::renderAdmin() → dashboard/index.php（不套主题头尾）</text>
+  <path class="line-blue" d="M 430.0 1172 L 430.0 1224"/>
+  <rect x="60.0" y="1224" width="740" height="90" rx="10" class="step"/>
+  <text x="430.0" y="1255.0" class="t-code">DashboardMenu::menu() 生成菜单</text>
+  <text x="430.0" y="1283.0" class="t-code">wkr_head() 下发 Vue + wkr.js + dashboard.js；内联 const dashboard_data</text>
+  <path class="line-blue" d="M 430.0 1314 L 430.0 1366"/>
+  <rect x="60.0" y="1366" width="740" height="90" rx="10" class="step"/>
+  <text x="430.0" y="1397.0" class="t-code">浏览器 dashboard.js 建 Vue 外壳</text>
+  <text x="430.0" y="1425.0" class="t-code">按 #module 调 wkr_ajax_embed() → 二次请求 /api/module/{path}</text>
+  <path class="line-blue" d="M 430.0 1456 L 430.0 1508"/>
+  <rect x="60.0" y="1508" width="740" height="62" rx="10" class="step"/>
+  <text x="430.0" y="1539.0" class="t">wkr_inner_html() 写入 Module HTML + wkr_mount_vue() 挂载</text>
+  <path class="line" d="M 430.0 1600 L 430.0 1680"/>
+  <rect x="40" y="1680" width="780" height="424" rx="16" class="band band-b3" fill="#fff7ed" stroke="#fdba74" stroke-width="1.5"/>
+  <text x="68" y="1720" class="band-title" fill="#c2410c" text-anchor="start">C. 系统设置页：GET /settings</text>
+  <rect x="60.0" y="1756" width="740" height="62" rx="10" class="fpm-step"/>
+  <text x="430.0" y="1787.0" class="t-orange">PageRouter::renderSettings()：仅管理员，否则 403</text>
+  <path class="line-orange" d="M 430.0 1818 L 430.0 1870"/>
+  <rect x="60.0" y="1870" width="740" height="90" rx="10" class="fpm-step"/>
+  <text x="430.0" y="1901.0" class="t-orange">settings/index.php：FormBuilder + forms/{group}.php + wkr_get_config() 回填</text>
+  <text x="430.0" y="1929.0" class="t-orange">wkr_head() 下发 settings.js；内联 const settings_data</text>
+  <path class="line-orange" d="M 430.0 1960 L 430.0 2012"/>
+  <rect x="60.0" y="2012" width="740" height="62" rx="10" class="fpm-step"/>
+  <text x="430.0" y="2043.0" class="t-orange">settings.js 在 #settings-form 渲染表单 → 提交 admin/update-config</text>
+</svg>

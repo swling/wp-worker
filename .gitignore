@@ -23,3 +23,6 @@ Icon?
 # WorkBuddy 工作区数据
 /.workbuddy/
 /.qoder-input-files/
+
+# svg 绘制
+*.miora
