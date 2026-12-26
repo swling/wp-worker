@@ -3,15 +3,16 @@ declare( strict_types=1 );
 
 namespace App\Service;
 
-use InvalidArgumentException;
+use Exception;
 
 /**
- * 服务层业务异常：携带对外错误码、期望 HTTP 状态与字段错误，由动作层统一转译。
+ * 领域层预期业务异常：携带对外错误码、期望 HTTP 状态与字段错误，由 Router 统一转译。
  *
  * 用于同一动作可能对应多种业务裁决的场景，例如用户新建时登录名与邮箱冲突、
  * 更新时目标不存在与邮箱冲突。Action 无需重复查库即可保留错误码区分。
+ * 直接继承 Exception，不与遗留参数契约 InvalidArgumentException 产生父子关系。
  */
-final class ServiceException extends InvalidArgumentException {
+final class ServiceException extends Exception {
 	/** 对外错误码 */
 	public readonly string $errorCode;
 

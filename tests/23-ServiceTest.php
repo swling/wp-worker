@@ -16,6 +16,7 @@ use App\DB\Table\Wpdb;
 use App\SiteOptions;
 use App\Service\PostService;
 use App\Service\PostWriteData;
+use App\Service\ServiceException;
 use App\Service\OptionService;
 use App\Service\TermService;
 use App\Service\UserService;
@@ -158,6 +159,32 @@ test( 'PostService 更新只改传入字段，删除清理关联与 meta', funct
 	assertSame( array(), ( new PostMeta() )->select( array( 'post_id' => $postId ) ) );
 } );
 
+test( 'PostService 目标不存在抛 ServiceException：预期业务裁决可直接映射为 400', function (): void {
+	serviceFixture();
+	$service = new PostService();
+	$fields  = PostWriteData::createFromFields( array( 'post_title' => 'Missing' ) );
+
+	$caught = null;
+	try {
+		$service->update( 999, $fields );
+	} catch ( ServiceException $e ) {
+		$caught = $e;
+	}
+	assertTrue( $caught instanceof ServiceException );
+	assertSame( 'post_not_found', $caught->errorCode );
+	assertSame( 400, $caught->status );
+
+	$caught = null;
+	try {
+		$service->restoreRevision( 999, 'publish' );
+	} catch ( ServiceException $e ) {
+		$caught = $e;
+	}
+	assertTrue( $caught instanceof ServiceException );
+	assertSame( 'revision_not_found', $caught->errorCode );
+	assertSame( 400, $caught->status );
+} );
+
 test( 'TermRelationships::replaceTerms 返回插入行数（无自增表 insert 返回受影响行数）', function (): void {
 	serviceFixture();
 	$relations = new TermRelationships();
@@ -250,10 +277,10 @@ test( 'UserService 改密码写哈希，邮箱判重排除自身，目标不存�
 	$service->update( 7, array( 'user_email' => 'author@example.com' ) );
 	assertSame( 'author@example.com', $users->get( 7 )['user_email'], '邮箱未变时应放行' );
 
-	assertThrows( InvalidArgumentException::class, fn () => $service->update( 7, array( 'user_email' => 'editor@example.com' ) ) );
-	assertThrows( InvalidArgumentException::class, fn () => $service->update( 7, array( 'user_email' => 'bad-email' ) ) );
-	assertThrows( InvalidArgumentException::class, fn () => $service->update( 999, array( 'display_name' => 'X' ) ) );
-	assertThrows( InvalidArgumentException::class, fn () => $service->delete( 999 ) );
+	assertThrows( ServiceException::class, fn () => $service->update( 7, array( 'user_email' => 'editor@example.com' ) ) );
+	assertThrows( ServiceException::class, fn () => $service->update( 7, array( 'user_email' => 'bad-email' ) ) );
+	assertThrows( ServiceException::class, fn () => $service->update( 999, array( 'display_name' => 'X' ) ) );
+	assertThrows( ServiceException::class, fn () => $service->delete( 999 ) );
 } );
 
 test( 'OptionService 通过表类完成 upsert 与删除', function (): void {
@@ -417,7 +444,7 @@ test( 'UserService 非法角色在写库前拒绝，create 不留裸用户、upd
 	$meta    = new UserMeta();
 
 	assertThrows(
-		InvalidArgumentException::class,
+		ServiceException::class,
 		static fn () => $service->create( array( 'user_login' => 'ghost', 'role' => 'subscriber' ) )
 	);
 	assertSame( null, $users->getByLogin( 'ghost' ) );
@@ -427,7 +454,7 @@ test( 'UserService 非法角色在写库前拒绝，create 不留裸用户、upd
 	assertSame( '7', $meta->getValue( $userId, 'wp_user_level' ) );
 
 	assertThrows(
-		InvalidArgumentException::class,
+		ServiceException::class,
 		static fn () => $service->update( $userId, array( 'display_name' => 'Hacked', 'role' => 'subscriber' ) )
 	);
 	assertSame( 'member', $users->get( $userId )['display_name'] );
@@ -501,7 +528,7 @@ test( 'UserService 新建用户校验登录名、哈希密码并写入 meta', fu
 	assertSame( 'zh_CN', ( new UserMeta() )->getValue( $userId, 'locale' ) );
 
 	assertThrows(
-		InvalidArgumentException::class,
+		ServiceException::class,
 		static fn () => $service->create( array( 'user_login' => 'alice' ) )
 	);
 } );
@@ -520,11 +547,11 @@ test( 'UserService 新建用户时校验邮箱：空放行，非法与已占用�
 	assertSame( 'fresh@example.com', $users->get( $validId )['user_email'] );
 
 	assertThrows(
-		InvalidArgumentException::class,
+		ServiceException::class,
 		static fn () => $service->create( array( 'user_login' => 'invalid', 'user_email' => 'not-an-email' ) )
 	);
 	assertThrows(
-		InvalidArgumentException::class,
+		ServiceException::class,
 		static fn () => $service->create( array( 'user_login' => 'occupied', 'user_email' => 'taken@example.com' ) )
 	);
 } );
@@ -630,7 +657,7 @@ test( 'SocialLogin 邮箱被占用时拒绝创建新用户与绑定', function (
 	( new Users() )->insert( array( 'ID' => 30, 'user_login' => 'owner', 'user_email' => 'taken@example.com' ) );
 
 	assertThrows(
-		InvalidArgumentException::class,
+		ServiceException::class,
 		static fn () => SocialLogin::login(
 			'google',
 			array(
@@ -647,7 +674,7 @@ test( 'SocialLogin 邮箱格式非法时拒绝创建新用户', function (): voi
 	serviceFixture();
 
 	assertThrows(
-		InvalidArgumentException::class,
+		ServiceException::class,
 		static fn () => SocialLogin::login(
 			'google',
 			array(

@@ -18,7 +18,7 @@ use App\Hook\Registry;
 use App\Logging\ErrorHandler;
 use App\Logging\Logger;
 use App\Auth\Auth;
-use Exception;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -54,7 +54,7 @@ final class Application {
 	 * 启动期工厂：检查并读取 config.php，构造应用实例。
 	 *
 	 * @return static 应用实例，配置缺失时抛异常中断启动
-	 * @throws Exception 配置文件缺失时中断启动。
+	 * @throws RuntimeException 配置文件缺失时中断启动。
 	 */
 	public static function create(): static {
 		// 配置缺失或结构异常时尽早失败，避免 worker 进入请求循环后反复报错。
@@ -158,35 +158,69 @@ final class Application {
 	}
 
 	/**
-	 * 按路径分流到 API 或前端，并把未预期异常转成 500；Router 已转换 HttpException。
+	 * 按路径分流到 API 或前端，并按分流结果输出错误响应：
+	 * API 走 JSON 错误信封，前端走 HTML 错误页；未预期异常统一记日志并转 500。
 	 *
 	 * @param Request $request 当前请求
 	 * @param Database $database 当前请求使用的数据库连接
 	 * @return Response 路由响应或异常兜底响应
 	 */
 	private function dispatch( Request $request, Database $database ): Response {
+		$isApi = static::isApiPath( $request->getPath(), $this->config->apiOnly );
+
 		try {
 			// 旧代码习惯直接引用全局 $wpdb；建连失败等异常统一走下面的兜底。
 			$GLOBALS['wpdb'] = $database->wpdb();
 
-			if ( static::isApiPath( $request->getPath(), $this->config->apiOnly ) ) {
+			if ( $isApi ) {
 				return ( new Router( $database, $this->config->apiOnly ) )->dispatch( $request );
 			}
 
 			return ( new PageRouter() )->dispatch( $request );
 		} catch ( HttpException $e ) {
-			// 前端路径（如超上限页码）抛出的预期错误；API 路径的 HttpException 已由 Router 转换。
-			return $e->toResponse();
+			if ( $isApi ) {
+				return $e->toResponse();
+			}
+
+			return $this->htmlErrorResponse( $e->status, $e );
 		} catch ( Throwable $e ) {
-			// Router 已转换 HttpException；这里只兜底未预期异常，debug 模式才暴露具体消息。
 			Logger::exception( $e );
 
-			return Response::error(
-				'internal_error',
-				$this->config->debug ? $e->getMessage() : 'Internal Server Error',
-				500
-			);
+			if ( $isApi ) {
+				return Response::error(
+					'internal_error',
+					$this->config->debug ? $e->getMessage() : 'Internal Server Error',
+					500
+				);
+			}
+
+			return $this->htmlErrorResponse( 500, $e );
 		}
+	}
+
+	/**
+	 * 构造前端 HTML 错误页：状态码加一行简短说明，与 API 的错误信息暴露口径一致。
+	 * 预期错误输出异常消息；未预期异常仅 debug 模式输出消息，并转义后写入正文。
+	 * @param int $status HTTP 状态码
+	 * @param ?Throwable $e 触发错误页的异常
+	 * @return Response HTML 错误响应
+	 */
+	private function htmlErrorResponse( int $status, ?Throwable $e ): Response {
+		$message = 'Internal Server Error';
+
+		if ( $e instanceof HttpException ) {
+			$message = $e->getMessage();
+		} elseif ( $this->config->debug && $e !== null ) {
+			$message = $e->getMessage();
+		}
+
+		$body = '<h1>' . $status . '</h1>';
+
+		if ( $message !== '' ) {
+			$body .= '<p>' . htmlspecialchars( $message, ENT_QUOTES, 'UTF-8' ) . '</p>';
+		}
+
+		return Response::raw( $body, 'text/html; charset=utf-8', $status );
 	}
 
 	/**

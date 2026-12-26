@@ -6,8 +6,9 @@ namespace App\Auth;
 use App\DB\Table\Users;
 use App\DB\Table\WndAuths;
 use App\Service\UserService;
+use LogicException;
 use PDOException;
-use Exception;
+use RuntimeException;
 use function update_user_meta;
 use function wkr_update_user_meta;
 
@@ -35,17 +36,19 @@ final class SocialLogin {
 	 * @param string $type 第三方类型，如 google
 	 * @param array{open_id?: string, display_name?: string, avatar_url?: string, email?: string} $options 第三方身份与资料，字段见 DEFAULT_OPTIONS
 	 * @return int WordPress 用户 ID
-	 * @throws Exception 关键参数为空或用户创建失败时抛出
+	 * @throws LogicException 关键参数为空时抛出
+	 * @throws RuntimeException 用户创建或绑定失败时抛出
+	 * @throws ServiceException 第三方邮箱非法或已占用时抛出
 	 */
 	public static function login( string $type, array $options ): int {
 		$options = array_merge( static::DEFAULT_OPTIONS, $options );
 		$openId  = $options['open_id'];
 
 		if ( $type === '' ) {
-			throw new Exception( 'invalid_social_identity' );
+			throw new LogicException( 'invalid_social_identity' );
 		}
 		if ( ! is_string( $openId ) || $openId === '' ) {
-			throw new Exception( 'invalid_social_identity' );
+			throw new LogicException( 'invalid_social_identity' );
 		}
 
 		$auths  = new WndAuths();
@@ -78,7 +81,7 @@ final class SocialLogin {
 	 * @param string $openId 第三方用户唯一标识
 	 * @param array{open_id: string, display_name: string, avatar_url: string, email: string} $options 已合并默认值的新用户资料
 	 * @return int WordPress 用户 ID
-	 * @throws Exception 建用户或绑定失败时抛出
+	 * @throws RuntimeException 绑定失败时抛出
 	 */
 	private static function createAndBind( string $type, string $openId, array $options ): int {
 		$userId = 0;
@@ -103,7 +106,7 @@ final class SocialLogin {
 				);
 
 				if ( $bound === 0 ) {
-					throw new Exception( 'social_bind_failed' );
+					throw new RuntimeException( 'social_bind_failed' );
 				}
 			} );
 		} catch ( PDOException $e ) {
@@ -131,7 +134,8 @@ final class SocialLogin {
 	 * @param string $avatarUrl 头像地址
 	 * @param string $email 邮箱，校验通过且未被占用才写入
 	 * @return int 新用户 ID
-	 * @throws Exception 登录名重复或用户创建失败时抛出
+	 * @throws ServiceException 登录名重复、邮箱非法或已占用时抛出
+	 * @throws RuntimeException 用户创建失败时抛出
 	 */
 	private static function createUser( string $displayName, string $avatarUrl, string $email ): int {
 		$login   = static::generateLogin();

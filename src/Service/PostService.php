@@ -7,8 +7,10 @@ use App\DB\Table\PostMeta;
 use App\DB\Table\Posts;
 use App\DB\Table\TermRelationships;
 use App\DB\Table\TermTaxonomy;
+use App\Service\ServiceException;
 use InvalidArgumentException;
-use LogicException;
+use RuntimeException;
+use function __;
 use function maybe_unserialize;
 use function update_post_meta;
 
@@ -16,7 +18,8 @@ use function update_post_meta;
  * 文章写入服务：一次写入覆盖 post 核心列、postmeta 与 term 关联。
  *
  * 只接收 PostWriteData 值对象，不判权限、不做流程控制（status / 发布判定在动作层）、
- * 不组 HTTP 响应；实体不存在与写入失败抛 LogicException，必填字段缺失抛 InvalidArgumentException。
+ * 不组 HTTP 响应；实体不存在抛 ServiceException（预期业务裁决），写入失败抛 RuntimeException，
+ * 必填字段缺失抛 InvalidArgumentException。
  * 字段清洗（trim / 整数强转 / 白名单）已在值对象构造时完成，本类只读属性并落库。
  */
 final class PostService extends AbstractService {
@@ -46,7 +49,7 @@ final class PostService extends AbstractService {
 		// 主表落库失败即终止，避免留下没有正文的孤儿附属数据。
 		$postId = ( new Posts() )->insert( $postData );
 		if ( $postId <= 0 ) {
-			throw new LogicException( 'Failed to insert post' );
+			throw new RuntimeException( 'Failed to insert post' );
 		}
 
 		// 主表成功后再写附属数据；null 分区跳过、term 分区按名称或 ID 解析。
@@ -128,7 +131,7 @@ final class PostService extends AbstractService {
 
 		$postId = $posts->insert( $postData );
 		if ( $postId <= 0 ) {
-			throw new LogicException( 'Failed to insert post' );
+			throw new RuntimeException( 'Failed to insert post' );
 		}
 
 		return $postId;
@@ -148,7 +151,7 @@ final class PostService extends AbstractService {
 		$posts    = new Posts();
 		$existing ??= $posts->get( $postId );
 		if ( $existing === null ) {
-			throw new LogicException( 'Post not found' );
+			throw new ServiceException( 'post_not_found', __( 'Post not found', 'wkr' ) );
 		}
 
 		// 有核心列更新时补修改时间，slug 变更后按类型与父级重新去重。
@@ -193,7 +196,7 @@ final class PostService extends AbstractService {
 	public function delete( int $postId ): int {
 		$posts = new Posts();
 		if ( $posts->get( $postId ) === null ) {
-			throw new LogicException( 'Post not found' );
+			throw new ServiceException( 'post_not_found', __( 'Post not found', 'wkr' ) );
 		}
 
 		// 先记下关联 ID，再清 meta 与关联，最后按旧 ID 刷新 term 计数。
@@ -221,7 +224,7 @@ final class PostService extends AbstractService {
 		// 原文可由调用方带入复用，副本作者沿用原文以保持对象级权限判断一致。
 		$source = $existing ?? ( new Posts() )->get( $sourcePostId );
 		if ( $source === null ) {
-			throw new LogicException( 'Post not found' );
+			throw new ServiceException( 'post_not_found', __( 'Post not found', 'wkr' ) );
 		}
 
 		// 正文取提交值、缺省回落原文，状态固定 pending、父级指向原文。
@@ -270,13 +273,13 @@ final class PostService extends AbstractService {
 		// 先校验副本类型，再从 parent 定位原文并确认存在。
 		$revision = ( new Posts() )->get( $revisionId );
 		if ( $revision === null || (string) $revision['post_type'] !== 'revision' ) {
-			throw new LogicException( 'Revision not found' );
+			throw new ServiceException( 'revision_not_found', __( 'Revision not found', 'wkr' ) );
 		}
 
 		$sourcePostId = (int) $revision['post_parent'];
 		$source       = ( new Posts() )->get( $sourcePostId );
 		if ( $source === null ) {
-			throw new LogicException( 'Post not found' );
+			throw new ServiceException( 'post_not_found', __( 'Post not found', 'wkr' ) );
 		}
 
 		// 正文、meta、分类整组取自副本，状态由调用方指定。

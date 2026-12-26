@@ -9,7 +9,8 @@ use App\Cloud\Client\CloudClientAliyunROA;
 use App\Cloud\Client\CloudClientBaiduBce;
 use App\Cloud\Client\CloudClientQcloud;
 use App\SiteOptions;
-use Exception;
+use LogicException;
+use RuntimeException;
 use function apply_filters;
 
 /**
@@ -33,12 +34,13 @@ final class CloudClientFactory {
 	 * @param string $product  云产品标识，如 DM / sms / oss / captcha
 	 * @param string $endpoint 服务端点，如对象存储的 endpoint
 	 * @return CloudClient 对应的签名客户端
-	 * @throws Exception 服务商未支持或密钥未配置时抛出
+	 * @throws RuntimeException 密钥未配置时抛出
+	 * @throws LogicException 服务商未支持时抛出
 	 */
 	public static function create( string $provider, string $product = '', string $endpoint = '' ): CloudClient {
 		$keys = static::getApiKey( $provider, $product, $endpoint );
 		if ( $keys['secret_id'] === '' || $keys['secret_key'] === '' ) {
-			throw new Exception( 'Cloud credentials are not configured for ' . $provider );
+			throw new RuntimeException( 'Cloud credentials are not configured for ' . $provider );
 		}
 
 		$class = static::PROVIDERS[ $provider ];
@@ -53,7 +55,7 @@ final class CloudClientFactory {
 	 * @param string $product  云产品标识，如 DM / sms / oss / captcha
 	 * @param string $endpoint 服务端点，如对象存储的 endpoint
 	 * @return array{secret_id: string, secret_key: string} 密钥对
-	 * @throws Exception 服务商未支持时抛出
+	 * @throws LogicException 服务商未支持时抛出
 	 */
 	public static function getApiKey( string $provider, string $product = '', string $endpoint = '' ): array {
 		static::checkProvider( $provider );
@@ -96,11 +98,11 @@ final class CloudClientFactory {
 	 * 检测云平台服务商是否有效。
 	 * @param string $provider 服务商标识
 	 * @return void 无返回值，未支持时抛出
-	 * @throws Exception 服务商未支持时抛出
+	 * @throws LogicException 服务商未支持时抛出
 	 */
 	private static function checkProvider( string $provider ): void {
 		if ( ! isset( static::PROVIDERS[ $provider ] ) ) {
-			throw new Exception( 'Error: [' . $provider . ']. Only supports: ' . implode( ' | ', array_keys( static::PROVIDERS ) ) );
+			throw new LogicException( 'Error: [' . $provider . ']. Only supports: ' . implode( ' | ', array_keys( static::PROVIDERS ) ) );
 		}
 	}
 }

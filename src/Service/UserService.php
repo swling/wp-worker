@@ -8,7 +8,7 @@ use App\DB\Table\Users;
 use App\SiteOptions;
 use App\Service\ServiceException;
 use InvalidArgumentException;
-use LogicException;
+use RuntimeException;
 use function __;
 use function has_role;
 use function update_user_meta;
@@ -79,7 +79,7 @@ final class UserService extends AbstractService {
 
 		$userId = $users->insert( $userData );
 		if ( $userId <= 0 ) {
-			throw new LogicException( 'Failed to insert user' );
+			throw new RuntimeException( 'Failed to insert user' );
 		}
 
 		// 主表成功后再写角色与 meta。

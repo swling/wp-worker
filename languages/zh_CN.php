@@ -124,6 +124,7 @@ return array(
 	'Please select a status'           => '请选择状态',
 	'Quick Edit'                       => '快捷编辑',
 	'Publish capability required'      => '需要发布权限',
+	'Revision not found'               => '修订版本不存在',
 	'post.ID is required'              => '缺少 post.ID',
 	'post id must be a positive integer' => 'post id 必须为正整数',
 	'post_id is required'              => '缺少文章 ID',

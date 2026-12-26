@@ -6,6 +6,7 @@ namespace App\Service;
 use App\DB\Loader\AttachmentLoader;
 use App\DB\Table\WndAttachments;
 use InvalidArgumentException;
+use RuntimeException;
 
 use function apply_filters;
 use function wkr_delete_post_meta;
@@ -47,7 +48,7 @@ final class AttachmentService {
 		) );
 
 		if ( $attachmentId <= 0 ) {
-			throw new InvalidArgumentException( 'Failed to create attachment record' );
+			throw new RuntimeException( 'Failed to create attachment record' );
 		}
 
 		$this->attachToOwner( $postParent, $userId, $metaKey, $attachmentId );

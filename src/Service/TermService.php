@@ -8,7 +8,7 @@ use App\DB\Table\Terms;
 use App\DB\Table\TermTaxonomy;
 use App\Schema\Taxonomies;
 use InvalidArgumentException;
-use LogicException;
+use RuntimeException;
 
 /**
  * 分类项写入服务：term 行与 term_taxonomy 行一次建立，删除时清理关联。
@@ -48,7 +48,7 @@ final class TermService extends AbstractService {
 			)
 		);
 		if ( $termId <= 0 ) {
-			throw new LogicException( 'Failed to insert term' );
+			throw new RuntimeException( 'Failed to insert term' );
 		}
 
 		// 再写 term_taxonomy 行，携带分类法、父级与描述。
@@ -62,7 +62,7 @@ final class TermService extends AbstractService {
 			)
 		);
 		if ( $termTaxonomyId <= 0 ) {
-			throw new LogicException( 'Failed to insert term taxonomy' );
+			throw new RuntimeException( 'Failed to insert term taxonomy' );
 		}
 
 		return $termTaxonomyId;

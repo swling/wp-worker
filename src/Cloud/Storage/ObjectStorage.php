@@ -5,6 +5,7 @@ namespace App\Cloud\Storage;
 
 use App\Http\HttpClient;
 use InvalidArgumentException;
+use RuntimeException;
 
 /**
  * 对象存储签名与删除协议基类：不代传文件。
@@ -135,7 +136,7 @@ abstract class ObjectStorage {
 		libxml_use_internal_errors( $previous );
 
 		if ( $xml === false || ! isset( $xml->Deleted ) ) {
-			throw new InvalidArgumentException( 'Batch delete failed' );
+			throw new RuntimeException( 'Batch delete failed' );
 		}
 
 		return count( $xml->Deleted );

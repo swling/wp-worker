@@ -97,7 +97,8 @@ final class DeleteFiles extends ActionApi {
 	 * 委托对象存储的多删原语，返回成功删除的对象数。
 	 *
 	 * @return int 成功删除的对象数
-	 * @throws InvalidArgumentException 远端返回失败或 XML 无法解析
+	 * @throws InvalidArgumentException 节点或密钥未配置
+	 * @throws RuntimeException 远端返回失败或 XML 无法解析
 	 */
 	private function deleteFiles(): int {
 		if ( $this->objectKeys === array() ) {
