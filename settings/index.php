@@ -5,6 +5,14 @@ declare( strict_types=1 );
 // 此时没有 $view，转入单次请求处理，仍由 PageRouter 重新渲染本模板。
 if ( ! isset( $view ) ) {
 	require dirname( __DIR__ ) . '/bootstrap.php';
+
+	// 未安装时交给安装脚本统一响应（非安装入口返回 503），避免装配期抛致命错误。
+	if ( ! is_file( dirname( __DIR__ ) . '/config.php' ) ) {
+		require dirname( __DIR__ ) . '/install.php';
+
+		return;
+	}
+
 	\App\Application::create()->handle();
 
 	return;

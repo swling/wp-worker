@@ -232,21 +232,28 @@ test( '安装入口顺序：先判入口与已装、有数据中断、只建缺�
 	assertTrue( str_contains( $source, 'Installer::renderForm' ) );
 } );
 
-test( '主入口保持原结构，仅在装配前增加未安装转交', static function (): void {
+test( '主入口保持原结构，未安装转交下沉到请求处理器以保证 worker 启动', static function (): void {
 	$source = (string) file_get_contents( dirname( __DIR__ ) . '/index.php' );
 
 	assertTrue( str_contains( $source, "require __DIR__ . '/bootstrap.php'" ) );
 	// 保留原作者的变量名：处理器仍叫 $handler；启动失败提示按约定用英文。
 	assertTrue( str_contains( $source, '$handler = static function' ), '不应重命名处理器变量' );
 	assertTrue( str_contains( $source, 'Application failed to start:' ), '启动失败提示应为英文' );
-	// 唯一新增：未安装时本次请求转交 install.php（它自判入口 / 已装 / 提交）。
+	// 未安装时本次请求转交 install.php（它自判入口 / 已装 / 提交），且转交在请求处理器内。
 	assertTrue( str_contains( $source, "require __DIR__ . '/install.php'" ) );
-	// 转交发生在装配之前，且应用装配仍只有一处。
-	assertTrue(
-		strpos( $source, "require __DIR__ . '/install.php'" ) < strpos( $source, 'Application::create(' ),
-		'未安装应在装配应用前就交给安装脚本'
-	);
+	$handlerPos = strpos( $source, '$handler = static function' );
+	$installPos = strpos( $source, "require __DIR__ . '/install.php'" );
+	$createPos  = strpos( $source, 'Application::create(' );
+	$loopPos    = strpos( $source, 'while ( frankenphp_handle_request' );
+	assertTrue( $handlerPos !== false && $installPos !== false && $createPos !== false && $loopPos !== false );
+	assertTrue( $handlerPos < $installPos, '未安装转交必须在请求处理器内，不能发生在 worker 启动期' );
+	assertTrue( $installPos < $createPos, '未安装应在装配应用前就交给安装脚本' );
+	assertTrue( $createPos < $loopPos, '应用装配先于循环，且只装配一次' );
 	assertSame( 1, substr_count( $source, 'Application::create(' ), '应用装配应仍为单点' );
+	// worker 启动时必须无条件进入 frankenphp_handle_request()，不能有顶层 return / exit。
+	$startup = substr( $source, (int) strpos( $source, '$isWorker =' ), $handlerPos - (int) strpos( $source, '$isWorker =' ) );
+	assertFalse( str_contains( $startup, 'return;' ), 'worker 启动期不得提前 return，否则无法到达 frankenphp_handle_request()' );
+	assertFalse( str_contains( $source, 'exit(' ), 'worker 入口不应以 exit 提前终止' );
 	// worker 判定与循环仍在主入口内（未再新造运行类）。
 	assertTrue( str_contains( $source, 'FRANKENPHP_WORKER' ) );
 	assertTrue( str_contains( $source, 'frankenphp_handle_request' ) );
@@ -254,4 +261,17 @@ test( '主入口保持原结构，仅在装配前增加未安装转交', static 
 	// 安装的路径判定与 503 属于安装脚本职责，不出现在主入口。
 	assertFalse( str_contains( $source, 'str_ends_with' ), '主入口不应做安装路径判定' );
 	assertFalse( str_contains( $source, 'http_response_code( 503 )' ), '主入口不应有 503 分支' );
+} );
+
+test( '目录索引的直连守卫在未安装时交给安装脚本而非抛致命错误', static function (): void {
+	foreach ( array( 'dashboard/index.php', 'settings/index.php' ) as $relative ) {
+		$source = (string) file_get_contents( dirname( __DIR__ ) . '/' . $relative );
+		$guard   = strpos( $source, 'if ( ! isset( $view ) )' );
+		$config  = strpos( $source, "'/config.php'" );
+		$install = strpos( $source, "'/install.php'" );
+		$create  = strpos( $source, 'Application::create(' );
+
+		assertTrue( $guard !== false && $config !== false && $install !== false && $create !== false, $relative . ' 应有自举守卫与未安装转交' );
+		assertTrue( $guard < $config && $config < $install && $install < $create, $relative . ' 应先判 config.php 再交安装脚本' );
+	}
 } );

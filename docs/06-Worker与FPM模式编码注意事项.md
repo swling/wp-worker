@@ -46,7 +46,7 @@ FPM 下每个请求结束时 PHP 会销毁所有变量、释放内存、断开�
 
    worker 下的风险：每请求重复读配置、注册 autoload、建连接会浪费资源。
 
-   本项目处理：`bootstrap.php`、`src/Application.php`。autoload 在 `bootstrap.php` 注册一次；`Application::create()` 读取 `config.php` 并组装依赖，只在启动时调用。
+   本项目处理：`bootstrap.php`、`src/Application.php`、`index.php`。autoload 在 `bootstrap.php` 注册一次；`Application::create()` 读取 `config.php` 并组装依赖，在配置就绪后的首个请求里装配一次，worker 生命周期内复用。未安装时安装请求写出 `config.php`，后续请求才完成装配，因此装配不能在脚本启动期一次性执行。
 
 4. 数据库连接复用
 
@@ -76,13 +76,13 @@ FPM 下每个请求结束时 PHP 会销毁所有变量、释放内存、断开�
 
    worker 下的风险：直接 `echo` 会污染响应体，worker 下更难排查。
 
-   本项目处理：`src/Http/Response.php`。业务代码只返回 `Response`，由 `send()` 统一输出状态码、响应头和正文（JSON 信封或 Endpoint 子类定义的格式）；仅启动失败时用纯文本 `echo` 并立即 `return`。
+   本项目处理：`src/Http/Response.php`。业务代码只返回 `Response`，由 `send()` 统一输出状态码、响应头和正文（JSON 信封或 Endpoint 子类定义的格式）；仅未安装转交与装配失败时用纯文本 `echo` 并立即 `return`。
 
-9. 启动失败不能进入请求循环
+9. worker 启动期必须到达 `frankenphp_handle_request()`
 
-   worker 下的风险：配置缺失时 worker 反复报错。
+   worker 下的风险：启动期 `return` / `exit` 会让 worker 脚本没机会调用 `frankenphp_handle_request()`。FrankenPHP 将其记为一次启动失败（`has not reached frankenphp_handle_request()`），连续失败后拒绝启动整个服务，浏览器连安装页都打不开。
 
-   本项目处理：`index.php`。`Application::create()` 放在 `try` 中，失败直接输出纯文本并 `return`，不进入 `while` 循环。
+   本项目处理：`index.php`。启动期只做 `bootstrap.php` 与 `$isWorker` 判定，无条件进入 `while ( frankenphp_handle_request( $handler ) )`；「缺少 `config.php` → 转交 `install.php`」与 `Application::create()` 都放进请求处理器 `$handler`，按请求执行。装配失败只输出 500 纯文本并记日志，不结束 worker，修复配置后下一个请求会自动重试装配。
 
 10. 配置每请求重读
 
@@ -153,8 +153,8 @@ $handler();
 - `$isWorker` 由 FrankenPHP 在 worker 进程注入的 `$_SERVER['FRANKENPHP_WORKER']` 决定，
   HTTP worker 的值为 `1`；必须在脚本顶部、请求级 superglobal 覆盖前判定，FPM / CLI 下直接执行一次处理器。
 - `function_exists()` 作为第二道保险，避免非 FrankenPHP 环境误入 worker 循环。
-- `$app` 在循环外由 `Application::create()` 创建一次，所有请求共享。
-- `$handler` 是捕获了 `$app` 的闭包，同样只创建一次。
+- `$app` 在 `$handler` 内按引用懒装配：未安装时请求转交 `install.php`，不装配应用；`config.php` 就绪后由首个请求调用 `Application::create()` 一次，之后所有请求共享。
+- `$handler` 是捕获了 `$app` 的闭包，同样只创建一次；启动期不 `return`、不 `exit`，始终进入下面的循环。
 - `MAX_REQUESTS` 在循环前读取。首次调用 `frankenphp_handle_request()` 后 `$_SERVER`
   会被替换成请求级数据，循环内读不到 worker 启动时的环境变量。
 - 请求计数由 `Application::requestCount()` 提供：`Application::handle()` 每请求开头递增，
@@ -164,29 +164,43 @@ $handler();
 - 每轮结束后清除遗留的引擎状态并调用 `gc_collect_cycles()`；FPM 下请求结束自动释放，无需手动调用。
 - 达到请求上限后正常退出，由 FrankenPHP 拉起新 worker，释放第三方库可能累积的内存。
 
-### 3.2 启动失败的边界处理
+### 3.2 装配失败的边界处理与未安装转交
 
 ```php
-try {
-	$app = \App\Application::create();
-} catch ( \Throwable $e ) {
-	http_response_code( 500 );
-	header( 'Content-Type: text/plain; charset=utf-8' );
-	echo '应用启动失败：' . $e->getMessage() . PHP_EOL;
-	error_log( (string) $e );
+$app     = null;
+$handler = static function () use ( &$app ): void {
+	try {
+		if ( ! is_file( __DIR__ . '/config.php' ) ) {
+			require __DIR__ . '/install.php';
+			return;
+		}
 
-	if ( $isWorker ) {
-		exit( 1 );
+		if ( ! ( $app instanceof \App\Application ) ) {
+			try {
+				$app = \App\Application::create();
+			} catch ( \Throwable $e ) {
+				http_response_code( 500 );
+				header( 'Content-Type: text/plain; charset=utf-8' );
+				echo 'Application failed to start:' . $e->getMessage() . PHP_EOL;
+				error_log( (string) $e );
+				return;
+			}
+		}
+
+		$app->handle();
+	} catch ( \Throwable $e ) {
+		\App\Logging\Logger::exception( $e );
+		http_response_code( 500 );
+		echo 'Internal Server Error: ' . $e->getMessage();
 	}
-
-	return;
-}
+};
 ```
 
-这里刻意用纯文本而非 `Response::json()`：启动阶段尚未完成装配，无法保证统一响应可用。
-worker 下必须以非零码退出：退出码 0 会被视为 worker 正常结束并立即拉起新进程，
-配置缺失时会形成快速重启风暴；非零码则触发 FrankenPHP 的指数退避重启。
-FPM / CLI 下直接 `return`，保留已输出的 500 纯文本响应。
+装配失败刻意用纯文本而非 `Response::json()`：此时尚未完成装配，无法保证统一响应可用。
+与旧版在启动期 `exit( 1 )` 不同，装配已移入请求处理器，worker 必须先到达
+`frankenphp_handle_request()` 才能服务安装请求；因此这里只结束本次响应，保留 worker，
+修复 `config.php` 后下一个请求会自动重新装配。未安装时由 `install.php` 统一响应
+（安装入口给表单，其它路径给 503），不提前装配应用。
 
 ### 3.3 请求级异常兜底
 
