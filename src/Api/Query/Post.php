@@ -16,6 +16,9 @@ use App\Permission\PostQueryPermission;
  * 可见范围由 PostQueryPermission 裁决，记录不存在返回 404，越权返回 403，参数非法返回 400。
  */
 final class Post extends QueryApi {
+	// 公开文章对匿名可读，非公开状态由 query() 中的 PostQueryPermission::canReadPost 逐条裁决。
+	protected bool $allowAnonymous = true;
+
 	/** @var array<int, string> */
 	private const COLUMNS = array(
 		'ID',

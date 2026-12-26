@@ -20,6 +20,9 @@ use function wkr_get_permalink;
  * thumbnail / total_views，并补好 link 与 term id 别名供展示，多取一条判断 has_more。
  */
 final class Posts extends QueryApi {
+	// 公开文章列表对匿名可读：parseData() 经 PostQueryPermission 收窄状态与作者，输出 meta 也走公开白名单。
+	protected bool $allowAnonymous = true;
+
 	/** 多行列表查询，显式开启查询缓存。 */
 	protected bool $cacheEnabled = true;
 

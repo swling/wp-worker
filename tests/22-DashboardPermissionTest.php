@@ -112,6 +112,7 @@ test( 'author 登录：overview 可见，role=admin 的追加项被过滤掉', f
 
 		assertTrue( str_contains( $body, '"loggedIn":true' ) );
 		assertTrue( str_contains( $body, '"id":"overview"' ) );
+		assertFalse( str_contains( $body, '"id":"admin/overview"' ) );
 		assertFalse( str_contains( $body, '"id":"settings-test"' ) );
 	} finally {
 		remove_filter( 'wkr_admin_menu', $addSettings );
@@ -125,6 +126,7 @@ test( 'administrator 登录：role=admin 的追加项出现在 dashboard_data.me
 	try {
 		$body = responseBody( dashboardPermissionResponse( 'administrator', true ) );
 
+		assertTrue( str_contains( $body, '"id":"admin/overview"' ) );
 		assertTrue( str_contains( $body, '"id":"settings-test"' ) );
 		assertTrue( str_contains( $body, '"role":"admin"' ) );
 	} finally {

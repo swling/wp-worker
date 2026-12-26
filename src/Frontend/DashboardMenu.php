@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Frontend;
 
 use App\Api\Module\Admin\Attachments as AdminAttachments;
+use App\Api\Module\Admin\Overview as AdminOverview;
 use App\Api\Module\Admin\Posts as AdminPosts;
 use App\Api\Module\Admin\Users;
 use App\Api\Module\Attachments as PersonalAttachments;
@@ -34,6 +35,7 @@ final class DashboardMenu {
 	public static function coreClasses(): array {
 		return array(
 			Overview::class,
+			AdminOverview::class,
 			Posts::class,
 			AdminPosts::class,
 			PersonalAttachments::class,

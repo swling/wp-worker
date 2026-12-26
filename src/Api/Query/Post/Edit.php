@@ -51,8 +51,6 @@ final class Edit extends QueryApi {
 	 */
 	#[\Override]
 	protected function parseData( Request $request ): void {
-		Auth::requireUser( $request, $this->database );
-
 		$id = $request->getQueryString( 'id' );
 
 		if ( $id !== null && $id !== '' ) {

@@ -11,12 +11,14 @@ use App\DB\Table\WndUsers;
 use App\Http\HttpException;
 use App\Http\Request;
 use InvalidArgumentException;
+use function is_administrator;
+use function is_user_logged_in;
 
 /**
  * GET /api/query/admin/users
  *
  * 管理端用户列表：对齐插件 Wnd_Users，返回角色、封禁状态与 wnd_users 统计
- * （余额 / 登录次数 / 最近登录 / IP）。公开接口 query/users 不带这些字段，
+ * （余额 / 登录次数 / 最近登录 / IP）。query/users 不带这些字段，
  * 管理端单独成节点并要求管理员权限。
  *
  * 排序扩展：post_count / login_count / last_login 走解析器白名单，

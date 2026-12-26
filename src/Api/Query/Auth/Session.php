@@ -15,7 +15,8 @@ use App\Auth\CapabilityMap;
  * 便于面板与外部客户端用一次请求判断登录态。不读缓存、不写业务表。
  */
 final class Session extends QueryApi {
-	/** 会话结果不能缓存，否则令牌失效后仍会被判定为已登录。 */
+	// 匿名返回 logged_in=false，供客户端判断登录态；会话结果不能缓存，否则令牌失效后仍会被判定为已登录。
+	protected bool $allowAnonymous = true;
 	protected bool $cacheEnabled = false;
 
 	// 当前请求，validate() 保存，供 query() 读取令牌。

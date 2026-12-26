@@ -17,7 +17,8 @@ use Throwable;
  * 始终返回 200；健康结论在 data.status（ok / degraded），监控方解析响应体判断，不依赖 HTTP 码。
  */
 final class Health extends QueryApi {
-	// 不读业务表，绕开查询缓存层：不创建 QueryCache 实例，meta.cache 保持 none。
+	// 监控探测需匿名可访问：不读业务表，绕开查询缓存层，不创建 QueryCache 实例，meta.cache 保持 none。
+	protected bool $allowAnonymous = true;
 	protected bool $cacheEnabled = false;
 
 	/**

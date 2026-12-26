@@ -1,9 +1,10 @@
 <?php
 declare( strict_types=1 );
 
+use App\Auth\Auth;
+use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
-use App\DB\LoggedMedoo;
 use App\DB\RequestRowCache;
 use App\Http\Request;
 use App\Router;
@@ -18,17 +19,17 @@ use App\Api\Query\UsersQueryParamsParser;
  */
 function usersQueryFixture(): Wpdb {
 	RequestRowCache::reset();
-	$medoo = new LoggedMedoo(
-		array(
-			'type'     => 'sqlite',
-			'database' => ':memory:',
-			'prefix'   => 'wp_',
-			'logging'  => true,
-		)
-	);
+	$values = fixtureConfig();
+	$values['db']['type']       = 'sqlite';
+	$values['db']['database']   = ':memory:';
+	$values['app']['debug']     = true;
+	$values['cache']['enabled'] = false;
 
-	$wpdb            = new Wpdb( $medoo, 'wp_', 'utf8mb4' );
+	$database = new Database( Config::fromArray( $values ) );
+	$medoo    = $database->connection();
+	$wpdb     = $database->wpdb();
 	$GLOBALS['wpdb'] = $wpdb;
+	usersFixtureDatabase( $database );
 	wp_cache_flush_runtime();
 
 	$medoo->exec( 'CREATE TABLE wp_users (
@@ -83,12 +84,29 @@ function usersQueryIds( array $rows ): array {
 }
 
 /**
+ * 保存或读取当前夹具共享的数据库连接，供接口测试注入登录身份。
+ *
+ * @param ?Database $database 新建夹具时传入，读取时留空
+ * @return ?Database 当前夹具连接
+ */
+function usersFixtureDatabase( ?Database $database = null ): ?Database {
+	static $current = null;
+	if ( $database !== null ) {
+		$current = $database;
+	}
+
+	return $current;
+}
+
+/**
  * 执行 users 接口并取回响应信封；Redis 关闭以绕过 QueryCache。
  *
  * @param array<string, mixed> $query 查询串参数
+ * @param ?int $asUserId 登录用户 ID，null 为匿名
+ * @param string $role 注入的登录用户角色
  * @return array<string, mixed> 解码后的响应
  */
-function usersApiResponse( array $query ): array {
+function usersApiResponse( array $query, ?int $asUserId = 7, string $role = 'administrator' ): array {
 	$config = Config::fromArray( array(
 		'db'    => array(
 			'type'     => 'mysql',
@@ -104,22 +122,47 @@ function usersApiResponse( array $query ): array {
 	) );
 	useConfig( $config );
 
+	$backupServer = $_SERVER;
+	$backupGet    = $_GET;
+
 	$_GET                      = $query;
 	$_SERVER['REQUEST_URI']    = '/api/query/users';
 	$_SERVER['REQUEST_METHOD'] = 'GET';
+	unset( $_SERVER['HTTP_AUTHORIZATION'] );
 
-	$request  = Request::fromGlobals();
-	$response = ( new Router( new Database( $config ) ) )->dispatch( $request );
+	$database = usersFixtureDatabase();
+	if ( $asUserId !== null && $database !== null ) {
+		$database->connection()->delete( 'usermeta', array(
+			'user_id'  => $asUserId,
+			'meta_key' => 'wp_capabilities',
+		) );
+		$database->connection()->insert( 'usermeta', array(
+			'user_id'    => $asUserId,
+			'meta_key'   => 'wp_capabilities',
+			'meta_value' => serialize( array( $role => true ) ),
+		) );
+		$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . Token::signToken( $asUserId );
+	}
 
-	$level = error_reporting( 0 );
-	ob_start();
-	$response->send();
-	$body = ob_get_clean();
-	error_reporting( $level );
+	try {
+		$request  = Request::fromGlobals();
+		Auth::clearCurrentUser();
+		Auth::resolveUser( $request, $database ?? new Database( $config ) );
+		$response = ( new Router( new Database( $config ) ) )->dispatch( $request );
 
-	$decoded = json_decode( (string) $body, true );
+		$level = error_reporting( 0 );
+		ob_start();
+		$response->send();
+		$body = ob_get_clean();
+		error_reporting( $level );
 
-	return is_array( $decoded ) ? $decoded : array();
+		$decoded = json_decode( (string) $body, true );
+
+		return is_array( $decoded ) ? $decoded : array();
+	} finally {
+		$_SERVER = $backupServer;
+		$_GET    = $backupGet;
+	}
 }
 
 test( 'UsersQuery：字段条件 include / exclude / 主键 / 字符串列', static function (): void {
@@ -394,4 +437,20 @@ test( 'Users 接口：_meta_ 前缀与非法参数返回 400', static function (
 		assertSame( 400, $response['status'] );
 		assertSame( 'invalid_query', $response['error']['code'] );
 	}
+} );
+
+test( 'Users 接口：匿名 401、普通用户 403、管理员可读', static function (): void {
+	usersQueryFixture();
+
+	$anonymous = usersApiResponse( array(), null );
+	assertSame( 401, $anonymous['status'] );
+	assertSame( 'unauthorized', $anonymous['error']['code'] );
+
+	$author = usersApiResponse( array(), 8, 'author' );
+	assertSame( 403, $author['status'] );
+	assertSame( 'forbidden', $author['error']['code'] );
+
+	$administrator = usersApiResponse( array() );
+	assertSame( 200, $administrator['status'] );
+	assertSame( array( 9, 8, 7 ), array_column( $administrator['data']['items'], 'ID' ) );
 } );

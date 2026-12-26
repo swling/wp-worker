@@ -12,8 +12,8 @@ use App\Router;
  * 与插件 Wnd_Module / wnd_ajax_embed / wnd_inner_html 的机制一致。
  */
 
-function moduleDispatch( string $path, bool $loggedIn = true ): string {
-	$fixture = permissionFunctionFixture( array( 'author' ) );
+function moduleDispatch( string $path, bool $loggedIn = true, string $role = 'author' ): string {
+	$fixture = permissionFunctionFixture( array( $role ) );
 	if ( $loggedIn ) {
 		resolvePermissionIdentity( $fixture[1] );
 	}
@@ -53,6 +53,34 @@ test( '匿名访问面板模块返回 401（Overview::checkAccess 抛 unauthoriz
 
 	assertTrue( str_contains( $body, '"status":401' ) );
 	assertTrue( str_contains( $body, 'unauthorized' ) );
+} );
+
+test( '普通用户概览只读站点与健康，不请求 users 列表', function (): void {
+	$body = moduleDispatch( '/api/module/overview' );
+
+	assertTrue( str_contains( $body, '"status":200' ) );
+	assertTrue( str_contains( $body, 'overview-app' ) );
+	assertTrue( str_contains( $body, 'wkr_query' ) );
+	assertTrue( str_contains( $body, 'health' ) );
+	assertFalse( str_contains( $body, 'recentUsers' ) );
+	assertFalse( str_contains( $body, 'wkr_query( \'users\'' ) );
+} );
+
+test( '管理员概览含最近用户，且仅管理员可访问', function (): void {
+	$admin = moduleDispatch( '/api/module/admin/overview', true, 'administrator' );
+
+	assertTrue( str_contains( $admin, '"status":200' ) );
+	assertTrue( str_contains( $admin, '"request_url":"/api/module/admin/overview"' ) );
+	assertTrue( str_contains( $admin, 'admin-overview-app' ) );
+	assertTrue( str_contains( $admin, 'recentUsers' ) );
+	assertTrue( str_contains( $admin, 'wkr_query( \'users\'' ) );
+
+	$author = moduleDispatch( '/api/module/admin/overview' );
+	assertTrue( str_contains( $author, '"status":403' ) );
+	assertTrue( str_contains( $author, 'Administrator required' ) );
+
+	$anonymous = moduleDispatch( '/api/module/admin/overview', false );
+	assertTrue( str_contains( $anonymous, '"status":401' ) );
 } );
 
 test( 'Permissions 也是 Vue 模块：命中路径后返回自挂载模板（读 session 接口）', function (): void {

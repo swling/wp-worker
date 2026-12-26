@@ -72,7 +72,7 @@ users 没有 post 的状态与分类概念，因此不提供 `status`、`_term_`
 
 ## 8. 接口接入
 
-`GET /api/query/users` 已接入：`validate()` 只调转换器，`query()` 调 `UsersQuery` 并给结果行挂上 `meta`。对外返回 `items` / `has_more` / `page` / `per_page`，多取一条判断 `has_more`，显式传 `offset` 避免翻页偏移被放大。列表缓存依赖 users / usermeta 表。
+`GET /api/query/users` 已接入：`validate()` 只调转换器，`query()` 调 `UsersQuery` 并给结果行挂上 `meta`。仅管理员可读（匿名 401、非管理员 403）。对外返回 `items` / `has_more` / `page` / `per_page`，多取一条判断 `has_more`，显式传 `offset` 避免翻页偏移被放大。列表缓存依赖 users / usermeta 表。
 
 底层 loader 返回全量 usermeta，不做对外收窄。只有 `Users` 接口在 `query()` 里按 `wkr_users_public_meta` filter 收窄结果行的 `meta`：默认一个都不公开，要放行某些键就在 `default-hooks.php` 注册该 filter 返回 meta_key 数组，如 `array( 'locale' )`。内部读取不受该 filter 限制。`meta` 的形态是 `meta_key => 值列表`，白名单为空时接口的 `meta` 为空数组。
 

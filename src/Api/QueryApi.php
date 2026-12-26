@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Api;
 
 use App\Cache\QueryCache;
+use App\Http\HttpException;
 use App\Http\Request;
 
 /**
@@ -15,6 +16,9 @@ use App\Http\Request;
 abstract class QueryApi extends BaseApi {
 	/** @var array<int, string> */
 	protected array $methods = array( 'GET' );
+
+	// 默认要求登录：匿名一律 401，只有明确公开的查询接口才覆盖为 true。
+	protected bool $allowAnonymous = false;
 
 	// 默认关闭：单条查询直接查库更快；多行列表接口覆盖为 true 才进缓存层。
 	protected bool $cacheEnabled = false;
@@ -38,6 +42,19 @@ abstract class QueryApi extends BaseApi {
 	 * @var array<string, mixed>|null
 	 */
 	private ?array $resolvedArgs = null;
+
+	/**
+	 * 查询类默认鉴权：匿名返回 401，公开接口覆盖 $allowAnonymous 放行。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值，未登录抛 401
+	 */
+	#[\Override]
+	protected function checkAccess( Request $request ): void {
+		unset( $request );
+		if ( ! $this->allowAnonymous && $this->currentUser === null ) {
+			throw HttpException::unauthorized( 'unauthorized', 'Login required' );
+		}
+	}
 
 	/**
 	 * 编排解析与查询：parseData() 写 $this->queryArgs，query() 无参读属性。

@@ -90,6 +90,7 @@ return array(
 	'Show password'                    => '显示密码',
 	'Simplified Chinese'               => '简体中文',
 	'Site'                             => '站点信息',
+	'Site Overview'                    => '站点概览',
 	'Select this page'                 => '选择本页',
 	'Status'                           => '状态',
 	'Submit'                           => '提交',

@@ -9,14 +9,14 @@ use App\Http\HttpException;
 use App\Http\Request;
 
 /**
- * 概览模块：GET /api/module/overview。
+ * 普通用户概览模块：GET /api/module/overview。
  *
  * 形态照搬插件的 Vue 模块——本类不在 PHP 里拼 HTML，只声明权限与 module_data，
  * 模板放平行的 src/Api/ModuleVue/overview.vue（含自挂载的 <script>，前端重建脚本即挂载）。
- * 内容沿用删除前的历史版本：站点信息由本类下发（theme / php），
- * 健康探测与最近用户由前端复用现有查询接口 query/health、query/users，不新增后端接口。
+ * 站点信息由本类下发（theme / php），健康探测由前端复用 query/health；
+ * 最近注册用户属管理员视图，见 App\Api\Module\Admin\Overview（复用 query/users）。
  */
-final class Overview extends ModuleApiVue {
+class Overview extends ModuleApiVue {
 	/**
 	 * 菜单声明：id 由类名约定为 overview（Router 拼 /api/module/overview），此处只声明显示属性。
 	 * @return array<string, mixed>
@@ -56,22 +56,25 @@ final class Overview extends ModuleApiVue {
 				'theme' => Theme::getName(),
 				'php'   => PHP_VERSION,
 			),
-			'i18n' => array(
-				'loading'     => __( 'Loading…', 'wkr' ),
-				'site'        => __( 'Site', 'wkr' ),
-				'host'        => __( 'Host', 'wkr' ),
-				'theme'       => __( 'Theme', 'wkr' ),
-				'health'      => __( 'Health', 'wkr' ),
-				'database'    => __( 'Database', 'wkr' ),
-				'cache'       => __( 'Cache', 'wkr' ),
-				'status'      => __( 'Status', 'wkr' ),
-				'requests'    => __( 'Requests', 'wkr' ),
-				'recentUsers' => __( 'Recent users', 'wkr' ),
-				'user'        => __( 'User', 'wkr' ),
-				'email'       => __( 'Email', 'wkr' ),
-				'registered'  => __( 'Registered', 'wkr' ),
-				'noUsers'     => __( 'No users yet', 'wkr' ),
-			),
+			'i18n' => static::buildI18n(),
+		);
+	}
+
+	/**
+	 * 站点信息与健康探测区块的界面文案，管理员概览在此之上追加最近用户词条。
+	 * @return array<string, string>
+	 */
+	protected static function buildI18n(): array {
+		return array(
+			'loading'   => __( 'Loading…', 'wkr' ),
+			'site'      => __( 'Site', 'wkr' ),
+			'host'      => __( 'Host', 'wkr' ),
+			'theme'     => __( 'Theme', 'wkr' ),
+			'health'    => __( 'Health', 'wkr' ),
+			'database'  => __( 'Database', 'wkr' ),
+			'cache'     => __( 'Cache', 'wkr' ),
+			'status'    => __( 'Status', 'wkr' ),
+			'requests'  => __( 'Requests', 'wkr' ),
 		);
 	}
 }

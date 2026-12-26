@@ -10,16 +10,35 @@ use App\DB\Query\UsersQuery;
 use App\Api\Query\UsersQueryParamsParser;
 use InvalidArgumentException;
 
+use function is_administrator;
+use function is_user_logged_in;
+
 /**
  * GET /api/query/users
  *
  * 用户列表：查询串经 UsersQueryParamsParser 转成 WP_User_Query 风格参数，交给 UsersQuery 执行。
  * items 每行附带 meta；对外仍返回 has_more / page / per_page，多取一条判断 has_more。
- * 输出列在查询层收窄到白名单，不含 user_pass 等敏感字段。
+ * 输出列在查询层收窄到白名单，不含 user_pass 等敏感字段；列表含邮箱等资料，仅管理员可读。
  */
 final class Users extends QueryApi {
 	/** 多行列表查询，显式开启查询缓存。 */
 	protected bool $cacheEnabled = true;
+
+	/**
+	 * 鉴权：先拦匿名返 401，再按管理员门槛返 403。
+	 * @param Request $request 当前请求
+	 * @return void 无返回值
+	 */
+	#[\Override]
+	protected function checkAccess( Request $request ): void {
+		unset( $request );
+		if ( ! is_user_logged_in() ) {
+			throw HttpException::unauthorized( 'unauthorized', 'Login required' );
+		}
+		if ( ! is_administrator() ) {
+			throw HttpException::forbidden( 'forbidden', 'Administrator required' );
+		}
+	}
 
 	/**
 	 * 列表查询依赖 users 与 usermeta 表，任一表代际变化即失效缓存。

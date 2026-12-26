@@ -320,3 +320,54 @@ test( '密码修改：两次输入不一致返回 422', function (): void {
 
 	assertSame( 422, $body['status'] );
 } );
+
+test( '单条用户查询：匿名 401，普通用户只能读自己，管理员可读任意用户', function (): void {
+	$fixture  = userProfileFixture();
+	$database = $fixture[0];
+	$medoo    = $fixture[1];
+
+	$medoo->insert( 'users', array(
+		'ID'              => 8,
+		'user_login'      => 'admin',
+		'user_email'      => 'admin@example.com',
+		'user_registered' => '2024-01-01 00:00:00',
+		'display_name'    => 'Admin',
+	) );
+	$medoo->insert( 'usermeta', array(
+		'user_id'    => 8,
+		'meta_key'   => 'wp_capabilities',
+		'meta_value' => serialize( array( 'administrator' => true ) ),
+	) );
+	$medoo->insert( 'users', array(
+		'ID'              => 9,
+		'user_login'      => 'other',
+		'user_email'      => 'other@example.com',
+		'user_registered' => '2024-01-01 00:00:00',
+		'display_name'    => 'Other',
+	) );
+	$medoo->insert( 'usermeta', array(
+		'user_id'    => 9,
+		'meta_key'   => 'wp_capabilities',
+		'meta_value' => serialize( array( 'author' => true ) ),
+	) );
+
+	$anonymous = userProfileDispatch( $database, '/api/query/user', 'GET', null, array( 'id' => '7' ) );
+	assertSame( 401, $anonymous['status'] );
+	assertSame( 'unauthorized', $anonymous['error']['code'] );
+
+	$self = userProfileDispatch( $database, '/api/query/user', 'GET', 7, array( 'id' => '7' ) );
+	assertSame( 200, $self['status'] );
+	assertSame( 'test@example.com', $self['data']['user_email'] );
+
+	$other = userProfileDispatch( $database, '/api/query/user', 'GET', 7, array( 'id' => '9' ) );
+	assertSame( 403, $other['status'] );
+	assertSame( 'forbidden', $other['error']['code'] );
+
+	$admin = userProfileDispatch( $database, '/api/query/user', 'GET', 8, array( 'id' => '9' ) );
+	assertSame( 200, $admin['status'] );
+	assertSame( 'other@example.com', $admin['data']['user_email'] );
+
+	$invalid = userProfileDispatch( $database, '/api/query/user', 'GET', 8, array( 'id' => 'abc' ) );
+	assertSame( 400, $invalid['status'] );
+	assertSame( 'invalid_user_id', $invalid['error']['code'] );
+} );
