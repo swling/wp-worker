@@ -86,7 +86,11 @@ final class Registry {
 		}
 
 		$priorities = static::$callbacks[ $tag ];
-		ksort( $priorities );
+
+		// 锁定后各标签的优先级已排好序，无需每次调用重复 ksort。
+		if ( ! static::$locked ) {
+			ksort( $priorities );
+		}
 
 		foreach ( $priorities as $callbacks ) {
 			foreach ( $callbacks as $entry ) {
@@ -111,7 +115,11 @@ final class Registry {
 		}
 
 		$priorities = static::$callbacks[ $tag ];
-		ksort( $priorities );
+
+		// 锁定后各标签的优先级已排好序，无需每次调用重复 ksort。
+		if ( ! static::$locked ) {
+			ksort( $priorities );
+		}
 
 		foreach ( $priorities as $callbacks ) {
 			foreach ( $callbacks as $entry ) {
@@ -131,6 +139,12 @@ final class Registry {
 	 */
 	public static function lock(): void {
 		static::$locked = true;
+
+		// 锁定后回调表不再变化，预先按优先级排好，后续 apply/doAction 直接遍历。
+		foreach ( static::$callbacks as &$priorities ) {
+			ksort( $priorities );
+		}
+		unset( $priorities );
 	}
 
 	/**

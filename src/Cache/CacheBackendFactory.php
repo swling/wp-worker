@@ -19,6 +19,11 @@ final class CacheBackendFactory {
 	private static ?CacheBackend $backend = null;
 
 	/**
+	 * 默认后端的共享实例；RedisBackend 无请求级状态，进程内复用。
+	 */
+	private static ?CacheBackend $defaultBackend = null;
+
+	/**
 	 * 每请求注入当前配置：后端实现据此选择连接，命名空间从通用缓存配置读取。
 	 *
 	 * @param Config $config 当前请求的配置。
@@ -54,7 +59,7 @@ final class CacheBackendFactory {
 			return null;
 		}
 
-		return new RedisBackend();
+		return static::$defaultBackend ??= new RedisBackend();
 	}
 
 	/**

@@ -20,6 +20,10 @@ final class Token {
 	private static int    $tokenTtl         = 3600 * 24 * 30;
 	private static int    $tokenRenewBefore = 3600 * 24 * 7;
 
+	// 签名密钥的派生来源：同一数据库配置只算一次 hash_hmac，换库或换密码时重算。
+	private static string $secretIdentity = '';
+	private static string $secretPassword = '';
+
 	// 请求级状态：configure() 每请求重置，不跨请求残留。
 	private static ?string $renewedToken  = null;
 	private static ?string $issuedToken   = null;
@@ -32,7 +36,12 @@ final class Token {
 	 * @return void 无返回值，同时重置本请求的续签状态
 	 */
 	public static function configure( Config $config ): void {
-		static::$secret           = hash_hmac( 'sha256', $config->dbIdentity(), $config->dbPassword );
+		if ( static::$secretIdentity !== $config->dbIdentity || static::$secretPassword !== $config->dbPassword ) {
+			static::$secret           = hash_hmac( 'sha256', $config->dbIdentity, $config->dbPassword );
+			static::$secretIdentity   = $config->dbIdentity;
+			static::$secretPassword   = $config->dbPassword;
+		}
+
 		static::$tokenTtl         = $config->tokenTtl;
 		static::$tokenRenewBefore = $config->tokenRenewBefore;
 

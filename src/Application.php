@@ -27,8 +27,9 @@ use Throwable;
  * 多域名适配：config.php 内部按 HTTP_HOST 决定数据库与缓存配置（与
  * wp-config.php 同一思路），因此每个请求重新读取一次配置（opcache 缓存
  * 编译结果，开销可忽略），框架代码不感知域名，拿到什么配置就用什么。
- * Database 按 dbIdentity 缓存复用，同一域名的请求不重复建连；兼容
- * FrankenPHP worker 的常驻内存模式，请求级状态不保存在实例属性上。
+ * Database 按 dbIdentity 缓存复用，同一域名的请求不重复建连；Redis 连接由
+ * RedisConnection 按最终连接参数在进程内复用，QueryCache 与 ObjectCache 共用。
+ * 兼容 FrankenPHP worker 的常驻内存模式，请求级状态不保存在实例属性上。
  */
 final class Application {
 	private Config $config;

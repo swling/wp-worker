@@ -14,6 +14,7 @@ use RuntimeException;
  * 具体后端（当前为 Redis）的连接参数由后端类自己持有。
  */
 final class Config {
+	public readonly string $dbIdentity;
 	public readonly string $dbType;
 	public readonly string $dbHost;
 	public readonly string $dbName;
@@ -57,6 +58,7 @@ final class Config {
 		$this->dbPort        = (int) static::stringValue( $db, 'port', '3306' );
 		$this->charset       = static::stringValue( $db, 'charset', 'utf8mb4' );
 		$this->tablePrefix   = static::stringValue( $db, 'prefix', 'wp_' );
+		$this->dbIdentity    = md5( $this->dbType . $this->dbHost . $this->dbPort . $this->dbName . $this->tablePrefix );
 		$this->debug         = (bool) ( $app['debug'] ?? false );
 		$this->apiOnly       = (bool) ( $app['api_only'] ?? false );
 		$this->homeUrl       = rtrim( static::stringValue( $app, 'home_url', '' ), '/' );
@@ -78,12 +80,12 @@ final class Config {
 	}
 
 	/**
-	 * 数据库标识：md5( 连接参数 + 表前缀 )，代表同一份站点数据。
+	 * 数据库标识：md5( 连接参数 + 表前缀 )，代表同一份站点数据；构造时算好一次。
 	 * @return string 数据库连接参数与表前缀的 md5 标识
 	 */
 	public function dbIdentity(): string {
 		// 用于数据库连接复用、令牌签名密钥与缓存键隔离盐；哈希内容不能改动。
-		return md5( $this->dbType . $this->dbHost . $this->dbPort . $this->dbName . $this->tablePrefix );
+		return $this->dbIdentity;
 	}
 
 	/**
