@@ -1,8 +1,14 @@
 <?php
 declare( strict_types=1 );
 
-// Caddy 的 php_server 会把设置目录索引直接执行本文件，绕过应用入口；
-// 此时没有 $view，转入单次请求处理，仍由 PageRouter 重新渲染本模板。
+use App\Application;
+use App\Form\FormBuilder;
+use App\Frontend\PageRouter;
+
+/**
+ * Caddy php_server 可能直接执行本文件绕过应用入口；$view 未注入时转入单次请求处理，
+ * 仍由 PageRouter 重新渲染本模板。
+ */
 if ( ! isset( $view ) ) {
 	require dirname( __DIR__ ) . '/bootstrap.php';
 
@@ -13,7 +19,7 @@ if ( ! isset( $view ) ) {
 		return;
 	}
 
-	\App\Application::create()->handle();
+	Application::create()->handle();
 
 	return;
 }
@@ -88,7 +94,7 @@ if ( ! is_file( $formFile ) ) {
 }
 
 // 提交契约：所有分组共用 admin/update-config，按 config 分区提交。
-$formBuilder = new \App\Form\FormBuilder( 'settings-form-' . $group );
+$formBuilder = new FormBuilder( 'settings-form-' . $group );
 $formBuilder->setAction( 'admin/update-config' );
 $formBuilder->setPayloadRoot( 'config' );
 $formBuilder->setSubmit( __( 'Save', 'wkr' ) );
@@ -153,7 +159,7 @@ $jsonEncode = static function ( mixed $value ): string {
 				<?php endforeach; ?>
 			</select>
 		</span>
-		<a class="button is-ghost" href="<?= home_url( \App\Frontend\PageRouter::ADMIN_PATH ) ?>"><?= esc_html__( 'Back to dashboard', 'wkr' ) ?></a>
+		<a class="button is-ghost" href="<?= home_url( PageRouter::ADMIN_PATH ) ?>"><?= esc_html__( 'Back to dashboard', 'wkr' ) ?></a>
 		<button class="button is-ghost" type="button" aria-label="<?= esc_attr__( 'Log out', 'wkr' ) ?>" title="<?= esc_attr__( 'Log out', 'wkr' ) ?>" id="settings-logout">
 			<i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
 		</button>
@@ -176,8 +182,8 @@ $jsonEncode = static function ( mixed $value ): string {
 	</div>
 </div>
 <script>
-// 单一设置数据对象，风格与面板 dashboard_data 统一（const xxx_data 全局，不挂 window）。
-const settings_data = <?= $jsonEncode( array( 'group' => $group, 'savedText' => __( 'Saved', 'wkr' ), 'locale' => wkr_locale(), 'dashboardPath' => home_url( \App\Frontend\PageRouter::ADMIN_PATH ), 'form' => $formStructure ) ) ?>;
+// 单一设置数据对象，以 const 全局常量内联下发，不挂 window。
+const settings_data = <?= $jsonEncode( array( 'group' => $group, 'savedText' => __( 'Saved', 'wkr' ), 'locale' => wkr_locale(), 'dashboardPath' => home_url( PageRouter::ADMIN_PATH ), 'form' => $formStructure ) ) ?>;
 </script>
 </body>
 </html>

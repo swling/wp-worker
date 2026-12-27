@@ -1,25 +1,20 @@
 <?php
 declare( strict_types=1 );
 
+use App\Application;
+use App\Frontend\DashboardMenu;
+use App\Frontend\PageRouter;
+
 /**
- * 管理面板入口：布局照搬删除前的历史外壳（顶栏 + 分组侧栏 + 移动端抽屉 + 内容挂载区），
- * 登录不再是内联表单，而是独立模块（见下），前端挂载统一走 wkr_ajax_embed(container, modulePath, params, signal)。
+ * 管理面板入口：顶栏 + 分组侧栏 + 移动端抽屉 + 内容挂载区；登录作为独立模块挂载。
  *
- * 与历史版一致：
- * - PageRouter::ADMIN_PATH 一处定义面板路径，全域名共用，不套主题 header/footer。
- * - 菜单由 App\Frontend\DashboardMenu 生成：核心模块显式列在菜单类里，主题经 wkr_admin_menu 追加
- *   自己的模块项（$主题模块::getMenuItem()），再按 has_role_or_higher() 过滤可见性。
- *   每个模块的 label/group/icon/role 写在其 getMenuConfig() 里，与实现同处一地。
- * - 顶栏、抽屉、语言切换与内容区结构与样式沿用历史 dashboard.css；登录作为独立模块挂载（可弹窗复用）。
- * - 前端参数走单一 dashboard_data 对象（对齐插件 build() 的 const dashboard_data）：base / loggedIn /
- *   menus / locale / locales / route / module / query，其中 module + query 承载 GET ?module 深链入口。
- *
- * 与插件机制一致：
- * - 后端 ModuleApi 返回 {type,structure,request_url} 三元组，structure 为 HTML 字符串。
- * - 前端 wkr.js 的 wkr_ajax_embed(container, modulePath, params, signal) 请求模块端点
- *   （modulePath 为模块短路径，如 overview、extra/demo；wkr_ajax_embed 补 /api/module 段、extra/ 前置）
- *   → innerHTML 塞进容器 → 重建内联 <script> 让浏览器执行 → 模块自携 Vue 实例。
- *
+ * 面板路径由 PageRouter::ADMIN_PATH 一处定义，全域名共用，不套主题 header/footer。
+ * 前端挂载统一走 wkr_ajax_embed(container, modulePath, params, signal)：
+ * ModuleApi 返回 {type,structure,request_url} 三元组（structure 为 HTML 字符串），
+ * modulePath 为模块短路径（如 overview、extra/demo，函数补 /api/module 段、extra/ 前置），
+ * 请求后 innerHTML 塞进容器 → 重建内联 <script> 让浏览器执行 → 模块自携 Vue 实例。
+ * 前端参数走单一 dashboard_data 对象：base / loggedIn / menus / locale / locales / route / module / query，
+ * 其中 module + query 承载 GET ?module 深链入口。
  * Caddy php_server 会直接执行本文件绕过应用入口；$view 未注入时先 bootstrap 再交回 handle()。
  */
 if ( ! isset( $view ) ) {
@@ -32,7 +27,7 @@ if ( ! isset( $view ) ) {
 		return;
 	}
 
-	\App\Application::create()->handle();
+	Application::create()->handle();
 
 	return;
 }
@@ -48,10 +43,12 @@ if ( ! isset( $view ) ) {
  * } $view
  */
 
-// 菜单来自面板菜单类：核心模块显式列在 App\Frontend\DashboardMenu::coreClasses()，
-// 主题用既有 wkr_admin_menu 钩子追加 $主题模块::getMenuItem()（字段来自模块 getMenuConfig()，不手抄）。
-// 这里不再手写菜单数组；wkr_admin_menu 追加与 has_role_or_higher 过滤都在菜单类内完成。
-$menu = \App\Frontend\DashboardMenu::menu();
+/**
+ * 菜单来自面板菜单类：核心模块显式列在 DashboardMenu::coreClasses()，
+ * 主题经 wkr_admin_menu 追加 $主题模块::getMenuItem()（字段来自模块 getMenuConfig()）。
+ * wkr_admin_menu 追加与 has_role_or_higher 过滤都在菜单类内完成。
+ */
+$menu = DashboardMenu::menu();
 
 $jsonEncode = static function ( mixed $value ): string {
 	return (string) json_encode(
@@ -84,7 +81,7 @@ foreach ( wkr_locales() as $locale ) {
 	<!--
 		外壳（顶栏 + 布局 + 内容挂载区）始终渲染；未登录时把 /api/module/login 挂进同一 moduleHost。
 		这样顶栏的语言切换在登录页也可用（否则用户被锁在单一语言），
-		登录模块本身仍是普通 Vue 模块——同一份 HTML 也可挂进弹窗等任意容器复用。
+		登录模块本身是普通 Vue 模块，同一份 HTML 也可挂进弹窗等任意容器复用。
 	-->
 	<header class="topbar">
 		<button v-if="loggedIn && hasMenuForModule" class="button is-ghost menu-toggle" type="button" aria-label="<?= esc_attr__( 'Open menu', 'wkr' ) ?>" @click="openSidebar">
@@ -98,7 +95,7 @@ foreach ( wkr_locales() as $locale ) {
 			</select>
 		</span>
 		<?php if ( is_administrator() ) : ?>
-		<a v-if="loggedIn" class="button is-ghost" href="<?= home_url( \App\Frontend\PageRouter::SETTINGS_PATH ) ?>"><?= esc_html__( 'System settings', 'wkr' ) ?></a>
+		<a v-if="loggedIn" class="button is-ghost" href="<?= home_url( PageRouter::SETTINGS_PATH ) ?>"><?= esc_html__( 'System settings', 'wkr' ) ?></a>
 		<?php endif; ?>
 		<button v-if="loggedIn" class="button is-ghost" type="button" aria-label="<?= esc_attr__( 'Log out', 'wkr' ) ?>" title="<?= esc_attr__( 'Log out', 'wkr' ) ?>" @click="logout">
 			<i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
@@ -163,7 +160,7 @@ foreach ( wkr_locales() as $locale ) {
 </div>
 
 <script>
-// 单一面板数据对象，对齐插件 dashboard_data（build() 里 const dashboard_data = {...}）。
+// 单一面板数据对象，内联下发给 dashboard/dashboard.js。
 const dashboard_data = <?= $jsonEncode( array(
 	'base'     => $adminPath,
 	'loggedIn' => $view['loggedIn'],
