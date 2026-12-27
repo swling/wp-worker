@@ -28,6 +28,7 @@ final class Config {
 	public readonly string $homeUrl;
 	public readonly int $tokenTtl;
 	public readonly int $tokenRenewBefore;
+	public readonly string $tokenSecret;
 
 	public readonly bool $cacheEnabled;
 	public readonly string $cachePrefix;
@@ -74,9 +75,11 @@ final class Config {
 		/**
 		 * 令牌有效期与续签阈值均可配置（秒），默认 30 天 / 7 天。
 		 * 阈值不小于 TTL 时每次请求都续签，可用来测试续签链路；生产环境不要配得过大。
+		 * token_secret 为独立签名密钥，留空时回退由数据库密码派生。
 		 */
 		$this->tokenTtl         = max( 60, (int) static::stringValue( $app, 'token_ttl', 3600 * 24 * 30 ) );
 		$this->tokenRenewBefore = max( 60, (int) static::stringValue( $app, 'token_renew_before', 3600 * 24 * 7 ) );
+		$this->tokenSecret      = static::stringValue( $app, 'token_secret', '' );
 	}
 
 	/**

@@ -10,8 +10,9 @@ use App\Http\Request;
 /**
  * 无状态签名令牌（id|exp|hmac）。
  *
- * 签名密钥从数据库配置派生（dbIdentity 用 dbPassword 做 HMAC），多域名各自
- * 隔离，无需 WP cookie 盐。令牌校验只读字符串，不查库、不读 WP 用户表。
+ * 签名密钥由 dbIdentity 与独立密钥 token_secret 做 HMAC 派生；未配置 token_secret
+ * 时回退用数据库密码派生，多域名各自隔离，无需 WP cookie 盐。令牌校验只读字符串，
+ * 不查库、不读 WP 用户表。
  * 浏览器令牌走 httpOnly cookie，服务端签发与续签时写出 cookie；同时保留
  * Authorization: Bearer 读取，供非浏览器客户端与既有调用方使用。
  */
@@ -20,9 +21,9 @@ final class Token {
 	private static int    $tokenTtl         = 3600 * 24 * 30;
 	private static int    $tokenRenewBefore = 3600 * 24 * 7;
 
-	// 签名密钥的派生来源：同一数据库配置只算一次 hash_hmac，换库或换密码时重算。
+	// 签名密钥的派生来源：同一配置只算一次 hash_hmac，换库或换密钥材料时重算。
 	private static string $secretIdentity = '';
-	private static string $secretPassword = '';
+	private static string $secretMaterial = '';
 
 	// 请求级状态：configure() 每请求重置，不跨请求残留。
 	private static ?string $renewedToken  = null;
@@ -36,10 +37,15 @@ final class Token {
 	 * @return void 无返回值，同时重置本请求的续签状态
 	 */
 	public static function configure( Config $config ): void {
-		if ( static::$secretIdentity !== $config->dbIdentity || static::$secretPassword !== $config->dbPassword ) {
-			static::$secret           = hash_hmac( 'sha256', $config->dbIdentity, $config->dbPassword );
+		$material = $config->dbPassword;
+		if ( $config->tokenSecret !== '' ) {
+			$material = $config->tokenSecret;
+		}
+
+		if ( static::$secretIdentity !== $config->dbIdentity || static::$secretMaterial !== $material ) {
+			static::$secret           = hash_hmac( 'sha256', $config->dbIdentity, $material );
 			static::$secretIdentity   = $config->dbIdentity;
-			static::$secretPassword   = $config->dbPassword;
+			static::$secretMaterial   = $material;
 		}
 
 		static::$tokenTtl         = $config->tokenTtl;

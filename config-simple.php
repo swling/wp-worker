@@ -39,6 +39,8 @@ $app   = array(
 	// 阈值必须小于有效期，否则每次请求都会续签、每次响应都会写 Set-Cookie。
 	'token_ttl'          => (int) ( getenv( 'TOKEN_TTL' ) ?: ( 3600 * 24 * 30 ) ),
 	'token_renew_before' => (int) ( getenv( 'TOKEN_RENEW_BEFORE' ) ?: ( 3600 * 24 * 7 ) ),
+	// 令牌签名密钥：填 32 字节随机串（php -r 'echo bin2hex(random_bytes(32));'），留空则回退由数据库密码派生。
+	'token_secret'       => getenv( 'TOKEN_SECRET' ) ?: '',
 );
 $cache = array(
 	'enabled' => filter_var( getenv( 'CACHE_ENABLED' ) ?: 'false', FILTER_VALIDATE_BOOLEAN ),

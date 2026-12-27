@@ -13,6 +13,13 @@ function tokenConfig( int $ttl = 120, int $renewBefore = 60, string $database = 
 	return Config::fromArray( $values );
 }
 
+function tokenSecretConfig( string $secret, string $database = 'db_a' ): Config {
+	$values                        = fixtureConfig( $database );
+	$values['app']['token_secret'] = $secret;
+
+	return Config::fromArray( $values );
+}
+
 function tokenFor( Config $config, int $userId, int $expiry ): string {
 	$payload = $userId . '|' . $expiry;
 	$secret  = hash_hmac( 'sha256', $config->dbIdentity(), $config->dbPassword );
@@ -148,4 +155,25 @@ test( '到期秒不再有效，cookie 与 Bearer 来源可区分', function (): 
 		static fn ( Request $request ): ?array => Token::claimsFromRequest( $request )
 	);
 	assertFalse( Token::requestUsesBearer() );
+} );
+
+test( '独立签名密钥与数据库密码派生互不通用，切换时按配置缓存重算', function (): void {
+	$secretA = tokenSecretConfig( 'independent-secret-a' );
+	$secretB = tokenSecretConfig( 'independent-secret-b' );
+
+	Token::configure( $secretA );
+	$tokenA = Token::signToken( 11 );
+
+	Token::configure( $secretB );
+	assertSame( null, bearerClaims( $tokenA ), '不同签名密钥的令牌不能互相通过' );
+
+	Token::configure( tokenConfig() );
+	assertSame( null, bearerClaims( $tokenA ), '独立密钥签发的令牌不能被回退公式验过' );
+
+	$legacyClaims = bearerClaims( tokenFor( tokenConfig(), 11, time() + 100 ) );
+	assertSame( 11, $legacyClaims['id'] ?? null, '未配置独立密钥时仍按数据库密码派生验签' );
+
+	Token::configure( $secretA );
+	$claims = bearerClaims( $tokenA );
+	assertSame( 11, $claims['id'] ?? null, '切回原密钥应命中缓存并验过' );
 } );
