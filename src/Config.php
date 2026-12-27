@@ -46,7 +46,7 @@ final class Config {
 		$username = static::stringValue( $db, 'username', '' );
 
 		if ( $host === '' || $database === '' || $username === '' ) {
-			throw new InvalidArgumentException( '数据库配置不完整：host / database / username 均不能为空。' );
+			throw new InvalidArgumentException( 'Database configuration is incomplete: host, database and username are required.' );
 		}
 
 		$this->dbType        = static::stringValue( $db, 'type', 'mysql' );
@@ -61,14 +61,18 @@ final class Config {
 		$this->apiOnly       = (bool) ( $app['api_only'] ?? false );
 		$this->homeUrl       = rtrim( static::stringValue( $app, 'home_url', '' ), '/' );
 
-		// 缓存键前缀：命名空间加库标识派生的盐，多域名绑不同库时自动隔离。
-		// 具体后端的连接参数由后端类自己持有。
+		/**
+		 * 缓存键前缀：命名空间加库标识派生的盐，多域名绑不同库时自动隔离；
+		 * 具体后端的连接参数由后端类自己持有。
+		 */
 		$this->cacheEnabled = (bool) ( $cache['enabled'] ?? false );
 		$this->cachePrefix  = rtrim( (string) $cache['prefix'], ':' ) . ':' . substr( $this->dbIdentity(), 0, 12 ) . ':';
 		$this->cacheTtl     = (int) static::stringValue( $cache, 'ttl', '300' );
 
-		// 令牌有效期与续签阈值均可配置（秒），默认 30 天 / 7 天。阈值不小于 TTL 时
-		// 每次请求都续签，可用来测试续签链路；生产环境不要配得过大。
+		/**
+		 * 令牌有效期与续签阈值均可配置（秒），默认 30 天 / 7 天。
+		 * 阈值不小于 TTL 时每次请求都续签，可用来测试续签链路；生产环境不要配得过大。
+		 */
 		$this->tokenTtl         = max( 60, (int) static::stringValue( $app, 'token_ttl', 3600 * 24 * 30 ) );
 		$this->tokenRenewBefore = max( 60, (int) static::stringValue( $app, 'token_renew_before', 3600 * 24 * 7 ) );
 	}
@@ -85,7 +89,7 @@ final class Config {
 	/**
 	 * 从配置数组构造配置对象。
 	 *
-	 * @param array<string, mixed> $config
+	 * @param array<string, mixed> $config 原始配置数组，含 db / app / cache 三段
 	 * @return static 由数组构造的配置实例
 	 * @throws InvalidArgumentException 必填项为空时中断启动。
 	 */
@@ -108,7 +112,7 @@ final class Config {
 
 		if ( ! is_file( $path ) ) {
 			throw new RuntimeException(
-				'缺少配置文件 config.php：请复制 config-simple.php 为 config.php，并填写数据库配置。'
+				'Missing config.php: copy config-simple.php to config.php and fill in the database settings.'
 			);
 		}
 

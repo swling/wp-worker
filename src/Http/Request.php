@@ -73,7 +73,7 @@ final class Request {
 	 * @return ?string 请求头值，缺失或非标量返回 null
 	 */
 	public function getHeader( string $name ): ?string {
-		$key = 'HTTP_' . strtoupper( str_replace( '-', '_', $name ) );
+		$key   = 'HTTP_' . strtoupper( str_replace( '-', '_', $name ) );
 		$value = $_SERVER[ $key ] ?? null;
 
 		return is_scalar( $value ) ? (string) $value : null;
@@ -197,7 +197,7 @@ final class Request {
 	 * 读取整个请求体，含数组等嵌套结构（如 meta、terms）。
 	 *
 	 * getBody() 仅取标量、非标量回退默认值；需要嵌套字段时由本访问器取出整包，
-	 * 与 query() 取整包查询参数对称。返回内部数组的只读快照。
+	 * 与 getQuery() 取整包查询参数对称。返回内部数组的只读快照。
 	 *
 	 * @return array<string, mixed> 解析后的请求体
 	 */

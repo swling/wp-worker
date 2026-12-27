@@ -10,11 +10,9 @@ use Throwable;
 /**
  * 接管 PHP 自身的错误与异常，统一交给 Logger 落盘。
  *
- * 参考 wnd-frontend 的 Wnd_Error_Handler：set_error_handler 覆盖 warning / notice，
- * set_exception_handler 覆盖漏网异常，shutdown 函数补获无法捕获的致命错误。
- * 启动时安装一次即可，不随每请求重复注册；落盘路径与阈值由 Logger 内部约定。
- *
- * 与 Wnd 不同：不向响应输出错误正文，本服务的响应由 Application 统一组装。
+ * set_error_handler 覆盖 warning / notice，set_exception_handler 覆盖漏网异常，
+ * shutdown 函数补获无法捕获的致命错误。启动时安装一次即可，不随每请求重复注册；
+ * 落盘路径与阈值由 Logger 内部约定，响应由 Application 统一组装。
  */
 final class ErrorHandler {
 	/** @var array<int, int> */
@@ -38,11 +36,12 @@ final class ErrorHandler {
 	}
 
 	/**
+	 * PHP warning / notice 等：被 @ 抑制的错误不记录，其余交给 Logger 处理。
+	 *
 	 * @param int $severity 错误级别
 	 * @param string $message 错误描述
 	 * @param string $file 文件
 	 * @param int $line 行号
-	 * PHP warning / notice 等：被 @ 抑制的错误不记录，其余返回 true 交给 Logger 处理。
 	 * @return bool 是否交给 PHP 内置错误处理器继续处理
 	 */
 	public static function logPhpError( int $severity, string $message, string $file, int $line ): bool {

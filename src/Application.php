@@ -57,7 +57,7 @@ final class Application {
 	 * @throws RuntimeException 配置文件缺失时中断启动。
 	 */
 	public static function create(): static {
-		// 配置缺失或结构异常时尽早失败，避免 worker 进入请求循环后反复报错。
+		// 配置缺失或结构异常时尽早失败，不装配应用。
 		$config = Config::fromFile();
 		ErrorHandler::install( $config );
 
@@ -169,7 +169,7 @@ final class Application {
 		$isApi = static::isApiPath( $request->getPath(), $this->config->apiOnly );
 
 		try {
-			// 旧代码习惯直接引用全局 $wpdb；建连失败等异常统一走下面的兜底。
+			// 挂上全局 $wpdb 供兼容代码读取；建连失败等异常统一走下面的兜底。
 			$GLOBALS['wpdb'] = $database->wpdb();
 
 			if ( $isApi ) {

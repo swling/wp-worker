@@ -367,6 +367,8 @@ final class PageRouter {
 	 * 读取分页页码；非正整数回落第一页，超出上限直接抛 400。
 	 * 上限挡住天文页码：不生成超大 OFFSET 查询，也不让这类页码进缓存键撑大键空间。
 	 *
+	 * @param Request $request 当前请求
+	 * @return int 合法的分页页码
 	 * @throws HttpException 页码超出 MAX_PAGED 上限时抛出，由 Application 转成 400。
 	 */
 	private static function paged( Request $request ): int {

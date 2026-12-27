@@ -78,7 +78,7 @@ final class Response {
 	/**
 	 * 以不可变方式把字段级校验错误附加到 error.errors，供表单定位到具体输入。
 	 *
-	 * 仅用于错误响应；不调用时错误形状与既有约定一致。
+	 * 仅用于错误响应。
 	 *
 	 * @param array<string, string> $fieldErrors 字段名到错误消息
 	 * @return static 当前响应实例
@@ -106,10 +106,10 @@ final class Response {
 	/**
 	 * 组装统一 JSON 信封；JSON_THROW_ON_ERROR 让编码失败直接抛异常，由上层统一转 500。
 	 *
-	 * @param int $status
-	 * @param mixed $data
-	 * @param string $msg
-	 * @param array<string, mixed>|null $error
+	 * @param int $status HTTP 状态码
+	 * @param mixed $data 响应数据
+	 * @param string $msg 响应提示语
+	 * @param array<string, mixed>|null $error 错误详情，成功响应为 null
 	 * @return static 当前响应实例
 	 */
 	private static function envelope( int $status, mixed $data, string $msg, ?array $error = null ): static {
@@ -131,7 +131,7 @@ final class Response {
 	 *
 	 * 原始正文不能塞进 meta 字段，改以响应头输出，保证正文格式不被破坏。
 	 *
-	 * @param array<string, mixed> $meta
+	 * @param array<string, mixed> $meta 本次请求的统计信息
 	 * @return static 当前响应实例
 	 */
 	public function withMeta( array $meta ): static {
@@ -169,7 +169,7 @@ final class Response {
 
 	/**
 	 * 输出状态码、响应头与正文；worker 模式下每轮请求都会调用一次。
-	 * @return void 无返回值，直接输出正文并终止
+	 * @return void 无返回值，直接输出状态码、响应头与正文
 	 */
 	public function send(): void {
 		http_response_code( $this->status );

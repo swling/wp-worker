@@ -54,13 +54,13 @@ final class Router {
 		$segments = $this->parseSegments( $request->getPath() );
 
 		if ( $segments === array() ) {
-			return $this->notFound();
+			return $this->notFoundResponse();
 		}
 
 		$class = $this->findApi( $segments );
 
 		if ( $class === null ) {
-			return $this->apiNotFound( $segments );
+			return $this->apiNotFoundResponse( $segments );
 		}
 
 		return $this->invokeApi( $class, $request );
@@ -73,12 +73,12 @@ final class Router {
 	 * 逻辑错误与基础设施故障留给 Application 兜底。
 	 *
 	 * @param Request $request 当前请求
-	 * @param class-string $class
+	 * @param class-string $class 接口类名
 	 * @return Response 接口执行后的响应
 	 */
 	private function invokeApi( string $class, Request $request ): Response {
 		if ( ! $this->isValidApi( $class ) ) {
-			return $this->invalidApi();
+			return $this->invalidApiResponse();
 		}
 
 		$api = new $class( $this->database );
@@ -109,7 +109,7 @@ final class Router {
 	/**
 	 * 接口类必须继承 BaseApi，且不能是抽象类。
 	 *
-	 * @param class-string $class
+	 * @param class-string $class 待校验的接口类名
 	 * @return bool 类是否存在且为可实例化的 API 子类
 	 */
 	private function isValidApi( string $class ): bool {
@@ -236,10 +236,10 @@ final class Router {
 	// ----------------------------------------------------------------------
 
 	/**
-	 * 普通模式下路径不是 /api/ 开头，或路径没有有效路径段。
+	 * 普通模式下路径不是 /api/ 开头，或路径没有有效路径段（纯 API 站点仅后者）。
 	 * @return Response 404 响应
 	 */
-	private function notFound(): Response {
+	private function notFoundResponse(): Response {
 		return Response::error( 'not_found', 'Endpoint not found', 404 );
 	}
 
@@ -248,18 +248,18 @@ final class Router {
 	 *
 	 * 错误码 endpoint_not_found 属于对外契约，内部术语调整时保持不变。
 	 *
-	 * @param array<int, string> $segments
+	 * @param array<int, string> $segments 请求路径段
 	 * @return Response 404 接口不存在响应
 	 */
-	private function apiNotFound( array $segments ): Response {
+	private function apiNotFoundResponse( array $segments ): Response {
 		return Response::error( 'endpoint_not_found', 'Endpoint not found: ' . implode( '/', $segments ), 404 );
 	}
 
 	/**
 	 * 类存在，但不满足 BaseApi 约束。
-	 * @return Response 404 非法接口响应
+	 * @return Response 500 非法接口响应
 	 */
-	private function invalidApi(): Response {
+	private function invalidApiResponse(): Response {
 		return Response::error( 'invalid_endpoint', 'Endpoint class must extend App\\Api\\BaseApi and must not be abstract', 500 );
 	}
 }
