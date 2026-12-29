@@ -15,4 +15,6 @@ final class Posts extends Row {
 	protected string $table      = 'posts';
 	protected string $object     = 'post';
 	protected string $primaryKey = 'ID';
+
+	protected bool $persistentRowCache = true;
 }

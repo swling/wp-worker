@@ -63,7 +63,7 @@ final class Post extends QueryApi {
 	#[\Override]
 	protected function query(): array {
 		$posts = new Posts();
-		$post  = $posts->find( array( 'ID' => (int) $this->queryArgs['id'] ), static::COLUMNS );
+		$post  = $posts->find( array( 'ID' => (int) $this->queryArgs['id'] ) );
 
 		if ( ! is_array( $post ) || $post === array() ) {
 			throw HttpException::notFound( 'post_not_found', 'Post not found' );
@@ -72,6 +72,7 @@ final class Post extends QueryApi {
 			throw HttpException::forbidden( 'forbidden', 'Not allowed to read this post' );
 		}
 
-		return $post;
+		// 精确行缓存只存整行，接口层按白名单裁剪返回字段。
+		return array_intersect_key( $post, array_flip( static::COLUMNS ) );
 	}
 }

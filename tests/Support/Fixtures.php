@@ -2,6 +2,7 @@
 declare( strict_types=1 );
 
 use App\Cache\CacheBackendFactory;
+use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
 use App\Cache\RedisConnection;
 use App\Config;
@@ -40,6 +41,7 @@ function cacheFixture( string $database = 'db_a', string $prefix = 'wp_' ): Conf
 
 function resetCacheState(): void {
 	QueryCache::resetStats();
+	ObjectCache::resetRuntime();
 	RedisConnection::drop();
 	Redis::reset();
 }
