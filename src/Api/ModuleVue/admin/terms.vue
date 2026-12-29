@@ -13,16 +13,8 @@
 				:class="tax.name === currentTaxonomy ? `is-${wkr.color.primary}` : 'is-light'"
 				@click="switchTaxonomy(tax.name)">{{ tax.label }}</button>
 		</div>
-		<div class="field has-addons">
-			<div class="control is-expanded">
-				<input class="input is-small" type="text" v-model.lazy="param.search" :placeholder="i18n.search" @keyup.enter="query()">
-			</div>
-			<div class="control">
-				<button class="button is-small" :class="`is-${wkr.color.second}`" type="button" @click="query()">
-					<span class="icon"><i class="fas fa-search"></i></span>
-				</button>
-			</div>
-		</div>
+		<wkr-search-box :keyword="param.search || ''" :placeholder="i18n.search"
+			@search="update_filter('search', $event)"></wkr-search-box>
 	</div>
 
 	<div v-if="error" class="notification is-danger is-light">

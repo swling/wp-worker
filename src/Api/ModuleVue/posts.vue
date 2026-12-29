@@ -41,16 +41,8 @@
 			</span>
 		</div>
 		<!-- 搜索 -->
-		<div class="field has-addons has-addons-right mb-2">
-			<div class="control is-expanded">
-				<input class="input is-small" type="text" v-model.lazy="param.search" :placeholder="i18n.search" @keyup.enter="query()">
-			</div>
-			<div class="control">
-				<button class="button is-small" :class="`is-${wkr.color.second}`" @click="query()">
-					<span class="icon"><i class="fas fa-search"></i></span>
-				</button>
-			</div>
-		</div>
+		<wkr-search-box :keyword="param.search || ''" :placeholder="i18n.search"
+			@search="update_filter('search', $event)"></wkr-search-box>
 		<div v-for="tab in tabs" :key="tab.key" class="columns is-marginless is-vcentered is-mobile is-size-7">
 			<div class="column is-narrow">{{tab.label}}</div>
 			<div class="column tabs">

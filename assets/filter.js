@@ -122,6 +122,94 @@ const WkrPagination = {
 };
 
 /**
+ * 列表共用搜索框：搜索生效后，搜索词在 input 内变成带删除按钮的 tag，输入框清空待下次输入。
+ * 与 post-form.js 的 TagsInput 同形；搜索与清空都交回列表模块走 update_filter，保持 hash 参数环一致。
+ */
+const WkrSearchBox = {
+	props: {
+		keyword: { type: String, default: '' },
+		placeholder: { type: String, default: '' },
+	},
+	emits: ['search'],
+	data() {
+		return { input: '', pendingDelete: false };
+	},
+	watch: {
+		keyword() {
+			this.pendingDelete = false;
+		},
+	},
+	mounted() {
+		this.injectStyles();
+	},
+	template: `
+		<div class="field has-addons has-addons-right mb-2">
+			<div class="control is-expanded">
+				<div class="input is-small wkr-search-input">
+					<span class="tag mb-0" :class="[\`is-\${wkr.color.second}\`, pendingDelete ? '' : 'is-light']" v-if="keyword">
+						{{ keyword }}<a class="delete is-small" @click.prevent="clear"></a>
+					</span>
+					<input class="input is-small" type="text" v-model="input" :placeholder="placeholder" @keyup.enter="submit" @keydown="handleKeydown" @blur="handleBlur">
+				</div>
+			</div>
+			<div class="control">
+				<button class="button is-small" :class="\`is-\${wkr.color.primary}\`" type="button" @click="submit">
+					<span class="icon"><i class="fas fa-search"></i></span>
+				</button>
+			</div>
+		</div>
+	`,
+	methods: {
+		submit() {
+			const keyword = this.input.trim();
+			this.input = '';
+			this.pendingDelete = false;
+			this.$emit('search', keyword);
+		},
+		clear() {
+			this.pendingDelete = false;
+			this.$emit('search', '');
+		},
+		handleKeydown( e ) {
+			if ( e.key !== 'Backspace' || this.input !== '' || ! this.keyword ) {
+				return;
+			}
+			e.preventDefault();
+			if ( this.pendingDelete ) {
+				this.clear();
+			} else {
+				this.pendingDelete = true;
+			}
+		},
+		handleBlur() {
+			this.pendingDelete = false;
+		},
+		injectStyles() {
+			const style = document.createElement('style');
+			style.textContent = `
+.wkr-search-input {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0 0.45em;
+}
+.wkr-search-input .input {
+  border: none;
+  box-shadow: none;
+  height: auto;
+  padding: 0;
+  flex: 1;
+  min-width: 6rem;
+}
+.wkr-search-input .input:focus { outline: none; box-shadow: none; }
+.wkr-search-input .tag { display: flex; align-items: center; }
+`;
+			document.head.appendChild(style);
+		},
+	},
+};
+
+/**
  * 列表筛选基类：照搬插件 dashboard.js:173。
  *
  * hash 参数环、筛选写回、高度过渡都沿用插件写法；本项目的对齐点只有两处：
@@ -167,9 +255,9 @@ class Filter extends VueClass {
 
 	// 生命周期钩子
 	created() { }
-	// 列表模块共用分页组件，模板只写 <wkr-pagination> 标签。
+	// 列表模块共用分页与搜索组件，模板只写 <wkr-pagination> / <wkr-search-box> 标签。
 	components() {
-		return { WkrPagination: WkrPagination };
+		return { WkrPagination: WkrPagination, WkrSearchBox: WkrSearchBox };
 	}
 	computed() { }
 
