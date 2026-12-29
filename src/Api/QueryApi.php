@@ -20,7 +20,7 @@ abstract class QueryApi extends BaseApi {
 	// 默认要求登录：匿名一律 401，只有明确公开的查询接口才覆盖为 true。
 	protected bool $allowAnonymous = false;
 
-	// 默认关闭：单条查询直接查库更快；多行列表接口覆盖为 true 才进缓存层。
+	// 默认关闭：查询缓存按表代际失效，只给多行列表接口开启；单条身份等值读走行级精确持久缓存。
 	protected bool $cacheEnabled = false;
 
 	/** 查询类按需创建的缓存实例，非查询接口不持有。 */
@@ -129,8 +129,8 @@ abstract class QueryApi extends BaseApi {
 	/**
 	 * 需要缓存的查询类返回本接口依赖的表名（不含 wp_ 前缀）。
 	 *
-	 * 默认返回空数组表示不缓存：主键单条查询直接查库比走 Redis 更快，
-	 * 因此单条查询类无需覆盖本方法；列表等较重的查询才覆盖并声明依赖表。
+	 * 默认返回空数组表示不走查询缓存：该层按表代际失效、命中需两次 Redis 往返，
+	 * 适合列表等较重查询；单条身份等值读由 Table 子类的行级精确持久缓存承担。
 	 *
 	 * @return array<int, string>
 	 */

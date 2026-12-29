@@ -15,7 +15,7 @@ use function maybe_unserialize;
  * GET /api/query/admin/option?name=site_title
  *
  * 按选项名读取一个站点选项，供设置页回填。选项可能包含敏感配置，
- * 因此只给管理员读取；单条主键式查询不走缓存。
+ * 因此只给管理员读取；单条主键式查询不走查询缓存。
  */
 final class Option extends QueryApi {
 	/**

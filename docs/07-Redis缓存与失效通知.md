@@ -37,8 +37,8 @@ loader 用同一份参数执行。因此 `pre_query` 对参数的改写——包
 自动进键，不同筛选不会命中同一份结果。代价是命中缓存时仍会跑一次 `pre_query` 以确定键，
 但只执行这一个钩子，不查库、不跑 `results`、不做预热。
 需要缓存的查询类通过覆盖 `cacheTables()` 显式声明依赖的表名，表名不带 `wp_` 前缀；
-不声明则默认返回空数组，该接口不走缓存。单条查询按主键直接查库比走 Redis 更快，
-因此单条接口与详情页都不缓存。
+不声明则默认返回空数组，该接口不走查询缓存。该层按表代际失效、命中需两次 Redis 往返，
+且该表任何写入都会使全部条目失效，因此只用于列表等较重查询；单条身份等值读改用第 7 节的行级精确持久缓存。
 
 依赖表按"缓存条目实际含什么"声明：
 
@@ -72,11 +72,12 @@ loader 用同一份参数执行。因此 `pre_query` 对参数的改写——包
 前台归档与首页走 `ContentResolver::getPostsForTerm()` / `getPostsForHome()`：拼出查询参数后先
 `resolveArgs()` 拿最终参数，用它算键（`method` 仅隔离归档与首页入口），命中直接把含 meta /
 terms 与缩略图 / 浏览量快照的结果交给模板，未命中才执行 `queryResolved()` 与
-`attachRelatedData()` 并回填。详情页单条查询不走缓存。
+`attachRelatedData()` 并回填。详情页单条查询不走查询缓存。
 
 只有成功返回的数组会被缓存。查不到资源时抛出的 `HttpException` 不写入缓存，
-下次请求仍会重新查库。默认不缓存的接口（单条查询等）始终直接查库，响应的
-`meta.cache` 为 `none`；进了缓存层但无可缓存表或 TTL 非正数时为 `skipped`。
+下次请求仍会重新查库。默认不缓存的接口始终不走查询缓存，响应的 `meta.cache`
+为 `none`；进了缓存层但无可缓存表或 TTL 非正数时为 `skipped`。这两个值只反映查询缓存层，
+表开启行级精确持久缓存时仍可能出现。
 
 `meta.cache` 用单个值说明本次请求的缓存情况，取值固定为六个：
 
@@ -123,8 +124,8 @@ require '/path/to/wp-worker/bootstrap.php';
 
 - 表名只做 `trim()`，空字符串抛 `InvalidArgumentException`；不设表名白名单，
   不校验表名格式，也不按表名做语义映射。
-- 递增 `gen:table:表名`，该表的所有缓存失效。没有行级代际：单条查询不走缓存，
-  不需要按记录 ID 区分失效粒度。
+- 递增 `gen:table:表名`，该表的所有查询缓存失效。查询缓存没有行级代际；
+  行级精确持久缓存的失效由 `Row` 写库时按身份键逐条删除，见第 7 节。
 - 每次调用通过后端递增代际键，独立 PHP 进程退出时连接自然释放。
 - 写入失败时只记录错误日志，不中断调用方流程；旧缓存靠 TTL 过期。
 
@@ -164,6 +165,8 @@ require '/path/to/wp-worker/bootstrap.php';
 
 代价是单行写前要读旧行（优先复用请求内缓存）、批量写需 SCAN 整组清空且清空失败时旧条目留待 TTL；TTL 取 `cache.ttl`，非正不写。性能对比可直接看 debug 模式的 `meta.queries` 与 `meta.duration`。
 
+单次低并发下，主键或索引命中的数据库查询延迟并不输 Redis；但高并发吞吐的瓶颈在 MySQL 连接、SQL 解析与引擎竞争，热行命中精确层只需一次 Redis GET。实测单个 id 查 `posts`（`/api/query/post?id=1`）：开启精确层并发约 4w，直查数据库约 3.5w。因此读多写少的热点表建议开启精确层；该层不计入 `meta.cache`，`meta.cache` 仍为 `skipped` 或 `none`。
+
 ## 8. 验证方式
 
 自动化回归：`php tests/run.php`（已加载 phpredis 扩展时用 `php -n tests/run.php`）。
@@ -176,7 +179,7 @@ require '/path/to/wp-worker/bootstrap.php';
 第二次：hit
 ```
 
-单条接口 `/api/query/post?id=1` 始终为 `skipped`，不读写缓存。
+单条接口 `/api/query/post?id=1` 的 `meta.cache` 始终为 `none`（`QueryCache` 未介入）；若 `posts` 开启了行级精确持久缓存，该请求仍会读写精确层。
 前台归档 `/category/news` 与首页 `/` 的列表查询复用同一套缓存与失效机制，无需单独失效。
 
 调用失效方法后再次请求列表接口：
