@@ -5,6 +5,7 @@ namespace App\DB;
 
 use App\Cache\Invalidator;
 use App\Cache\ObjectCache;
+use App\Cache\RowObjectCache;
 use InvalidArgumentException;
 use Medoo\Medoo;
 use function apply_filters;
@@ -17,11 +18,13 @@ use function do_action;
  * - 表名不含前缀，Medoo 按当前连接的 prefix 自动补，多域名各走自己的库；
  * - 读方法 find() / select()（含 get / getBy）有请求内读缓存：键为表名 + 条件 + 列，
  *   同一请求内相同读不再查库。失效精度分两档：主键等值的单行读只随该行变化，写库
- *   命中该主键时精确清掉（借鉴 wnd WPDB_Row_Cache::clean_row_cache，仅请求内，不
- *   持久化）；其余条件读对全表内容敏感（改任何行、插入、删除都可能改写结果），本表
- *   任何写库都清；批量写无法定位主键时整表清空。列表查询的持久缓存仍由 QueryApi
- *   按表代际统一处理；写库成功后同时清空 ObjectCache 的请求内缓存，避免
- *   PostDataLoader 等批量预取值留在同请求后续读取中；
+ *   命中该主键时精确清掉（借鉴 wnd WPDB_Row_Cache::clean_row_cache）；其余条件读对
+ *   全表内容敏感（改任何行、插入、删除都可能改写结果），本表任何写库都清；批量写
+ *   无法定位主键时整表清空。列表查询的持久缓存仍由 QueryApi 按表代际统一处理；
+ *   子类开启 $persistentRowCache 后，主键及 $uniqueKeys 声明的身份等值读另由
+ *   RowObjectCache 提供行级精确持久缓存，写库时按旧行反推键逐条删除（批量写退回
+ *   整组清空）；写库成功后同时清空 ObjectCache 的请求内缓存，避免 PostDataLoader
+ *   等批量预取值留在同请求后续读取中；
  * - 写操作用 Medoo 的条件数组一次执行，不为逐行触发钩子反复查询。
  *
  * 子类只需声明 $table / $object / $primaryKey / $required，必要时覆写校验方法。
@@ -56,6 +59,17 @@ abstract class Row {
 	 */
 	protected array $uniqueKeys = array();
 
+	/**
+	 * 是否启用行级精确持久缓存（对齐 wnd WPDB_Row_Cache::$object_cache_fields）。
+	 * 启用后主键与 $uniqueKeys 声明的身份等值读写入 RowObjectCache，写库时按旧行反推键
+	 * 逐条删除；与请求内 RequestRowCache 并存。
+	 * 只有字段组合真正唯一、且写路径能正确清理的表才开启。
+	 */
+	protected bool $persistentRowCache = false;
+
+	/** @var ?RowObjectCache 行级精确持久缓存；未启用时为 null */
+	private ?RowObjectCache $rowObjectCache = null;
+
 	/** @var array<int, string> */
 	protected array $required = array();
 
@@ -64,6 +78,14 @@ abstract class Row {
 	public function __construct() {
 		global $wpdb;
 		$this->db = $wpdb->medoo();
+
+		if ( $this->persistentRowCache ) {
+			$identityFields = $this->uniqueKeys;
+			if ( $this->primaryKey !== '' ) {
+				array_unshift( $identityFields, $this->primaryKey );
+			}
+			$this->rowObjectCache = new RowObjectCache( $this->table, $identityFields );
+		}
 	}
 
 	// ------------------------------------------------------------------
@@ -120,6 +142,16 @@ abstract class Row {
 			return $cached['result'];
 		}
 
+		// 精确持久层只缓存全列、身份等值的单行读；命中后回填请求内层。
+		if ( $columns === null && $this->rowObjectCache !== null ) {
+			$persistent = $this->rowObjectCache->get( $where );
+			if ( $persistent !== null ) {
+				$identity = RequestRowCache::readIdentity( $where, $persistent, $this->primaryKey, $this->uniqueKeys );
+				RequestRowCache::set( $this->table, $cacheKey, $persistent, $identity['ids'], $identity['uniq'] );
+				return $persistent;
+			}
+		}
+
 		$rowData = $this->db->get( $this->table, $columns ?? '*', $where );
 		$rowData = is_array( $rowData ) && $rowData !== array() ? $rowData : null;
 
@@ -129,6 +161,13 @@ abstract class Row {
 		$identity = RequestRowCache::readIdentity( $where, $rowData, $this->primaryKey, $this->uniqueKeys );
 
 		RequestRowCache::set( $this->table, $cacheKey, $rowData, $identity['ids'], $identity['uniq'] );
+		if ( $columns !== null ) {
+			return $rowData;
+		}
+
+		if ( $this->rowObjectCache !== null && $rowData !== null ) {
+			$this->rowObjectCache->set( $where, $rowData );
+		}
 
 		return $rowData;
 	}
@@ -279,6 +318,7 @@ abstract class Row {
 		}
 
 		do_action( "wkr_before_{$this->object}_update", $data, $where );
+		$oldRow    = $this->loadOldRowForCache( $where );
 		$statement = $this->db->update( $this->table, $data, $where );
 		if ( $statement === null ) {
 			return 0;
@@ -288,6 +328,8 @@ abstract class Row {
 		if ( $affected > 0 ) {
 			Invalidator::invalidate( $this->table );
 			RequestRowCache::flush( $this->table, $this->affectedRowId( $where ), $data );
+			$newRow = is_array( $oldRow ) ? array_merge( $oldRow, $data ) : array();
+			$this->invalidateRowObjectCache( $oldRow, $newRow, $affected );
 			ObjectCache::resetRuntime();
 			do_action( "wkr_after_{$this->object}_updated", $where, $data, $affected );
 		}
@@ -308,7 +350,8 @@ abstract class Row {
 			return 0;
 		}
 
-		$updates = array();
+		$identityWhere = $where;
+		$updates       = array();
 		foreach ( $data as $column => $value ) {
 			$this->assertColumnName( (string) $column );
 			$updates[ $column ] = Medoo::raw( '<' . $column . '> + ' . sprintf( '%.3f', (float) $value ) );
@@ -320,6 +363,7 @@ abstract class Row {
 		}
 
 		do_action( "wkr_before_{$this->object}_update", $data, $where );
+		$oldRow    = $this->loadOldRowForCache( $identityWhere );
 		$statement = $this->db->update( $this->table, $updates, $where );
 		if ( $statement === null ) {
 			return 0;
@@ -330,6 +374,7 @@ abstract class Row {
 			Invalidator::invalidate( $this->table );
 			// 原子加减只改数值列，不产生或消灭行，也不触碰唯一键，反查无需写入值。
 			RequestRowCache::flush( $this->table, $this->affectedRowId( $where ), array() );
+			$this->invalidateRowObjectCache( $oldRow, array(), $affected );
 			ObjectCache::resetRuntime();
 			do_action( "wkr_after_{$this->object}_updated", $where, $data, $affected );
 		}
@@ -351,6 +396,7 @@ abstract class Row {
 		}
 
 		do_action( "wkr_before_{$this->object}_delete", $where );
+		$oldRow    = $this->loadOldRowForCache( $where );
 		$statement = $this->db->delete( $this->table, $where );
 		if ( $statement === null ) {
 			return 0;
@@ -360,6 +406,7 @@ abstract class Row {
 		if ( $affected > 0 ) {
 			Invalidator::invalidate( $this->table );
 			RequestRowCache::flush( $this->table, $this->affectedRowId( $where ), array() );
+			$this->invalidateRowObjectCache( $oldRow, array(), $affected );
 			ObjectCache::resetRuntime();
 			do_action( "wkr_after_{$this->object}_deleted", $where, $affected );
 		}
@@ -373,6 +420,50 @@ abstract class Row {
 	 */
 	private function affectedRowId( array $where ): ?int {
 		return RequestRowCache::affectedRowId( $where, $this->primaryKey );
+	}
+
+	/**
+	 * 写前读取受影响行的旧值，供精确持久缓存反推身份键。
+	 * 先复用请求内整行读缓存，未命中才查库；只有写条件能定位单行时才取旧行，
+	 * 批量写返回 null 交由写后整组清空兜底。同请求内写库均经 Row 并失效请求内层，
+	 * 因此缓存的旧行与库一致。
+	 * @param array<string, mixed> $where 写条件
+	 * @return ?array<string, mixed> 旧行；未启用精确层、无法定位单行或未命中返回 null
+	 */
+	private function loadOldRowForCache( array $where ): ?array {
+		if ( $this->rowObjectCache === null || ! $this->rowObjectCache->matchesIdentity( $where ) ) {
+			return null;
+		}
+
+		$cacheKey = RequestRowCache::key( 'row', $where, null );
+		$cached   = RequestRowCache::get( $this->table, $cacheKey );
+		if ( $cached !== null ) {
+			$oldRow = $cached['result'];
+			return is_array( $oldRow ) && $oldRow !== array() ? $oldRow : null;
+		}
+
+		$oldRow = $this->db->get( $this->table, '*', $where );
+		return is_array( $oldRow ) && $oldRow !== array() ? $oldRow : null;
+	}
+
+	/**
+	 * 精确持久缓存的写后失效：能定位旧行时按身份逐键删除，否则整组清空兜底。
+	 * @param ?array<string, mixed> $oldRow 写前读到的旧行
+	 * @param array<string, mixed> $newRow 合并写入值后的新行；无新行时为空数组
+	 * @param int $affected 受影响行数
+	 * @return void 无返回值
+	 */
+	private function invalidateRowObjectCache( ?array $oldRow, array $newRow, int $affected ): void {
+		if ( $this->rowObjectCache === null || $affected <= 0 ) {
+			return;
+		}
+
+		if ( $oldRow === null ) {
+			$this->rowObjectCache->flush();
+			return;
+		}
+
+		$this->rowObjectCache->deleteIdentityKeys( $oldRow, $newRow );
 	}
 
 	// ------------------------------------------------------------------

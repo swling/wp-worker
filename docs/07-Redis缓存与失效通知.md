@@ -1,7 +1,7 @@
 # Redis 查询缓存与失效方法
 
 本项目为查询类 API 与前端归档 / 首页列表提供可选的 Redis 缓存，并对外暴露一个本地 PHP 失效方法。
-缓存只加速列表查询（公开列表接口、前台归档与首页）；单条主键查询直接查库更快，不走缓存。
+查询缓存只加速列表查询（公开列表接口、前台归档与首页）；单条主键查询不走查询缓存（行级精确持久缓存见第 7 节）。
 缓存什么时候失效由调用方决定，本项目不监听 WordPress 钩子，也不提供 HTTP 通知接口。
 业务代码不直接访问 Redis：对象缓存、查询缓存、限流与健康探测统一经 `CacheBackendFactory` 取后端，
 默认实现为 RedisBackend。
@@ -154,7 +154,17 @@ require '/path/to/wp-worker/bootstrap.php';
 
 `QueryCache::$meta` 仍是静态属性：Application 不持有 QueryCache 实例，只能靠静态入口读写 `meta.cache`，由每请求 `resetStats()` 重置。当前同步 worker 下不会串请求；若改为协程 / 异步 worker，必须改成请求级实例状态。
 
-## 7. 验证方式
+## 7. 行级精确持久缓存
+
+需要行级精确失效的表，在对应 Table 子类声明 `protected bool $persistentRowCache = true;`，身份字段沿用主键与 `$uniqueKeys`。
+
+启用后，主键与 `$uniqueKeys` 声明的身份等值全列读由 `RowObjectCache` 写入 `ObjectCache`（组 `row:表名`），写库前读旧行、写后按旧行与新行反推每个身份字段组合对应的全部缓存键并逐条删除。批量写无法定位旧行时整组清空兜底；指定列读与非身份读不进本层。该层与请求内 `RequestRowCache` 并存；列表查询仍由 `QueryCache` 按表代际失效。
+
+只有字段组合真正唯一、且所有写库都经 `Row` 的表才开启；绕过 `Row` 直接改库不会触发精确删除。
+
+代价是单行写前要读旧行（优先复用请求内缓存）、批量写需 SCAN 整组清空且清空失败时旧条目留待 TTL；TTL 取 `cache.ttl`，非正不写。性能对比可直接看 debug 模式的 `meta.queries` 与 `meta.duration`。
+
+## 8. 验证方式
 
 自动化回归：`php tests/run.php`（已加载 phpredis 扩展时用 `php -n tests/run.php`）。
 测试不需要数据库和真实 Redis，覆盖跨域名缓存隔离、代际失效、失败降级与失效方法行为。
