@@ -34,4 +34,34 @@ final class TermTaxonomy extends Row {
 			)
 		);
 	}
+
+	/**
+	 * 按分类法一次 JOIN 取回关联行与 terms 行的组合数据，按名称升序。
+	 * 列表与父级下拉共用这份结果，避免逐条查 terms 表。
+	 *
+	 * @param string $taxonomy 分类法名
+	 * @return array<int, array<string, mixed>> 含 term_taxonomy_id / term_id / name / slug / description / parent / count
+	 */
+	public function selectWithTerms( string $taxonomy ): array {
+		$rows = $this->db->select(
+			'term_taxonomy',
+			array( '[><]terms' => array( 'term_id' => 'term_id' ) ),
+			array(
+				'term_taxonomy.term_taxonomy_id',
+				'term_taxonomy.term_id',
+				'term_taxonomy.taxonomy',
+				'term_taxonomy.description',
+				'term_taxonomy.parent',
+				'term_taxonomy.count',
+				'terms.name',
+				'terms.slug',
+			),
+			array(
+				'term_taxonomy.taxonomy' => $taxonomy,
+				'ORDER'                  => array( 'terms.name' => 'ASC' ),
+			)
+		);
+
+		return is_array( $rows ) ? $rows : array();
+	}
 }

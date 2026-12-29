@@ -225,4 +225,15 @@ return array(
 	'Mail'         => '邮件',
 	'Affiliate'    => '推广',
 	'Optimization' => '优化',
+
+	// 分类项管理模块（src/Api/Module/Admin/Terms.php、TermForm.php）
+	'Add new term'                                        => '新增分类项',
+	'Count'                                               => '数量',
+	'Delete this term?'                                   => '确认删除该分类项？',
+	'Delete this term? Its children will move up one level.' => '确认删除该分类项？其子项将上移一级。',
+	'Description'                                         => '描述',
+	'Edit term'                                           => '编辑分类项',
+	'No terms found'                                      => '暂无分类项',
+	'None'                                                => '无',
+	'Parent'                                              => '父级',
 );

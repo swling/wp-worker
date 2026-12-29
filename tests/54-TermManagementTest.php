@@ -1,0 +1,370 @@
+<?php
+declare( strict_types=1 );
+
+use App\Api\Module\Admin\TermForm;
+use App\Api\Module\Admin\Terms as TermsModule;
+use App\Auth\Auth;
+use App\Auth\Token;
+use App\Config;
+use App\DB\Database;
+use App\DB\RequestRowCache;
+use App\DB\Table\TermRelationships;
+use App\DB\Table\Terms;
+use App\DB\Table\TermTaxonomy;
+use App\DB\Table\Wpdb;
+use App\Frontend\DashboardMenu;
+use App\Http\Request;
+use App\Router;
+use App\Service\TermHierarchy;
+
+/**
+ * 管理端分类项管理：query/admin/terms、query/admin/term-options、
+ * action/admin/insert-term|update-term|delete-term 与 admin/terms、admin/term-form 模块。
+ */
+
+/**
+ * 构造含管理员、作者与层级/非层级分类项的内存库夹具。
+ *
+ * @return array{0: Config, 1: Database, 2: Wpdb}
+ */
+function termMgmtFixture(): array {
+	RequestRowCache::reset();
+	\App\Cache\ObjectCache::resetRuntime();
+
+	$values = fixtureConfig();
+	$values['db']['type']       = 'sqlite';
+	$values['db']['database']   = ':memory:';
+	$values['cache']['enabled'] = false;
+
+	$config = Config::fromArray( $values );
+	Token::configure( $config );
+	Auth::configure( $config );
+
+	$database = new Database( $config );
+	$medoo    = $database->connection();
+
+	$wpdb            = new Wpdb( $medoo, 'wp_', 'utf8mb4' );
+	$GLOBALS['wpdb'] = $wpdb;
+	wp_cache_flush_runtime();
+	RequestRowCache::reset();
+
+	$medoo->exec( 'CREATE TABLE wp_users (
+		ID INTEGER PRIMARY KEY, user_login TEXT DEFAULT "", user_nicename TEXT DEFAULT "",
+		user_email TEXT DEFAULT "", user_url TEXT DEFAULT "", user_registered TEXT DEFAULT "",
+		user_pass TEXT DEFAULT "", user_activation_key TEXT DEFAULT "", display_name TEXT DEFAULT ""
+	)' );
+	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_terms ( term_id INTEGER PRIMARY KEY, name TEXT, slug TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_term_taxonomy (
+		term_taxonomy_id INTEGER PRIMARY KEY, term_id INTEGER, taxonomy TEXT,
+		description TEXT DEFAULT "", parent INTEGER DEFAULT 0, count INTEGER DEFAULT 0
+	)' );
+	$medoo->exec( 'CREATE TABLE wp_term_relationships ( object_id INTEGER, term_taxonomy_id INTEGER, PRIMARY KEY ( object_id, term_taxonomy_id ) )' );
+
+	$medoo->insert( 'users', array( 'ID' => 90, 'user_login' => 'root', 'user_email' => 'root@example.com' ) );
+	$medoo->insert( 'users', array( 'ID' => 7, 'user_login' => 'alice', 'user_email' => 'alice@example.com' ) );
+	$medoo->insert( 'usermeta', array( 'user_id' => 90, 'meta_key' => 'wp_capabilities', 'meta_value' => serialize( array( 'administrator' => true ) ) ) );
+	$medoo->insert( 'usermeta', array( 'user_id' => 7, 'meta_key' => 'wp_capabilities', 'meta_value' => serialize( array( 'author' => true ) ) ) );
+
+	$terms = array(
+		array( 10, 'Music', 'music' ),
+		array( 11, 'Jazz', 'jazz' ),
+		array( 12, 'Bebop', 'bebop' ),
+		array( 13, 'Rock', 'rock' ),
+		array( 20, 'Featured', 'featured' ),
+	);
+	foreach ( $terms as $term ) {
+		$medoo->insert( 'terms', array( 'term_id' => $term[0], 'name' => $term[1], 'slug' => $term[2] ) );
+	}
+
+	$relations = array(
+		array( 100, 10, 'category', 0, 2 ),
+		array( 101, 11, 'category', 10, 1 ),
+		array( 102, 12, 'category', 11, 0 ),
+		array( 103, 13, 'category', 0, 1 ),
+		array( 200, 20, 'post_tag', 0, 3 ),
+	);
+	foreach ( $relations as $relation ) {
+		$medoo->insert( 'term_taxonomy', array(
+			'term_taxonomy_id' => $relation[0],
+			'term_id'          => $relation[1],
+			'taxonomy'         => $relation[2],
+			'parent'           => $relation[3],
+			'count'            => $relation[4],
+		) );
+	}
+	$medoo->insert( 'term_relationships', array( 'object_id' => 1, 'term_taxonomy_id' => 101 ) );
+
+	return array( $config, $database, $wpdb );
+}
+
+/**
+ * 以指定身份 dispatch 一个接口并返回响应信封。
+ *
+ * @param array{0: Config, 1: Database, 2: Wpdb} $fixture   夹具
+ * @param string                                 $method    HTTP 方法
+ * @param string                                 $uri       请求路径
+ * @param array<string, mixed>                   $params    请求参数
+ * @param ?int                                   $asUserId  登录用户 ID，null 表示匿名
+ * @return array<string, mixed> 响应信封
+ */
+function termMgmtApi( array $fixture, string $method, string $uri, array $params = array(), ?int $asUserId = 90 ): array {
+	$backupServer = $_SERVER;
+	$backupGet    = $_GET;
+	$backupPost   = $_POST;
+	$backupCookie = $_COOKIE;
+
+	$_SERVER['REQUEST_METHOD'] = $method;
+	$_SERVER['REQUEST_URI']    = $uri;
+	unset( $_SERVER['CONTENT_TYPE'], $_SERVER['HTTP_ORIGIN'], $_SERVER['HTTP_REFERER'], $_SERVER['HTTP_AUTHORIZATION'] );
+	$_GET    = array();
+	$_POST   = array();
+	$_COOKIE = array();
+	if ( $method === 'GET' ) {
+		$_GET = $params;
+	} else {
+		$_POST = $params;
+	}
+	if ( $asUserId !== null ) {
+		$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . Token::signToken( $asUserId );
+	}
+
+	try {
+		useConfig( $fixture[0] );
+		$request = Request::fromGlobals();
+		Auth::clearCurrentUser();
+		Auth::resolveUser( $request, $fixture[1] );
+		$response = ( new Router( $fixture[1] ) )->dispatch( $request );
+
+		$level = error_reporting( 0 );
+		ob_start();
+		$response->send();
+		$raw = (string) ob_get_clean();
+		error_reporting( $level );
+
+		$decoded = json_decode( $raw, true );
+
+		return is_array( $decoded ) ? $decoded : array();
+	} finally {
+		$_SERVER = $backupServer;
+		$_GET    = $backupGet;
+		$_POST   = $backupPost;
+		$_COOKIE = $backupCookie;
+	}
+}
+
+test( 'query/admin/terms：层级分类按父子顺序输出 depth，支持搜索、分页与分类法切换', static function (): void {
+	$fixture = termMgmtFixture();
+	$body    = termMgmtApi( $fixture, 'GET', '/api/query/admin/terms', array( 'taxonomy' => 'category' ) );
+
+	assertSame( 200, $body['status'] );
+	assertSame( 'category', $body['data']['taxonomy'] );
+	assertTrue( $body['data']['hierarchical'] );
+	assertSame( 4, $body['data']['total'] );
+	assertSame( array( 'Music', 'Jazz', 'Bebop', 'Rock' ), array_column( $body['data']['items'], 'name' ) );
+	assertSame( array( 0, 1, 2, 0 ), array_column( $body['data']['items'], 'depth' ) );
+
+	$paged = termMgmtApi( $fixture, 'GET', '/api/query/admin/terms', array(
+		'taxonomy' => 'category',
+		'number'   => 2,
+		'paged'    => 2,
+	) );
+	assertSame( array( 'Bebop', 'Rock' ), array_column( $paged['data']['items'], 'name' ) );
+	assertFalse( $paged['data']['has_more'] );
+
+	$search = termMgmtApi( $fixture, 'GET', '/api/query/admin/terms', array(
+		'taxonomy' => 'category',
+		'search'   => 'bebop',
+	) );
+	assertSame( array( 'Bebop' ), array_column( $search['data']['items'], 'name' ) );
+	assertSame( 0, $search['data']['items'][0]['depth'], '搜索时平铺输出' );
+
+	$tag = termMgmtApi( $fixture, 'GET', '/api/query/admin/terms', array( 'taxonomy' => 'post_tag' ) );
+	assertSame( array( 'Featured' ), array_column( $tag['data']['items'], 'name' ) );
+	assertFalse( $tag['data']['hierarchical'] );
+} );
+
+test( 'query/admin/terms：匿名 401、非管理员 403、未知分类法与非法分页 400', static function (): void {
+	$fixture = termMgmtFixture();
+
+	assertSame( 401, termMgmtApi( $fixture, 'GET', '/api/query/admin/terms', array( 'taxonomy' => 'category' ), null )['status'] );
+	assertSame( 403, termMgmtApi( $fixture, 'GET', '/api/query/admin/terms', array( 'taxonomy' => 'category' ), 7 )['status'] );
+	assertSame( 400, termMgmtApi( $fixture, 'GET', '/api/query/admin/terms', array( 'taxonomy' => 'unknown' ) )['status'] );
+	assertSame( 400, termMgmtApi( $fixture, 'GET', '/api/query/admin/terms', array( 'taxonomy' => 'category', 'paged' => 'x' ) )['status'] );
+	assertSame( 400, termMgmtApi( $fixture, 'GET', '/api/query/admin/terms', array( 'taxonomy' => 'category', 'number' => 101 ) )['status'] );
+} );
+
+test( 'query/admin/term-options：层级下拉支持 exclude_tree 排除自身及后代，非层级返回空', static function (): void {
+	$fixture = termMgmtFixture();
+	$body    = termMgmtApi( $fixture, 'GET', '/api/query/admin/term-options', array( 'taxonomy' => 'category' ) );
+
+	assertSame( 200, $body['status'] );
+	assertSame( array( 10, 11, 12, 13 ), array_column( $body['data']['options'], 'term_id' ) );
+	assertSame( array( 0, 1, 2, 0 ), array_column( $body['data']['options'], 'depth' ) );
+	assertSame( array( 100, 101, 102, 103 ), array_column( $body['data']['options'], 'term_taxonomy_id' ) );
+
+	$excluded = termMgmtApi( $fixture, 'GET', '/api/query/admin/term-options', array(
+		'taxonomy'     => 'category',
+		'exclude_tree' => 11,
+	) );
+	assertSame( array( 10, 13 ), array_column( $excluded['data']['options'], 'term_id' ), '排除 Jazz 及其子项 Bebop' );
+
+	$flat = termMgmtApi( $fixture, 'GET', '/api/query/admin/term-options', array( 'taxonomy' => 'post_tag' ) );
+	assertSame( array(), $flat['data']['options'] );
+
+	assertSame( 401, termMgmtApi( $fixture, 'GET', '/api/query/admin/term-options', array( 'taxonomy' => 'category' ), null )['status'] );
+	assertSame( 403, termMgmtApi( $fixture, 'GET', '/api/query/admin/term-options', array( 'taxonomy' => 'category' ), 7 )['status'] );
+	assertSame( 400, termMgmtApi( $fixture, 'GET', '/api/query/admin/term-options', array( 'taxonomy' => 'category', 'exclude_tree' => 'x' ) )['status'] );
+} );
+
+test( 'action/admin/insert-term：新建支持 parent，拒绝非法父级与非层级分类的 parent', static function (): void {
+	$fixture = termMgmtFixture();
+	$body    = termMgmtApi( $fixture, 'POST', '/api/action/admin/insert-term', array(
+		'term' => array( 'taxonomy' => 'category', 'name' => 'Fusion', 'parent' => 10, 'description' => ' Style ' ),
+	) );
+
+	assertSame( 200, $body['status'] );
+	$newId = (int) $body['data']['term_taxonomy_id'];
+	assertSame( 10, ( new TermTaxonomy() )->get( $newId )['parent'] );
+	assertSame( 'Style', ( new TermTaxonomy() )->get( $newId )['description'] );
+
+	assertSame( 400, termMgmtApi( $fixture, 'POST', '/api/action/admin/insert-term', array(
+		'term' => array( 'taxonomy' => 'category', 'name' => 'Orphan', 'parent' => 999 ),
+	) )['status'] );
+	assertSame( 400, termMgmtApi( $fixture, 'POST', '/api/action/admin/insert-term', array(
+		'term' => array( 'taxonomy' => 'post_tag', 'name' => 'Bad Tag', 'parent' => 10 ),
+	) )['status'] );
+	assertSame( 422, termMgmtApi( $fixture, 'POST', '/api/action/admin/insert-term', array(
+		'term' => array( 'taxonomy' => 'category', 'name' => 'Bad Parent', 'parent' => 'abc' ),
+	) )['status'] );
+	assertSame( 401, termMgmtApi( $fixture, 'POST', '/api/action/admin/insert-term', array(
+		'term' => array( 'taxonomy' => 'category', 'name' => 'Anon' ),
+	), null )['status'] );
+	assertSame( 403, termMgmtApi( $fixture, 'POST', '/api/action/admin/insert-term', array(
+		'term' => array( 'taxonomy' => 'category', 'name' => 'Author' ),
+	), 7 )['status'] );
+	assertSame( 422, termMgmtApi( $fixture, 'POST', '/api/action/admin/insert-term', array(
+		'term' => array( 'taxonomy' => 'category' ),
+	) )['status'] );
+	assertSame( 6, ( new TermTaxonomy() )->count(), '失败请求不写入关联行' );
+} );
+
+test( 'action/admin/update-term：编辑 parent 支持换父与置顶，拒绝层级环', static function (): void {
+	$fixture = termMgmtFixture();
+
+	// Music(10) ← Jazz(11) ← Bebop(12)：把 Music 挂到 Bebop 下会形成环。
+	$cycle = termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
+		'term' => array( 'term_taxonomy_id' => 100, 'parent' => 12 ),
+	) );
+	assertSame( 400, $cycle['status'], '不得把父级设为自己的后代' );
+	assertSame( 0, ( new TermTaxonomy() )->get( 100 )['parent'] );
+
+	$body = termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
+		'term' => array( 'term_taxonomy_id' => 102, 'parent' => 13 ),
+	) );
+	assertSame( 200, $body['status'] );
+	assertSame( 13, ( new TermTaxonomy() )->get( 102 )['parent'] );
+
+	assertSame( 200, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
+		'term' => array( 'term_taxonomy_id' => 102, 'parent' => 0 ),
+	) )['status'] );
+	assertSame( 0, ( new TermTaxonomy() )->get( 102 )['parent'] );
+
+	assertSame( 422, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
+		'term' => array( 'term_taxonomy_id' => 102, 'parent' => 'bad' ),
+	) )['status'] );
+	assertSame( 400, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
+		'term' => array( 'term_taxonomy_id' => 999, 'name' => 'Missing' ),
+	) )['status'] );
+	assertSame( 401, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
+		'term' => array( 'term_taxonomy_id' => 102, 'name' => 'Anon' ),
+	), null )['status'] );
+	assertSame( 403, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
+		'term' => array( 'term_taxonomy_id' => 102, 'name' => 'Author' ),
+	), 7 )['status'] );
+} );
+
+test( 'action/admin/delete-term：删除父项时子项上移一级并清理关联', static function (): void {
+	$fixture = termMgmtFixture();
+	$body    = termMgmtApi( $fixture, 'POST', '/api/action/admin/delete-term', array(
+		'term' => array( 'term_taxonomy_id' => 101 ),
+	) );
+
+	assertSame( 200, $body['status'] );
+	assertSame( null, ( new TermTaxonomy() )->get( 101 ) );
+	assertSame( null, ( new Terms() )->get( 11 ) );
+	assertSame( 10, ( new TermTaxonomy() )->get( 102 )['parent'], 'Bebop 上移到 Music 下' );
+	assertSame( array(), ( new TermRelationships() )->select( array( 'term_taxonomy_id' => 101 ) ) );
+
+	assertSame( 422, termMgmtApi( $fixture, 'POST', '/api/action/admin/delete-term', array(
+		'term' => array(),
+	) )['status'] );
+	assertSame( 400, termMgmtApi( $fixture, 'POST', '/api/action/admin/delete-term', array(
+		'term' => array( 'term_taxonomy_id' => 999 ),
+	) )['status'] );
+	assertSame( 401, termMgmtApi( $fixture, 'POST', '/api/action/admin/delete-term', array(
+		'term' => array( 'term_taxonomy_id' => 102 ),
+	), null )['status'] );
+	assertSame( 403, termMgmtApi( $fixture, 'POST', '/api/action/admin/delete-term', array(
+		'term' => array( 'term_taxonomy_id' => 102 ),
+	), 7 )['status'] );
+} );
+
+test( 'admin/terms 与 admin/term-form 模块：菜单、鉴权、module_data 与模板接线', static function (): void {
+	$fixture = termMgmtFixture();
+
+	assertTrue( in_array( TermsModule::class, DashboardMenu::coreClasses(), true ), 'terms 模块已进入核心菜单清单' );
+	assertSame( 'Terms', TermsModule::getMenuConfig()['label'] );
+	assertSame( 'admin', TermsModule::getMenuConfig()['role'] );
+
+	$body = termMgmtApi( $fixture, 'GET', '/api/module/admin/terms', array( 'taxonomy' => 'category' ) );
+	assertSame( 200, $body['status'] );
+	$structure = $body['data']['structure'];
+	assertTrue( str_contains( $structure, 'var module_data = ' ) );
+	assertTrue( str_contains( $structure, '"taxonomy":"category"' ) );
+	assertTrue( str_contains( $structure, '"hierarchical":true' ) );
+	assertTrue( str_contains( $structure, "#vue-terms-app" ) );
+	assertTrue( str_contains( $structure, "wkr_query('admin/term-options'" ) );
+	assertTrue( str_contains( $structure, "wkr_query('admin/terms'" ) );
+	assertTrue( str_contains( $structure, 'requestId' ), '列表查询有并发请求防串' );
+	assertTrue( str_contains( $structure, "wkr_action('admin/insert-term'" ) );
+	assertTrue( str_contains( $structure, "wkr_action('admin/delete-term'" ) );
+	assertTrue( str_contains( $structure, "wkr_ajax_modal('admin/term-form'" ) );
+	assertTrue( str_contains( $structure, 'wkr_mount_vue' ) );
+
+	$form = termMgmtApi( $fixture, 'GET', '/api/module/admin/term-form', array( 'term_taxonomy_id' => 101 ) );
+	assertSame( 200, $form['status'] );
+	$formStructure = $form['data']['structure'];
+	assertTrue( str_contains( $formStructure, '"parent":10' ) );
+	assertTrue( str_contains( $formStructure, '"term_id":11' ) );
+	assertTrue( str_contains( $formStructure, '"taxonomy_label":"分类"' ) );
+	assertTrue( str_contains( $formStructure, '"editTerm":"编辑分类项"' ) );
+	assertTrue( str_contains( $formStructure, 'exclude_tree' ) );
+	assertTrue( str_contains( $formStructure, "wkr_action('admin/update-term'" ) );
+	assertTrue( str_contains( $formStructure, 'wkr_mount_vue' ) );
+
+	assertSame( 401, termMgmtApi( $fixture, 'GET', '/api/module/admin/terms', array(), null )['status'] );
+	assertSame( 403, termMgmtApi( $fixture, 'GET', '/api/module/admin/terms', array(), 7 )['status'] );
+	assertSame( 401, termMgmtApi( $fixture, 'GET', '/api/module/admin/term-form', array( 'term_taxonomy_id' => 101 ), null )['status'] );
+	assertSame( 403, termMgmtApi( $fixture, 'GET', '/api/module/admin/term-form', array( 'term_taxonomy_id' => 101 ), 7 )['status'] );
+	assertSame( 422, termMgmtApi( $fixture, 'GET', '/api/module/admin/term-form', array() )['status'] );
+	assertSame( 404, termMgmtApi( $fixture, 'GET', '/api/module/admin/term-form', array( 'term_taxonomy_id' => 999 ) )['status'] );
+} );
+
+test( '分类项层级编排与查询层不注册钩子、不直写 SQL', static function (): void {
+	$files = array(
+		'Service/TermHierarchy.php',
+		'Api/Query/Admin/Terms.php',
+		'Api/Query/Admin/TermOptions.php',
+		'Api/Module/Admin/Terms.php',
+		'Api/Module/Admin/TermForm.php',
+	);
+	foreach ( $files as $rel ) {
+		$source = (string) file_get_contents( WKR_ROOT . '/src/' . $rel );
+		assertTrue( ! str_contains( $source, 'add_action(' ) && ! str_contains( $source, 'add_filter(' ), $rel . ' 不注册钩子' );
+		assertTrue( ! str_contains( $source, '->query(' ), $rel . ' 不裸写 SQL' );
+	}
+
+	$hierarchy = new TermHierarchy( array() );
+	assertSame( array(), $hierarchy->order(), '空行列表返回空数组' );
+} );

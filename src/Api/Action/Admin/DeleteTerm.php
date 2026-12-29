@@ -7,7 +7,6 @@ use App\Api\Action\Admin\ActionApiTermAdmin;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Service\TermService;
-use InvalidArgumentException;
 
 /**
  * POST /api/action/admin/delete-term
@@ -26,12 +25,10 @@ final class DeleteTerm extends ActionApiTermAdmin {
 	 */
 	#[\Override]
 	protected function parseData( Request $request ): void {
-		$id = $this->getTermTaxonomyId( $this->getTermFields( $request ) );
-		if ( $id <= 0 ) {
+		$this->id = $this->getTermTaxonomyId( $request );
+		if ( $this->id <= 0 ) {
 			throw HttpException::validationError( array( 'term' => 'term.term_taxonomy_id is required' ) );
 		}
-
-		$this->id = $id;
 	}
 
 	/**
@@ -40,11 +37,7 @@ final class DeleteTerm extends ActionApiTermAdmin {
 	 */
 	#[\Override]
 	protected function execute(): array {
-		try {
-			( new TermService() )->delete( $this->id );
-		} catch ( InvalidArgumentException $e ) {
-			throw HttpException::badRequest( 'term_not_found', 'Term taxonomy not found' );
-		}
+		( new TermService() )->delete( $this->id );
 
 		return array( 'term_taxonomy_id' => $this->id );
 	}

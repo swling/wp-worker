@@ -8,76 +8,80 @@ use App\Http\HttpException;
 use App\Http\Request;
 use App\Schema\Taxonomies;
 use App\Service\TermService;
-use InvalidArgumentException;
 
 /**
  * POST /api/action/admin/update-term
  *
  * 更新分类项：请求体 { term: { term_taxonomy_id, name, slug, taxonomy, parent, description } }。
- * 权限由管理员动作基类裁决，目标存在性由 TermService 写入时裁决；未带字段保持原值。
+ * parent 为父项的 term_id（WP 语义）；权限由管理员动作基类裁决，
+ * 目标存在性与父级合法性由 TermService 裁决；未带字段保持原值。
  */
 final class UpdateTerm extends ActionApiTermAdmin {
-	/** @var int 目标 term 关联行 ID */
-	private int $id = 0;
-
-	/** @var array<string, mixed> 待更新字段，交 TermService */
-	private array $data = array();
+	private int $id              = 0;
+	private ?string $taxonomy    = null;
+	private ?string $name        = null;
+	private ?string $slug        = null;
+	private ?int $parent         = null;
+	private ?string $description = null;
 
 	/**
-	 * 解析并校验 term 字段，写入属性。
+	 * 解析并校验 term 字段，写入具名属性。
 	 * @param Request $request 当前请求
 	 * @return void 无返回值，字段不合法抛 400 / 422
 	 */
 	#[\Override]
 	protected function parseData( Request $request ): void {
-		$fields = $this->getTermFields( $request );
-		$id     = $this->getTermTaxonomyId( $fields );
-		if ( $id <= 0 ) {
+		$this->id = $this->getTermTaxonomyId( $request );
+		if ( $this->id <= 0 ) {
 			throw HttpException::validationError( array( 'term' => 'term.term_taxonomy_id is required' ) );
 		}
 
-		$this->id = $id;
-		$data = array();
+		$fields   = $this->getTermFields( $request );
+		$hasField = false;
 
 		if ( array_key_exists( 'taxonomy', $fields ) ) {
-			$taxonomy = $this->getTextField( $fields, 'taxonomy' );
+			$taxonomy = $this->getTextValue( $fields['taxonomy'] );
 			if ( $taxonomy === '' ) {
 				throw HttpException::validationError( array( 'taxonomy' => 'taxonomy cannot be empty' ) );
 			}
 			if ( ! Taxonomies::has( $taxonomy ) ) {
 				throw HttpException::badRequest( 'unknown_taxonomy', 'Unknown taxonomy' );
 			}
-			$data['taxonomy'] = $taxonomy;
+			$this->taxonomy = $taxonomy;
+			$hasField       = true;
 		}
 
 		if ( array_key_exists( 'name', $fields ) ) {
-			$name = $this->getTextField( $fields, 'name' );
+			$name = $this->getTextValue( $fields['name'] );
 			if ( $name === '' ) {
 				throw HttpException::validationError( array( 'name' => 'name cannot be empty' ) );
 			}
-			$data['name'] = $name;
+			$this->name = $name;
+			$hasField   = true;
 		}
 
 		if ( array_key_exists( 'slug', $fields ) ) {
-			$slug = $this->getTextField( $fields, 'slug' );
+			$slug = $this->getTextValue( $fields['slug'] );
 			if ( $slug === '' ) {
 				throw HttpException::validationError( array( 'slug' => 'slug cannot be empty' ) );
 			}
-			$data['slug'] = $slug;
+			$this->slug = $slug;
+			$hasField   = true;
 		}
 
 		if ( array_key_exists( 'parent', $fields ) ) {
-			$data['parent'] = is_numeric( $fields['parent'] ) ? (int) $fields['parent'] : 0;
-		}
-		if ( array_key_exists( 'description', $fields ) ) {
-			$data['description'] = $this->getTextField( $fields, 'description' );
+			$this->parent = $this->getParentId( $request );
+			$hasField     = true;
 		}
 
-		if ( $data === array() ) {
+		if ( array_key_exists( 'description', $fields ) ) {
+			$this->description = $this->getTextValue( $fields['description'] );
+			$hasField          = true;
+		}
+
+		if ( ! $hasField ) {
 			throw HttpException::validationError( array( 'term' => 'At least one term field is required' ) );
 		}
-
-		$this->data = $data;
 	}
 
 	/**
@@ -86,11 +90,24 @@ final class UpdateTerm extends ActionApiTermAdmin {
 	 */
 	#[\Override]
 	protected function execute(): array {
-		try {
-			( new TermService() )->update( $this->id, $this->data );
-		} catch ( InvalidArgumentException $e ) {
-			throw HttpException::badRequest( 'term_not_found', 'Term taxonomy not found' );
+		$data = array();
+		if ( $this->taxonomy !== null ) {
+			$data['taxonomy'] = $this->taxonomy;
 		}
+		if ( $this->name !== null ) {
+			$data['name'] = $this->name;
+		}
+		if ( $this->slug !== null ) {
+			$data['slug'] = $this->slug;
+		}
+		if ( $this->parent !== null ) {
+			$data['parent'] = $this->parent;
+		}
+		if ( $this->description !== null ) {
+			$data['description'] = $this->description;
+		}
+
+		( new TermService() )->update( $this->id, $data );
 
 		return array( 'term_taxonomy_id' => $this->id );
 	}

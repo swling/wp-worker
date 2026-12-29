@@ -12,6 +12,8 @@ use RuntimeException;
 
 /**
  * 分类项写入服务：term 行与 term_taxonomy 行一次建立，删除时清理关联。
+ *
+ * term_taxonomy.parent 存父项的 term_id（WP 语义），与名称、别名分属两张表。
  */
 final class TermService extends AbstractService {
 	/**
@@ -32,6 +34,7 @@ final class TermService extends AbstractService {
 			throw new InvalidArgumentException( 'taxonomy and name are required' );
 		}
 		$this->requireDeclaredTaxonomy( $taxonomy );
+		$this->requireValidParent( $parent, $taxonomy, 0 );
 
 		// slug 缺省取名称，清洗后按同分类法去重。
 		$slug = $this->sanitizeSlug( $slug === '' ? $name : $slug );
@@ -127,7 +130,7 @@ final class TermService extends AbstractService {
 	}
 
 	/**
-	 * 更新分类项名称、别名与分类法。
+	 * 更新分类项名称、别名、分类法、父级与描述；所有字段先校验再落库。
 	 *
 	 * @param int                  $termTaxonomyId term_taxonomy_id
 	 * @param array<string, mixed> $data           待更新字段
@@ -141,52 +144,53 @@ final class TermService extends AbstractService {
 
 		$termId   = (int) $relation['term_id'];
 		$taxonomy = (string) $relation['taxonomy'];
-		$terms    = new Terms();
-		$affected = 0;
-
-		// 分类法单独改：换新分类法后，slug 去重也按新分类法校验。
 		if ( array_key_exists( 'taxonomy', $data ) ) {
 			$taxonomy = $this->normalizeText( $data['taxonomy'] );
 			if ( $taxonomy === '' ) {
 				throw new InvalidArgumentException( 'taxonomy cannot be empty' );
 			}
 			$this->requireDeclaredTaxonomy( $taxonomy );
-			$affected += $termTaxonomies->update( array( 'taxonomy' => $taxonomy ), array( 'term_taxonomy_id' => $termTaxonomyId ) );
 		}
 
-		// term_taxonomy 的其它字段：父级与描述。
+		// 父级按最终分类法校验，禁止把父级设为自身或自己的后代。
 		$taxonomyData = array();
 		if ( array_key_exists( 'parent', $data ) ) {
-			$taxonomyData['parent'] = $this->normalizeInteger( $data['parent'] );
+			$parent = $this->normalizeInteger( $data['parent'] );
+			$this->requireValidParent( $parent, $taxonomy, $termId );
+			$taxonomyData['parent'] = $parent;
 		}
 		if ( array_key_exists( 'description', $data ) ) {
 			$taxonomyData['description'] = $this->normalizeText( $data['description'] );
 		}
+
+		$termData = array();
+		if ( array_key_exists( 'name', $data ) ) {
+			$termData['name'] = $this->normalizeText( $data['name'] );
+		}
+		if ( array_key_exists( 'slug', $data ) ) {
+			$slug = $this->sanitizeSlug( (string) $data['slug'] );
+			if ( $slug === '' ) {
+				throw new InvalidArgumentException( 'slug is required' );
+			}
+			$termData['slug'] = $this->buildUniqueTermSlug( $slug, $taxonomy, $termTaxonomyId );
+		}
+
+		$affected = 0;
+		if ( $taxonomy !== (string) $relation['taxonomy'] ) {
+			$affected += $termTaxonomies->update( array( 'taxonomy' => $taxonomy ), array( 'term_taxonomy_id' => $termTaxonomyId ) );
+		}
 		if ( $taxonomyData !== array() ) {
 			$affected += $termTaxonomies->update( $taxonomyData, array( 'term_taxonomy_id' => $termTaxonomyId ) );
 		}
-
-		// terms 表的名称与别名：别名按当前分类法去重。
-		if ( array_key_exists( 'name', $data ) || array_key_exists( 'slug', $data ) ) {
-			$termData = array();
-			if ( array_key_exists( 'name', $data ) ) {
-				$termData['name'] = $this->normalizeText( $data['name'] );
-			}
-			if ( array_key_exists( 'slug', $data ) ) {
-				$slug = $this->sanitizeSlug( (string) $data['slug'] );
-				if ( $slug === '' ) {
-					throw new InvalidArgumentException( 'slug is required' );
-				}
-				$termData['slug'] = $this->buildUniqueTermSlug( $slug, $taxonomy, $termTaxonomyId );
-			}
-			$affected += $terms->update( $termData, array( 'term_id' => $termId ) );
+		if ( $termData !== array() ) {
+			$affected += ( new Terms() )->update( $termData, array( 'term_id' => $termId ) );
 		}
 
 		return $affected;
 	}
 
 	/**
-	 * 删除分类项及其对象关联，无其它分类法共用时一并删除 term 行。
+	 * 删除分类项及其对象关联，层级分类的子项上移一级，无其它分类法共用时一并删除 term 行。
 	 *
 	 * @param int $termTaxonomyId term_taxonomy_id
 	 * @return int 删除的 term_taxonomy 行数
@@ -196,8 +200,17 @@ final class TermService extends AbstractService {
 		$relation       = $termTaxonomies->get( $termTaxonomyId );
 		$this->requireExistingRelation( $relation );
 
-		// 先删对象关联与 term_taxonomy 行，再检查 term 行是否还被其它分类法共用。
-		$termId = (int) $relation['term_id'];
+		$termId   = (int) $relation['term_id'];
+		$taxonomy = (string) $relation['taxonomy'];
+
+		// 对齐 wp_delete_term：删除父项时，其子项的 parent 改为父项的 parent。
+		if ( Taxonomies::isHierarchical( $taxonomy ) ) {
+			$termTaxonomies->update(
+				array( 'parent' => (int) $relation['parent'] ),
+				array( 'taxonomy' => $taxonomy, 'parent' => $termId )
+			);
+		}
+
 		( new TermRelationships() )->deleteByTermTaxonomy( $termTaxonomyId );
 		$affected = $termTaxonomies->delete( array( 'term_taxonomy_id' => $termTaxonomyId ) );
 
@@ -246,6 +259,61 @@ final class TermService extends AbstractService {
 		if ( ! Taxonomies::has( $taxonomy ) ) {
 			throw new InvalidArgumentException( 'unknown taxonomy' );
 		}
+	}
+
+	/**
+	 * 校验父项：层级分类法才允许父级，父项须在同分类法下存在，且不能是自身或后代。
+	 * 对齐 wp_insert_term / wp_update_term 的 missing_parent 与 edit-tag-form 的 exclude_tree 约束。
+	 *
+	 * @param int    $parent   父项 term_id，0 表示顶级
+	 * @param string $taxonomy 分类法名
+	 * @param int    $termId   当前项的 term_id，新建时为 0
+	 * @return void 不合法时抛 400 可转换的参数异常
+	 */
+	private function requireValidParent( int $parent, string $taxonomy, int $termId ): void {
+		if ( $parent < 0 ) {
+			throw new InvalidArgumentException( 'parent must be a non-negative integer' );
+		}
+		if ( $parent === 0 ) {
+			return;
+		}
+		if ( ! Taxonomies::isHierarchical( $taxonomy ) ) {
+			throw new InvalidArgumentException( 'parent is not allowed for non-hierarchical taxonomy' );
+		}
+		if ( ( new TermTaxonomy() )->getByTermAndTaxonomy( $parent, $taxonomy ) === null ) {
+			throw new InvalidArgumentException( 'Parent term does not exist' );
+		}
+		if ( $termId > 0 && $this->isDescendantOf( $parent, $termId, $taxonomy ) ) {
+			throw new InvalidArgumentException( 'A term cannot be its own parent or descendant' );
+		}
+	}
+
+	/**
+	 * 沿祖先链判断候选父项是否归属于当前项的子树，防止形成层级环。
+	 *
+	 * @param int    $candidateParentId 候选父项 term_id
+	 * @param int    $termId            当前项 term_id
+	 * @param string $taxonomy          分类法名
+	 * @return bool 候选父项是自身或后代返回 true
+	 */
+	private function isDescendantOf( int $candidateParentId, int $termId, string $taxonomy ): bool {
+		$table   = new TermTaxonomy();
+		$visited = array();
+		$current = $candidateParentId;
+
+		while ( $current > 0 && ! isset( $visited[ $current ] ) ) {
+			if ( $current === $termId ) {
+				return true;
+			}
+			$visited[ $current ] = true;
+			$row                 = $table->getByTermAndTaxonomy( $current, $taxonomy );
+			if ( $row === null ) {
+				return false;
+			}
+			$current = (int) $row['parent'];
+		}
+
+		return false;
 	}
 
 	/**

@@ -577,26 +577,44 @@ test( 'PostService 的 terms 分组只保留归属该分类法的 ID', function 
 	assertSame( array( $categoryId ), $ids );
 } );
 
-test( 'TermService 创建与更新支持 parent 与 description', function (): void {
+test( 'TermService 创建与更新支持 parent 与 description，并校验父级与层级环', function (): void {
 	serviceFixture();
-	$service = new TermService();
+	$service        = new TermService();
+	$termTaxonomies = new TermTaxonomy();
+
+	$parentA        = $termTaxonomies->get( $service->create( array( 'taxonomy' => 'category', 'name' => 'Parent A' ) ) );
+	$parentB        = $termTaxonomies->get( $service->create( array( 'taxonomy' => 'category', 'name' => 'Parent B' ) ) );
+	$parentAId      = (int) $parentA['term_id'];
+	$parentBId      = (int) $parentB['term_id'];
+
+	assertThrows( InvalidArgumentException::class, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => 'Bad', 'parent' => 999 ) ) );
+	assertThrows( InvalidArgumentException::class, fn () => $service->create( array( 'taxonomy' => 'post_tag', 'name' => 'Bad Tag', 'parent' => $parentAId ) ) );
 
 	$id = $service->create(
 		array(
 			'taxonomy'    => 'category',
 			'name'        => 'Child',
-			'parent'      => '5',
+			'parent'      => (string) $parentAId,
 			'description' => ' Desc ',
 		)
 	);
-	$relation = ( new TermTaxonomy() )->get( $id );
-	assertSame( 5, $relation['parent'] );
+	$relation = $termTaxonomies->get( $id );
+	assertSame( $parentAId, $relation['parent'] );
 	assertSame( 'Desc', $relation['description'] );
 
-	$service->update( $id, array( 'parent' => 9, 'description' => ' New ' ) );
-	$updated = ( new TermTaxonomy() )->get( $id );
-	assertSame( 9, $updated['parent'] );
+	assertThrows( InvalidArgumentException::class, fn () => $service->update( $id, array( 'parent' => (int) $relation['term_id'] ) ) );
+
+	$service->update( $id, array( 'parent' => $parentBId, 'description' => ' New ' ) );
+	$updated = $termTaxonomies->get( $id );
+	assertSame( $parentBId, $updated['parent'] );
 	assertSame( 'New', $updated['description'] );
+
+	// 子项挂在 Parent B 下时，把 Parent B 设为该子项的后代形成环须被拒绝。
+	assertThrows( InvalidArgumentException::class, fn () => $service->update( $parentBId, array( 'parent' => (int) $relation['term_id'] ) ) );
+
+	// 删除父项时，子项 parent 上移一级，对齐 wp_delete_term。
+	$service->delete( $parentB['term_taxonomy_id'] );
+	assertSame( $parentB['parent'], $termTaxonomies->get( $id )['parent'] );
 } );
 
 test( 'SocialLogin 经 UserService 建用户并写齐角色与头像', function (): void {
