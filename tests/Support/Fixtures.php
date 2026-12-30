@@ -1,10 +1,10 @@
 <?php
 declare( strict_types=1 );
 
-use App\Cache\CacheBackendFactory;
+use App\Cache\Backend\CacheBackendFactory;
 use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
-use App\Cache\RedisConnection;
+use App\Cache\Backend\RedisConnection;
 use App\Config;
 
 /**

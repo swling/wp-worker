@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-use App\Cache\RedisConnection;
+use App\Cache\Backend\RedisConnection;
 use App\Config;
 
 test( '不同域名绑定不同库时库标识与缓存前缀同时隔离', function (): void {

@@ -3,6 +3,8 @@ declare( strict_types=1 );
 
 namespace App\Cache;
 
+use App\Cache\Backend\CacheBackendException;
+use App\Cache\Backend\CacheBackendFactory;
 use App\Logging\Logger;
 use InvalidArgumentException;
 

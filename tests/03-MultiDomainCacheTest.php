@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 use App\Cache\GenerationKeys;
 use App\Cache\QueryCache;
-use App\Cache\RedisConnection;
+use App\Cache\Backend\RedisConnection;
 use App\Config;
 
 test( '域名指向不同 Redis 时各持一条连接，切回时复用', function (): void {

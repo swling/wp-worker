@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-use App\Cache\CacheBackendFactory;
+use App\Cache\Backend\CacheBackendFactory;
 use App\Cache\Invalidator;
 use App\Cache\ObjectCache;
 use App\Config;

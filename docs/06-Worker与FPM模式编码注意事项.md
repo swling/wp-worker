@@ -106,7 +106,7 @@ FPM 下每个请求结束时 PHP 会销毁所有变量、释放内存、断开�
 
     worker 下的风险：每请求建连浪费资源；Redis 短暂不可用不应让查询接口 500。
 
-    本项目处理：`src/Cache/QueryCache.php`、`RedisConnection.php`、`RedisFactory.php`。连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 共用；`resetStats()` 每请求只重置命中状态。Redis 异常时本次请求绕过缓存直接查库，并丢弃共享连接供下次重试。
+    本项目处理：`src/Cache/QueryCache.php`、`Backend/RedisConnection.php`、`Backend/RedisFactory.php`。连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 共用；`resetStats()` 每请求只重置命中状态。Redis 异常时本次请求绕过缓存直接查库，并丢弃共享连接供下次重试。
 
 ## 3. 关键实现说明
 

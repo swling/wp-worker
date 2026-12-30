@@ -4,7 +4,7 @@ declare( strict_types=1 );
 namespace App;
 
 use App\Auth\Token;
-use App\Cache\CacheBackendFactory;
+use App\Cache\Backend\CacheBackendFactory;
 use App\Cache\QueryCache;
 use App\DB\Database;
 use App\Frontend\PageRouter;

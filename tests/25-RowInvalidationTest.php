@@ -1,8 +1,8 @@
 <?php
 declare( strict_types=1 );
 
-use App\Cache\CacheBackend;
-use App\Cache\CacheBackendFactory;
+use App\Cache\Backend\CacheBackend;
+use App\Cache\Backend\CacheBackendFactory;
 use App\Cache\GenerationKeys;
 use App\DB\LoggedMedoo;
 use App\DB\Table\Posts;

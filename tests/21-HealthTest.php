@@ -1,9 +1,9 @@
 <?php
 declare( strict_types=1 );
 
-use App\Cache\CacheBackend;
-use App\Cache\CacheBackendException;
-use App\Cache\CacheBackendFactory;
+use App\Cache\Backend\CacheBackend;
+use App\Cache\Backend\CacheBackendException;
+use App\Cache\Backend\CacheBackendFactory;
 use App\Config;
 use App\DB\Database;
 use App\Http\Request;

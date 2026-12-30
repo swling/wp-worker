@@ -1,13 +1,13 @@
 <?php
 declare( strict_types=1 );
 
-use App\Cache\CacheBackend;
-use App\Cache\CacheBackendException;
-use App\Cache\CacheBackendFactory;
+use App\Cache\Backend\CacheBackend;
+use App\Cache\Backend\CacheBackendException;
+use App\Cache\Backend\CacheBackendFactory;
 use App\Cache\GenerationKeys;
 use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
-use App\Cache\RedisConnection;
+use App\Cache\Backend\RedisConnection;
 use App\Config;
 use App\Http\HttpException;
 use App\Http\RateLimiter;

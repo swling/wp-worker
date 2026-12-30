@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\Cache;
+namespace App\Cache\Backend;
 
 /**
  * 持久化缓存后端契约。

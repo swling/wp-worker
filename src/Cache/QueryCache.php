@@ -3,6 +3,9 @@ declare( strict_types=1 );
 
 namespace App\Cache;
 
+use App\Cache\Backend\CacheBackend;
+use App\Cache\Backend\CacheBackendException;
+use App\Cache\Backend\CacheBackendFactory;
 use App\Cache\ObjectCache;
 use App\Logging\Logger;
 use JsonException;

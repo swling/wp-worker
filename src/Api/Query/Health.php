@@ -5,8 +5,8 @@ namespace App\Api\Query;
 
 use App\Api\QueryApi;
 use App\Application;
-use App\Cache\CacheBackendException;
-use App\Cache\CacheBackendFactory;
+use App\Cache\Backend\CacheBackendException;
+use App\Cache\Backend\CacheBackendFactory;
 use App\Http\Request;
 use Throwable;
 

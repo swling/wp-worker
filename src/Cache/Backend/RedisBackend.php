@@ -1,8 +1,11 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\Cache;
+namespace App\Cache\Backend;
 
+use App\Cache\Backend\CacheBackend;
+use App\Cache\Backend\CacheBackendException;
+use App\Cache\Backend\RedisConnection;
 use Redis;
 use RedisException;
 

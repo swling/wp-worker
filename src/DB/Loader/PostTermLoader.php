@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace App\DB\Loader;
 
-use App\Cache\CacheBackendFactory;
+use App\Cache\Backend\CacheBackendFactory;
 use App\Cache\Invalidator;
 use App\Cache\ObjectCache;
 use App\DB\Table\Wpdb;

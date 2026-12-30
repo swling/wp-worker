@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace App\DB\Loader;
 
-use App\Cache\CacheBackendFactory;
+use App\Cache\Backend\CacheBackendFactory;
 use App\Cache\ObjectCache;
 use App\DB\Row;
 use App\DB\Rows;

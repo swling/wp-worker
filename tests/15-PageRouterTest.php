@@ -4,7 +4,7 @@ declare( strict_types=1 );
 use App\Application;
 use App\Auth\Auth;
 use App\Auth\Token;
-use App\Cache\CacheBackendFactory;
+use App\Cache\Backend\CacheBackendFactory;
 use App\Cache\Invalidator;
 use App\Cache\QueryCache;
 use App\Config;

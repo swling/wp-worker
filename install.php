@@ -1,7 +1,7 @@
 <?php
 declare( strict_types=1 );
 
-use App\Cache\CacheBackendFactory;
+use App\Cache\Backend\CacheBackendFactory;
 use App\Config;
 use App\DB\Database;
 use App\Install\Installer;

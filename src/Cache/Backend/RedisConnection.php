@@ -1,8 +1,9 @@
 <?php
 declare( strict_types=1 );
 
-namespace App\Cache;
+namespace App\Cache\Backend;
 
+use App\Cache\Backend\RedisFactory;
 use App\Config;
 use Redis;
 use function apply_filters;

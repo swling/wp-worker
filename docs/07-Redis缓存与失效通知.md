@@ -15,7 +15,7 @@
 - `ttl`：基础生存时间（秒），默认 `300`；设为 `0` 或负数时关闭查询缓存（不读不写，直接查库）。
 
 Redis 连接参数不在配置里：默认 `127.0.0.1:6379`、空密码、0 号库，写在
-`src/Cache/RedisConnection.php` 的 `DEFAULT_PARAMS` 中。少数环境需要非默认值时，
+`src/Cache/Backend/RedisConnection.php` 的 `DEFAULT_PARAMS` 中。少数环境需要非默认值时，
 在 `default-hooks.php` 挂 `wkr_redis_connection_params`：第一参数是默认参数数组，
 第二参数是当前 `Config`（`acceptedArgs=2`），返回最终参数；返回非数组时沿用默认值。
 覆盖值参与连接标识计算，因此不同参数会各持一条连接。
