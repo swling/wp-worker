@@ -86,26 +86,19 @@ function wkr_get_term_link( array $term ): string {
 }
 
 /**
- * 把 meta 值列表转成可直接展示的字符串。
+ * 把 meta 值转成可直接展示的字符串。
  *
- * 标量按原值输出，多个值用逗号连接，数组或对象用 JSON，便于展示序列化 meta。
+ * 标量按原值输出，数组或对象用 JSON，便于展示序列化 meta。
  *
- * @param array<int, mixed> $values meta_key 对应的值列表
+ * @param mixed $value meta_key 对应的值
  * @return string 可直接放进 HTML 的字符串
  */
-function wkr_meta_value( array $values ): string {
-	$parts = array();
-
-	foreach ( $values as $value ) {
-		if ( is_scalar( $value ) ) {
-			$parts[] = (string) $value;
-			continue;
-		}
-
-		$parts[] = (string) json_encode( $value, JSON_UNESCAPED_UNICODE );
+function wkr_meta_value( mixed $value ): string {
+	if ( is_scalar( $value ) ) {
+		return (string) $value;
 	}
 
-	return implode( ', ', $parts );
+	return (string) json_encode( $value, JSON_UNESCAPED_UNICODE );
 }
 
 /**

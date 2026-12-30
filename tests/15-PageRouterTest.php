@@ -303,11 +303,11 @@ test( 'post 编辑深链用 GET 参数且带面板绝对路径', function (): vo
 	assertSame( '/dashboard?module=post/post-form&post_id=12', wkr_get_post_edit_url( 12 ) );
 } );
 
-test( 'meta 值列表可展示标量、多值与数组', function (): void {
-	assertSame( 'blue', wkr_meta_value( array( 'blue' ) ) );
-	assertSame( 'blue, red', wkr_meta_value( array( 'blue', 'red' ) ) );
-	assertSame( '{"a":1}', wkr_meta_value( array( array( 'a' => 1 ) ) ) );
-	assertSame( '', wkr_meta_value( array() ) );
+test( 'meta 值可展示标量、数组与对象', function (): void {
+	assertSame( 'blue', wkr_meta_value( 'blue' ) );
+	assertSame( '10', wkr_meta_value( 10 ) );
+	assertSame( '{"a":1}', wkr_meta_value( array( 'a' => 1 ) ) );
+	assertSame( '{"a":1}', wkr_meta_value( (object) array( 'a' => 1 ) ) );
 } );
 
 test( 'id 类型只接受 id，草稿与 post_name 形式按 404', function (): void {

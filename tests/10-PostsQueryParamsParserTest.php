@@ -126,7 +126,7 @@ test( 'PostsQueryParamsParser：搜索词 false 不被当成布尔开关', stati
 		assertSame( array(), $false['data']['items'] );
 
 		$cacheOff = postsApiResponse( array( 'post__in' => '1', 'update_post_meta_cache' => 'false' ) );
-		assertSame( array( 'color' => array( 'blue' ), 'price' => array( '10' ) ), $cacheOff['data']['items'][0]['meta'] );
+		assertSame( array( 'color' => 'blue', 'price' => '10' ), $cacheOff['data']['items'][0]['meta'] );
 	} finally {
 		remove_filter( 'wkr_posts_public_meta', $allow );
 	}
@@ -234,7 +234,7 @@ test( 'Posts 接口：白名单决定公开哪些 meta，缓存开关不影响�
 		postsQueryFixture();
 
 		$item = postsApiResponse( array( 'post__in' => '1' ) )['data']['items'][0];
-		assertSame( array( 'color' => array( 'blue' ) ), $item['meta'] );
+		assertSame( array( 'color' => 'blue' ), $item['meta'] );
 		assertSame( array( 'category' => array(
 			array( 'term_id' => 10, 'name' => 'News', 'slug' => 'news', 'id' => 10 ),
 			array( 'term_id' => 11, 'name' => 'Featured', 'slug' => 'featured', 'id' => 11 ),

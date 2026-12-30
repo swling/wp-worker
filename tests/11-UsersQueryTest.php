@@ -223,7 +223,7 @@ test( 'UsersQuery：批量预取 usermeta 与缓存开关', static function (): 
 	assertSame( 2, $after - $before, 'users、usermeta 各一条 SQL' );
 
 	$reads = $wpdb->medoo()->queryCount();
-	assertSame( array( 'locale' => array( 'zh_CN' ), 'level' => array( '5' ) ), $query->attachMeta( $rows )[0]['meta'] );
+	assertSame( array( 'locale' => 'zh_CN', 'level' => '5' ), $query->attachMeta( $rows )[0]['meta'] );
 	assertSame( $reads, $wpdb->medoo()->queryCount(), '预取命中后不再查库' );
 
 	// 关闭开关后跳过预取，读取端按 user 单查回填，输出仍是全量 meta。
@@ -232,7 +232,7 @@ test( 'UsersQuery：批量预取 usermeta 与缓存开关', static function (): 
 	$before      = $wpdb->medoo()->queryCount();
 	$noCacheRows = $query->query( array( 'posts_per_page' => -1, 'order' => 'ASC', 'update_user_meta_cache' => false ) );
 	assertSame( $before + 1, $wpdb->medoo()->queryCount(), '关闭预取只查 users' );
-	assertSame( array( 'locale' => array( 'zh_CN' ), 'level' => array( '5' ) ), $query->attachMeta( $noCacheRows )[0]['meta'] );
+	assertSame( array( 'locale' => 'zh_CN', 'level' => '5' ), $query->attachMeta( $noCacheRows )[0]['meta'] );
 	assertSame( $before + 4, $wpdb->medoo()->queryCount(), '3 个 user 各单查一次回填' );
 } );
 
@@ -292,12 +292,12 @@ test( 'MetaDataLoader：全量读取、批量预取与单个回填', static func
 	assertSame( $before + 1, $wpdb->medoo()->queryCount(), '批量预取一条 IN 查询' );
 
 	$reads = $wpdb->medoo()->queryCount();
-	assertSame( array( 'locale' => array( 'zh_CN' ), 'level' => array( '5' ) ), $loader->getMeta( 7 ), '返回全量 meta，白名单在 API 出口收窄' );
+	assertSame( array( 'locale' => 'zh_CN', 'level' => '5' ), $loader->getMeta( 7 ), '返回全量 meta，白名单在 API 出口收窄' );
 	assertSame( 'zh_CN', $loader->getMeta( 7, 'locale' ) );
 	assertSame( '5', $loader->getMeta( 7, 'level' ), 'level 可读，不再受白名单限制' );
 	assertSame( $reads, $wpdb->medoo()->queryCount(), '预取命中后不再查库' );
 
-	assertSame( array( 'locale' => array( 'en_US' ), 'level' => array( '7' ) ), $loader->getMeta( 9 ), '未预取单查回填' );
+	assertSame( array( 'locale' => 'en_US', 'level' => '7' ), $loader->getMeta( 9 ), '未预取单查回填' );
 	assertSame( $before + 2, $wpdb->medoo()->queryCount(), '未预取时单查一次' );
 } );
 
@@ -389,7 +389,7 @@ test( 'Users 接口：白名单决定公开哪些 meta', static function (): voi
 		usersQueryFixture();
 
 		$first = usersApiResponse( array( 'per_page' => '1', 'page' => '1' ) )['data']['items'][0];
-		assertSame( array( 'locale' => array( 'en_US' ) ), $first['meta'] );
+		assertSame( array( 'locale' => 'en_US' ), $first['meta'] );
 		assertFalse( array_key_exists( 'level', $first['meta'] ) );
 	} finally {
 		remove_filter( 'wkr_users_public_meta', $allow );

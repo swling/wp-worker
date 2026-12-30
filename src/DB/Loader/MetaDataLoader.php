@@ -91,33 +91,30 @@ final class MetaDataLoader {
 	}
 
 	/**
-	 * 读取一个对象的全部 meta；未预取时单查一次并回填。
+	 * 读取一个对象的全部 meta 或指定键的值；未预取时单查一次并回填。
 	 *
-	 * $key 为 null 返回整组映射，指定键时 $single 决定返回首个值还是值列表。
+	 * 按 (对象 ID, meta_key) 唯一存放，指定键直接返回单个值，未命中为 null。
 	 * 对外公开哪些键由 API 出口过滤，本层不做收窄。
 	 *
-	 * @param int      $id     对象 ID。
-	 * @param ?string  $key    meta 键；null 表示读取全部。
-	 * @param bool     $single 指定键时是否只返回首个值。
-	 * @return mixed 整组映射、单个值或值列表。
+	 * @param int     $id  对象 ID。
+	 * @param ?string $key meta 键；null 表示读取整组映射。
+	 * @return mixed 整组映射或指定键的值，未命中为 null。
 	 */
-	public function getMeta( int $id, ?string $key = null, bool $single = true ): mixed {
+	public function getMeta( int $id, ?string $key = null ): mixed {
 		$all = $this->getOrLoadMeta( $id );
 
 		if ( $key === null ) {
 			return $all;
 		}
 
-		$values = $all[ $key ] ?? array();
-
-		return $single ? ( $values[0] ?? null ) : $values;
+		return $all[ $key ] ?? null;
 	}
 
 	/**
 	 * 读取单个对象的整组 meta，未命中时查库并回填。
 	 *
 	 * @param int $id 对象 ID。
-	 * @return array<string, array<int, mixed>> meta_key => 值列表。
+	 * @return array<string, mixed> meta_key => 值。
 	 */
 	private function getOrLoadMeta( int $id ): array {
 		$found = false;
@@ -137,7 +134,7 @@ final class MetaDataLoader {
 	 * 一条 IN 查询取回指定对象的全部 meta，按外键与 meta_key 分组。
 	 *
 	 * @param array<int, int> $ids 构造 IN 条件的对象 ID 列表。
-	 * @return array<int, array<string, array<int, mixed>>> id => meta_key => 值列表，供调用方按对象取全量 meta；无记录的对象不出现在结果中。
+	 * @return array<int, array<string, mixed>> id => meta_key => 值，供调用方按对象取全量 meta；无记录的对象不出现在结果中。
 	 */
 	private function loadMetaRows( array $ids ): array {
 		$rows = $this->metas->queryByFieldIds(
@@ -151,7 +148,7 @@ final class MetaDataLoader {
 		foreach ( $rows as $row ) {
 			$id  = (int) $row[ $this->field ];
 			$key = (string) $row['meta_key'];
-			$grouped[ $id ][ $key ][] = maybe_unserialize( $row['meta_value'] );
+			$grouped[ $id ][ $key ] = maybe_unserialize( $row['meta_value'] );
 		}
 
 		return $grouped;

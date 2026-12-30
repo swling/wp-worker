@@ -547,8 +547,8 @@ test( '批量预取：posts + meta + term 各一条 SQL，后续逐条读取不�
 	$reads    = $wpdb->medoo()->queryCount();
 	$attached = $loader->attach( $rows );
 
-	assertSame( array( 'color' => array( 'blue' ), 'price' => array( '10' ) ), $attached[0]['meta'] );
-	assertSame( array( 'color' => array( 'red' ), 'price' => array( '20' ) ), $attached[1]['meta'] );
+	assertSame( array( 'color' => 'blue', 'price' => '10' ), $attached[0]['meta'] );
+	assertSame( array( 'color' => 'red', 'price' => '20' ), $attached[1]['meta'] );
 	assertSame( array(), $attached[2]['meta'], 'post 5 无 meta' );
 	assertSame( array( $news, $featured ), $loader->getTerms( 1, 'category' ) );
 	assertSame( array( $featured ), $loader->getTerms( 2, 'category' ) );
@@ -568,7 +568,7 @@ test( '预取开关：关闭后不额外查询，读取按 post 单查回填', s
 
 	$attached = $loader->attach( array( array( 'ID' => 1 ) ) );
 	assertSame( $before + 4, $wpdb->medoo()->queryCount(), 'meta、term、浏览量各单查一次' );
-	assertSame( array( 'color' => array( 'blue' ), 'price' => array( '10' ) ), $attached[0]['meta'], 'loader 返回全量 meta，白名单在 API 出口收窄' );
+	assertSame( array( 'color' => 'blue', 'price' => '10' ), $attached[0]['meta'], 'loader 返回全量 meta，白名单在 API 出口收窄' );
 	assertSame( array(
 		array( 'term_id' => 10, 'name' => 'News', 'slug' => 'news' ),
 		array( 'term_id' => 11, 'name' => 'Featured', 'slug' => 'featured' ),
@@ -592,7 +592,7 @@ test( '预取基于结果钩子改写后的行', static function (): void {
 	assertSame( array( 2 ), postsQueryIds( $rows ) );
 	$before   = $wpdb->medoo()->queryCount();
 	$attached = $loader->attach( $rows );
-	assertSame( array( 'color' => array( 'red' ), 'price' => array( '20' ) ), $attached[0]['meta'], 'loader 返回全量 meta' );
+	assertSame( array( 'color' => 'red', 'price' => '20' ), $attached[0]['meta'], 'loader 返回全量 meta' );
 	assertSame( $before, $wpdb->medoo()->queryCount(), '只有改写后的行被预取' );
 } );
 

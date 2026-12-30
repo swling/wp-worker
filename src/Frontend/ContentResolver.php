@@ -309,7 +309,7 @@ final class ContentResolver {
 	 * 公开范围由 wkr_posts_public_meta 决定，值已经过 WP 语义反序列化。
 	 *
 	 * @param int $postId 文章 ID
-	 * @return array<string, array<int, mixed>> meta_key => 值列表，无公开项时为空数组
+	 * @return array<string, mixed> meta_key => 值，无公开项时为空数组
 	 */
 	public function getMetaForPost( int $postId ): array {
 		return $this->loader->getMeta( $postId );

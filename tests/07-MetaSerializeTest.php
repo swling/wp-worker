@@ -74,15 +74,13 @@ function metaFunctionFixture(): void {
 	resetCacheState();
 }
 
-test( '独立 post meta 函数读写删：对齐 WP 同名语义，值与数组往返', function (): void {
+test( '独立 post meta 函数读写删：值与数组往返', function (): void {
 	metaFunctionFixture();
 
 	assertSame( null, get_post_meta( 7, 'views' ) );
-	assertSame( array(), get_post_meta( 7, 'views', false ) );
 
 	update_post_meta( 7, 'views', '5' );
 	assertSame( '5', get_post_meta( 7, 'views' ) );
-	assertSame( array( '5' ), get_post_meta( 7, 'views', false ) );
 
 	update_post_meta( 7, 'views', '9' );
 	assertSame( '9', get_post_meta( 7, 'views' ), '同键更新覆盖旧值' );
@@ -155,7 +153,7 @@ test( '独立 meta 函数命中预热缓存：预热后读取不再查库', func
 
 	assertSame( 'blue', get_post_meta( 7, 'color' ) );
 	assertSame( 'zh_CN', get_user_meta( 7, 'locale' ) );
-	assertSame( 'blue', get_post_meta( 7, 'color', true ), '同键重复读同样命中' );
+	assertSame( 'blue', get_post_meta( 7, 'color' ), '同键重复读同样命中' );
 	assertSame( 0, $medoo->queryCount(), '预热命中后三个读取函数都不查库' );
 } );
 
@@ -221,15 +219,13 @@ test( '独立 meta 函数未预热时单查并回填：第二次读不再查库'
 	assertSame( 0, $medoo->queryCount(), '两侧都回填后重复读不再查库' );
 } );
 
-test( '独立 comment meta 函数读写删：对齐 WP 同名语义，值与数组往返', function (): void {
+test( '独立 comment meta 函数读写删：值与数组往返', function (): void {
 	metaFunctionFixture();
 
 	assertSame( null, get_comment_meta( 7, 'rating' ) );
-	assertSame( array(), get_comment_meta( 7, 'rating', false ) );
 
 	update_comment_meta( 7, 'rating', '5' );
 	assertSame( '5', get_comment_meta( 7, 'rating' ) );
-	assertSame( array( '5' ), get_comment_meta( 7, 'rating', false ) );
 
 	update_comment_meta( 7, 'rating', '9' );
 	assertSame( '9', get_comment_meta( 7, 'rating' ), '同键更新覆盖旧值' );

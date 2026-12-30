@@ -198,7 +198,7 @@ final class PostsQuery extends AbstractQuery {
 		$thumbnailIds = array();
 
 		foreach ( $ids as $id ) {
-			$wndMeta = $this->loader->getMeta( $id )['wnd_meta'][0] ?? null;
+			$wndMeta = $this->loader->getMeta( $id )['wnd_meta'] ?? null;
 			if ( ! is_array( $wndMeta ) ) {
 				continue;
 			}

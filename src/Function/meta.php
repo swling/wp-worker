@@ -107,22 +107,20 @@ function maybe_unserialize( mixed $data ): mixed {
 }
 
 /**
- * 读取独立 post meta，对齐 WP get_post_meta 的签名与语义。
+ * 读取独立 post meta。
  *
  * 走 MetaDataLoader 的按对象 ID 持久缓存（未配置持久化时由请求内 L1 兜底），
  * 与 PostDataLoader 的预热共用同一 CACHE_GROUP：
  * 列表预热过的 post 在本函数直接命中，不再逐条查库；未预热时按 post 单查并回填。
- * 读整组 meta 再按 key 取值，$single 语义与 Meta::getValue() 一致。
  *
  * @param int    $postId 文章 ID。
  * @param string $key    meta 键名。
- * @param bool   $single true 返回单值（未命中 null），false 返回该键全部值的数组。
- * @return mixed 已经反序列化还原的值。
+ * @return mixed 已经反序列化还原的值，未命中为 null。
  */
-function get_post_meta( int $postId, string $key, bool $single = true ): mixed {
+function get_post_meta( int $postId, string $key ): mixed {
 	$loader = new MetaDataLoader( new PostMeta() );
 
-	return $loader->getMeta( $postId, $key, $single );
+	return $loader->getMeta( $postId, $key );
 }
 
 /**
@@ -149,20 +147,19 @@ function delete_post_meta( int $postId, string $key ): int {
 }
 
 /**
- * 读取独立 user meta，对齐 WP get_user_meta 的签名与语义。
+ * 读取独立 user meta。
  *
  * 走 MetaDataLoader 的按对象 ID 持久缓存（未配置持久化时由请求内 L1 兜底），
  * 与 UserDataLoader 的预热共用同一 CACHE_GROUP，语义与 get_post_meta() 对称。
  *
  * @param int    $userId 用户 ID。
  * @param string $key    meta 键名。
- * @param bool   $single true 返回单值（未命中 null），false 返回该键全部值的数组。
- * @return mixed 已经反序列化还原的值。
+ * @return mixed 已经反序列化还原的值，未命中为 null。
  */
-function get_user_meta( int $userId, string $key, bool $single = true ): mixed {
+function get_user_meta( int $userId, string $key ): mixed {
 	$loader = new MetaDataLoader( new UserMeta() );
 
-	return $loader->getMeta( $userId, $key, $single );
+	return $loader->getMeta( $userId, $key );
 }
 
 /**
@@ -189,17 +186,16 @@ function delete_user_meta( int $userId, string $key ): int {
 }
 
 /**
- * 读取独立 comment meta，对齐 WP get_comment_meta 的签名与语义。
+ * 读取独立 comment meta。
  *
  * @param int    $commentId 评论 ID。
  * @param string $key       meta 键名。
- * @param bool   $single    true 返回单值（未命中 null），false 返回该键全部值的数组。
- * @return mixed 已经反序列化还原的值。
+ * @return mixed 已经反序列化还原的值，未命中为 null。
  */
-function get_comment_meta( int $commentId, string $key, bool $single = true ): mixed {
+function get_comment_meta( int $commentId, string $key ): mixed {
 	$loader = new MetaDataLoader( new CommentMeta() );
 
-	return $loader->getMeta( $commentId, $key, $single );
+	return $loader->getMeta( $commentId, $key );
 }
 
 /**
@@ -226,17 +222,16 @@ function delete_comment_meta( int $commentId, string $key ): int {
 }
 
 /**
- * 读取独立 term meta，对齐 WP get_term_meta 的签名与语义。
+ * 读取独立 term meta。
  *
  * @param int    $termId 条目 ID。
  * @param string $key    meta 键名。
- * @param bool   $single true 返回单值（未命中 null），false 返回该键全部值的数组。
- * @return mixed 已经反序列化还原的值。
+ * @return mixed 已经反序列化还原的值，未命中为 null。
  */
-function get_term_meta( int $termId, string $key, bool $single = true ): mixed {
+function get_term_meta( int $termId, string $key ): mixed {
 	$loader = new MetaDataLoader( new TermMeta() );
 
-	return $loader->getMeta( $termId, $key, $single );
+	return $loader->getMeta( $termId, $key );
 }
 
 /**

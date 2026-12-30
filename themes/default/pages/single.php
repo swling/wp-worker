@@ -23,8 +23,8 @@
 <p>title: <?= htmlspecialchars( (string) $view['post']['post_title'], ENT_QUOTES, 'UTF-8' ) ?></p>
 <p>content: <?= $view['post']['post_content']; ?></p>
 <ul>
-<?php foreach ( $view['meta'] as $key => $values ) : ?>
-	<li><?= htmlspecialchars( $key, ENT_QUOTES, 'UTF-8' ) ?>: <?= htmlspecialchars( wkr_meta_value( $values ), ENT_QUOTES, 'UTF-8' ) ?></li>
+<?php foreach ( $view['meta'] as $key => $value ) : ?>
+	<li><?= htmlspecialchars( $key, ENT_QUOTES, 'UTF-8' ) ?>: <?= htmlspecialchars( wkr_meta_value( $value ), ENT_QUOTES, 'UTF-8' ) ?></li>
 <?php endforeach; ?>
 </ul>
 <ul>

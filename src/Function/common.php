@@ -70,7 +70,7 @@ function wkr_get_attachment_url( int $attachmentId ): string {
  * @return array<string, mixed> 补好 thumbnail / total_views 的结果行
  */
 function wkr_decorate_post_row( array $row ): array {
-	$wndMeta     = $row['meta']['wnd_meta'][0] ?? null;
+	$wndMeta     = $row['meta']['wnd_meta'] ?? null;
 	$thumbnailId = 0;
 	if ( is_array( $wndMeta ) ) {
 		$thumbnailId = $wndMeta['_thumbnail_id'] ?? 0;

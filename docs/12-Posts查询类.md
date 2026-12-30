@@ -201,10 +201,10 @@ $where = ( new App\DB\Query\MetaQuery( $wpdb, $bindings ) )->build( array(
 `GET /api/query/posts` 已接入：`validate()` 先调转换器再应用查询权限，`query()` 调 `PostsQuery` 并给结果行挂上关联数据。对外返回 `items` / `has_more` / `page` / `per_page`，其中 `items` 每行在 posts 字段之外附带 `meta` 与 `terms`：
 
 ```json
-{"ID": 1, "post_title": "Alpha", "link": "/post/1", "thumbnail": "", "total_views": 0, "meta": {"color": ["blue"]}, "terms": {"category": [{"term_id": 10, "name": "News", "slug": "news", "id": 10}, {"term_id": 11, "name": "Featured", "slug": "featured", "id": 11}]}}
+{"ID": 1, "post_title": "Alpha", "link": "/post/1", "thumbnail": "", "total_views": 0, "meta": {"color": "blue"}, "terms": {"category": [{"term_id": 10, "name": "News", "slug": "news", "id": 10}, {"term_id": 11, "name": "Featured", "slug": "featured", "id": 11}]}}
 ```
 
-`meta` 是 `meta_key => 值列表`，接口出口按 `wkr_posts_public_meta` 白名单输出，默认不公开任何键，见第 10 节；`terms` 是 `taxonomy => term 列表`，每项含 `term_id`、`name`、`slug`，并补 `id` 别名（同 `term_id`，供前端列表作 key），始终输出。`link` 按主题声明生成。`thumbnail` 从 `wnd_meta` 的 `_thumbnail_id` 子键解析附件 URL，缺 meta 或附件记录时为空串，前端回退占位图；`total_views` 取 `wnd_analyses.total_views`，统计缺行为 0。传 `omit_content=true` 时结果行不含 `post_content`，默认保留。多取一条判断 `has_more`，显式传 `offset` 避免翻页偏移被放大。列表缓存依赖 posts / postmeta / term 相关表及 `wnd_attachments`；`wnd_analyses` 刻意不列入，浏览量短暂滞后可接受，缓存条目里的 `total_views` 随快照保存。
+`meta` 是 `meta_key => 值`，接口出口按 `wkr_posts_public_meta` 白名单输出，默认不公开任何键，见第 10 节；`terms` 是 `taxonomy => term 列表`，每项含 `term_id`、`name`、`slug`，并补 `id` 别名（同 `term_id`，供前端列表作 key），始终输出。`link` 按主题声明生成。`thumbnail` 从 `wnd_meta` 的 `_thumbnail_id` 子键解析附件 URL，缺 meta 或附件记录时为空串，前端回退占位图；`total_views` 取 `wnd_analyses.total_views`，统计缺行为 0。传 `omit_content=true` 时结果行不含 `post_content`，默认保留。多取一条判断 `has_more`，显式传 `offset` 避免翻页偏移被放大。列表缓存依赖 posts / postmeta / term 相关表及 `wnd_attachments`；`wnd_analyses` 刻意不列入，浏览量短暂滞后可接受，缓存条目里的 `total_views` 随快照保存。
 
 真机示例：
 

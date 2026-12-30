@@ -49,8 +49,8 @@
 		<?php endforeach; ?>
 		</div>
 		<div class="post-meta">
-		<?php foreach ( $post['meta'] ?? array() as $key => $values ) : ?>
-			<span class="tag is-info is-light"><?= htmlspecialchars( $key . '=' . wkr_meta_value( $values ), ENT_QUOTES, 'UTF-8' ) ?></span>
+		<?php foreach ( $post['meta'] ?? array() as $key => $value ) : ?>
+			<span class="tag is-info is-light"><?= htmlspecialchars( $key . '=' . wkr_meta_value( $value ), ENT_QUOTES, 'UTF-8' ) ?></span>
 		<?php endforeach; ?>
 		</div>
 	</article>

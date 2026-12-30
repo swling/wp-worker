@@ -206,7 +206,7 @@ final class Users extends QueryApi {
 	 * @return array<int, string> 角色名列表
 	 */
 	private function rolesFromMeta( array $meta, string $capKey ): array {
-		$caps = $meta[ $capKey ][0] ?? null;
+		$caps = $meta[ $capKey ] ?? null;
 		if ( ! is_array( $caps ) ) {
 			return array();
 		}
@@ -228,7 +228,7 @@ final class Users extends QueryApi {
 	 * @return string 状态值
 	 */
 	private function statusFromMeta( array $meta ): string {
-		$status = $meta['status'][0] ?? 'ok';
+		$status = $meta['status'] ?? 'ok';
 
 		return is_string( $status ) && $status !== '' ? $status : 'ok';
 	}
