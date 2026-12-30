@@ -9,6 +9,9 @@ use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
 use App\Cache\RedisConnection;
 use App\Config;
+use App\Http\HttpException;
+use App\Http\RateLimiter;
+use App\Http\Request;
 
 /**
  * 测试用持久化后端：只存编码后的字符串，并记录每次访问。
@@ -20,8 +23,16 @@ final class RecordingCacheBackend implements CacheBackend {
 	/** @var array<int, string> */
 	public array $calls = array();
 
-	public bool $fail    = false;
-	public bool $failSet = false;
+	/** @var array<int, array<string, string>> 每次批量写的完整键 => 值 */
+	public array $batchItems = array();
+
+	/** @var array<string, int> 完整键名 => 写入时的过期秒数 */
+	public array $expires = array();
+
+	public bool $fail        = false;
+	public bool $failSet     = false;
+	public bool $failDelete  = false;
+	public bool $rejectBatch = false;
 
 	/**
 	 * @param string $name 完整缓存键。
@@ -78,7 +89,33 @@ final class RecordingCacheBackend implements CacheBackend {
 			return false;
 		}
 
-		$this->values[ $name ] = $payload;
+		$this->values[ $name ]  = $payload;
+		$this->expires[ $name ] = $expire;
+
+		return true;
+	}
+
+	/**
+	 * @param array<string, string> $items  完整缓存键 => 编码后的值。
+	 * @param int                   $expire 过期秒数。
+	 * @return bool 是否写入成功。
+	 */
+	#[\Override]
+	public function setMultiple( array $items, int $expire ): bool {
+		$this->calls[]     = 'setMultiple';
+		$this->batchItems[] = $items;
+
+		if ( $this->fail || $this->failSet ) {
+			throw new CacheBackendException( '模拟后端写失败' );
+		}
+
+		if ( $this->rejectBatch ) {
+			return false;
+		}
+
+		foreach ( $items as $name => $payload ) {
+			$this->values[ $name ] = $payload;
+		}
 
 		return true;
 	}
@@ -89,6 +126,11 @@ final class RecordingCacheBackend implements CacheBackend {
 	 */
 	public function delete( string $name ): bool {
 		$this->calls[] = 'delete';
+
+		if ( $this->failDelete ) {
+			throw new CacheBackendException( '模拟后端删除失败' );
+		}
+
 		$exists        = array_key_exists( $name, $this->values );
 
 		unset( $this->values[ $name ] );
@@ -467,5 +509,210 @@ test( '对象缓存后端失败时退化为请求内缓存', function (): void {
 	} finally {
 		CacheBackendFactory::setBackend( null );
 		ObjectCache::resetRuntime();
+	}
+} );
+
+test( '对象缓存删除失败时本请求不再读回后端旧值', function (): void {
+	resetCacheState();
+	useConfig( cacheFixture() );
+	$backend = new RecordingCacheBackend();
+	CacheBackendFactory::setBackend( $backend );
+
+	try {
+		wp_cache_set( 'views', 10, 'stats', 60 );
+		assertSame( 10, wp_cache_get( 'views', 'stats', false, $found ) );
+		assertTrue( $found );
+
+		$backend->failDelete = true;
+		$backend->calls      = array();
+		assertTrue( wp_cache_delete( 'views', 'stats' ), '请求内已有值时删除返回 true' );
+		$backend->calls = array();
+
+		assertSame( false, wp_cache_get( 'views', 'stats', false, $found ), '失效失败后不回灌后端旧值' );
+		assertFalse( $found );
+		assertSame( array(), $backend->calls, '后端异常后本请求不再访问后端' );
+
+		wp_cache_set( 'views', 20, 'stats', 60 );
+		assertSame( 20, wp_cache_get( 'views', 'stats', false, $found ), '写后读命中请求内新值' );
+		assertTrue( $found );
+
+		resetCacheState();
+		$backend->failDelete = false;
+		$backend->calls      = array();
+		wp_cache_get( 'views', 'stats', false, $found );
+		assertSame( array( 'get' ), $backend->calls, '新请求恢复后端访问' );
+	} finally {
+		CacheBackendFactory::setBackend( null );
+		resetCacheState();
+	}
+} );
+
+test( '对象缓存批量写异常时本请求降级为仅请求内缓存', function (): void {
+	resetCacheState();
+	useConfig( cacheFixture() );
+	$backend        = new RecordingCacheBackend();
+	$backend->failSet = true;
+	CacheBackendFactory::setBackend( $backend );
+
+	try {
+		assertSame( array( 'a' => true ), wp_cache_set_multiple( array( 'a' => 1 ), 'stats', 60 ) );
+		assertSame( 1, wp_cache_get( 'a', 'stats', false, $found ) );
+		assertTrue( $found );
+		assertSame( array( 'setMultiple' ), $backend->calls, '后端异常后本请求不再访问后端' );
+	} finally {
+		CacheBackendFactory::setBackend( null );
+		resetCacheState();
+	}
+} );
+
+test( '对象缓存批量写部分失败时不回填未落盘的值', function (): void {
+	resetCacheState();
+	useConfig( cacheFixture() );
+	$backend          = new RecordingCacheBackend();
+	$backend->rejectBatch = true;
+	CacheBackendFactory::setBackend( $backend );
+
+	try {
+		assertSame(
+			array( 'a' => false, 'b' => false ),
+			wp_cache_set_multiple( array( 'a' => 1, 'b' => 2 ), 'stats', 60 )
+		);
+		assertSame( false, wp_cache_get( 'a', 'stats', false, $found ), '不把未落盘的值写进请求内缓存' );
+		assertFalse( $found );
+	} finally {
+		CacheBackendFactory::setBackend( null );
+		resetCacheState();
+	}
+} );
+
+test( '对象缓存批量写经 Redis pipeline 一次提交', function (): void {
+	resetCacheState();
+	useConfig( cacheFixture() );
+	CacheBackendFactory::setBackend( null );
+	ObjectCache::resetRuntime();
+
+	assertSame( array( 'a' => true, 'b' => true ), wp_cache_set_multiple( array( 'a' => 1, 'b' => 2 ), 'stats', 60 ) );
+	assertSame( 1, callsCount( 'pipeline' ) );
+	assertSame( 1, callsCount( 'exec' ) );
+
+	ObjectCache::resetRuntime();
+	assertSame( array( 'a' => 1, 'b' => 2, 'c' => false ), wp_cache_get_multiple( array( 'a', 'b', 'c' ), 'stats' ) );
+} );
+
+test( '代际值异常时查询缓存跳过读写，与行级缓存故障口径一致', function (): void {
+	resetCacheState();
+	useConfig( cacheFixture() );
+	$backend = new RecordingCacheBackend();
+	CacheBackendFactory::setBackend( $backend );
+
+	try {
+		$genKey = GenerationKeys::table( CacheBackendFactory::prefix(), 'posts' );
+		$backend->values[ $genKey ] = 'invalid';
+		$backend->values[ cacheKey( array(), array( $genKey => 0 ) ) ] = '{"items":[1]}';
+
+		$cache  = new QueryCache();
+		$loader = static fn (): array => array( 'items' => array( 2 ) );
+		$result = $cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', array(), 300, $loader );
+		assertSame( array( 'items' => array( 2 ) ), $result, '代际异常直接查库，不读旧正文' );
+		assertSame( 'unavailable', QueryCache::meta()['cache'] );
+		assertSame( array(), array_keys( $backend->calls, 'set', true ), '代际异常不回填缓存' );
+	} finally {
+		CacheBackendFactory::setBackend( null );
+	}
+} );
+
+test( 'wp_cache_* 默认过期时间取全局 cache.ttl，不写永不过期键', function (): void {
+	resetCacheState();
+	useConfig( cacheFixture() );
+	$backend = new RecordingCacheBackend();
+	CacheBackendFactory::setBackend( $backend );
+
+	try {
+		$ttl    = CacheBackendFactory::defaultTtl();
+		$minTtl = (int) ceil( $ttl * 0.9 );
+		$maxTtl = (int) floor( $ttl * 1.1 );
+
+		assertTrue( wp_cache_set( 'k', 'v', 'stats' ), '默认 expire=0 仍写入' );
+		$singleExpire = $backend->expires[ CacheBackendFactory::prefix() . 'obj:stats:k' ] ?? 0;
+		assertTrue(
+			$singleExpire >= $minTtl && $singleExpire <= $maxTtl,
+			'写入使用全局 TTL 加 ±10% 抖动，而非永不过期'
+		);
+
+		assertSame( array( 'a' => true, 'b' => true ), wp_cache_add_multiple( array( 'a' => 1, 'b' => 2 ), 'stats' ) );
+		$batchExpire = $backend->expires[ CacheBackendFactory::prefix() . 'obj:stats:a' ] ?? 0;
+		assertTrue(
+			$batchExpire >= $minTtl && $batchExpire <= $maxTtl,
+			'批量写同样使用带抖动的全局 TTL'
+		);
+	} finally {
+		CacheBackendFactory::setBackend( null );
+		ObjectCache::resetRuntime();
+	}
+} );
+
+test( 'ObjectCache::getTtlWithJitter 对正数加 ±10% 抖动，非正数原样返回', static function (): void {
+	assertSame( 0, ObjectCache::getTtlWithJitter( 0 ) );
+	assertSame( -1, ObjectCache::getTtlWithJitter( -1 ) );
+
+	for ( $i = 0; $i < 50; $i++ ) {
+		$ttl = ObjectCache::getTtlWithJitter( 300 );
+		assertTrue( $ttl >= 270 && $ttl <= 330, '抖动结果落在 300 秒的 ±10% 范围内' );
+	}
+} );
+
+test( '持久层关闭时 wp_cache_incr/decr 增减请求内整数', function (): void {
+	resetCacheState();
+	$config                    = fixtureConfig( 'db_a' );
+	$config['cache']['enabled'] = false;
+	CacheBackendFactory::setBackend( null );
+	useConfig( Config::fromArray( $config ) );
+	ObjectCache::resetRuntime();
+
+	try {
+		assertFalse( wp_cache_incr( 'counter', 1, 'stats' ), '键不存在时返回 false' );
+		assertTrue( wp_cache_set( 'counter', 5, 'stats' ) );
+		assertSame( 8, wp_cache_incr( 'counter', 3, 'stats' ) );
+		assertSame( 6, wp_cache_decr( 'counter', 2, 'stats' ) );
+		assertSame( 6, wp_cache_get( 'counter', 'stats' ) );
+
+		assertTrue( wp_cache_set( 'text', 'abc', 'stats' ) );
+		assertFalse( wp_cache_incr( 'text', 1, 'stats' ), '非整数不增减' );
+	} finally {
+		ObjectCache::resetRuntime();
+		useConfig( cacheFixture( 'db_a' ) );
+	}
+} );
+
+test( 'cache.ttl 非正时 RateLimiter 与对象缓存一并放行', function (): void {
+	resetCacheState();
+	useConfig( cacheFixture() );
+	$backend = new RecordingCacheBackend();
+	CacheBackendFactory::setBackend( $backend );
+
+	$server = $_SERVER;
+	$_SERVER['REQUEST_URI'] = '/api/test-limit';
+	$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+	$request = Request::fromGlobals();
+	$_SERVER = $server;
+
+	try {
+		assertThrows( HttpException::class, static function () use ( $request ): void {
+			RateLimiter::check( $request, 1, 60 );
+			RateLimiter::check( $request, 1, 60 );
+		}, '持久层启用时限流仍生效' );
+		assertContains( 'change', $backend->calls );
+
+		$values                 = fixtureConfig();
+		$values['cache']['ttl'] = 0;
+		useConfig( Config::fromArray( $values ) );
+		$backend->calls = array();
+
+		RateLimiter::check( $request, 1, 60 );
+		RateLimiter::check( $request, 1, 60 );
+		assertSame( array(), array_keys( $backend->calls, 'change', true ), '全局 ttl 非正时放行且不写后端' );
+	} finally {
+		CacheBackendFactory::setBackend( null );
+		useConfig( cacheFixture( 'db_a' ) );
 	}
 } );

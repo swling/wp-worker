@@ -2,6 +2,31 @@
 declare( strict_types=1 );
 
 /**
+ * 测试用 Redis pipeline 假实现，把批量写落到共享存储。
+ */
+class FakeRedisPipeline {
+	/** @var array<int, bool> */
+	private array $results = array();
+
+	public function set( string $key, mixed $value, mixed $options = null ): static {
+		Redis::guard( 'set' );
+		Redis::$store[ $key ] = (string) $value;
+		$this->results[]      = true;
+
+		return $this;
+	}
+
+	/**
+	 * @return array<int, bool>
+	 */
+	public function exec(): array {
+		Redis::guard( 'exec' );
+
+		return $this->results;
+	}
+}
+
+/**
  * 测试用 Redis 假实现。
  * 数据放在静态属性里，多个假连接共享同一份存储，模拟同一个 Redis 实例。
  */
@@ -29,7 +54,7 @@ class Redis {
 		static::$failMethod = $method;
 	}
 
-	private static function guard( string $method ): void {
+	public static function guard( string $method ): void {
 		static::$calls[] = $method;
 
 		if ( static::$failMethod === $method ) {
@@ -105,6 +130,12 @@ class Redis {
 		return true;
 	}
 
+	public function pipeline(): FakeRedisPipeline {
+		static::$calls[] = 'pipeline';
+
+		return new FakeRedisPipeline();
+	}
+
 	public function incr( string $key ): int {
 		static::guard( 'incr' );
 
@@ -150,6 +181,15 @@ class Redis {
 	public function scan( ?int &$iterator, string $pattern, int $count = 0 ): array|false {
 		static::guard( 'scan' );
 		$iterator = 0;
-		return array();
+
+		$prefix  = rtrim( $pattern, '*' );
+		$matched = array();
+		foreach ( array_keys( static::$store ) as $key ) {
+			if ( str_starts_with( $key, $prefix ) ) {
+				$matched[] = $key;
+			}
+		}
+
+		return $matched;
 	}
 }

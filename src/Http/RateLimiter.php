@@ -5,6 +5,7 @@ namespace App\Http;
 
 use App\Cache\CacheBackendException;
 use App\Cache\CacheBackendFactory;
+use App\Cache\ObjectCache;
 use App\Logging\Logger;
 use function apply_filters;
 
@@ -13,7 +14,7 @@ use function apply_filters;
  *
  * 阈值由每个接口类自己声明（$rateLimitMax / $rateLimitWindow），不进全局配置；
  * 外部可用 wkr_rate_limit_params 过滤器按接口类名调整。默认 0 表示不限流。
- * 后端不可用或计数失败时一律放行，避免缓存故障升级为接口不可用；
+ * 持久层关闭（后端未启用或 cache.ttl 非正）、计数失败时一律放行，避免缓存故障升级为接口不可用；
  * 计数键沿用缓存前缀，因此多域名绑不同库时天然隔离。
  */
 final class RateLimiter {
@@ -46,7 +47,7 @@ final class RateLimiter {
 		}
 		$window = max( 1, $window );
 
-		$backend = CacheBackendFactory::current();
+		$backend = ObjectCache::getPersistentBackend();
 
 		if ( $backend === null ) {
 			return;
@@ -66,7 +67,7 @@ final class RateLimiter {
 				$backend->expire( $key, $window );
 			}
 		} catch ( CacheBackendException $e ) {
-			Logger::error( '限流计数失败：' . $e->getMessage() );
+			Logger::error( 'Rate limiter counter failed: ' . $e->getMessage() );
 			return;
 		}
 

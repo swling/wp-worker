@@ -29,6 +29,8 @@ $passed   = 0;
 
 foreach ( $testCases as $item ) {
 	try {
+		resetCacheState();
+		unset( $GLOBALS['wpdb'] );
 		( $item['case'] )();
 		++$passed;
 		echo '[PASS] ', $item['name'], PHP_EOL;

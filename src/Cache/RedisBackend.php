@@ -95,6 +95,43 @@ final class RedisBackend implements CacheBackend {
 	}
 
 	/**
+	 * 用 pipeline 一次提交多个写入，避免逐条 SET 往返。
+	 *
+	 * @param array<string, string> $items  完整缓存键 => 编码后的值。
+	 * @param int                   $expire 过期秒数；0 表示永不过期。
+	 * @return bool 是否写入成功。
+	 */
+	public function setMultiple( array $items, int $expire ): bool {
+		if ( $items === array() ) {
+			return true;
+		}
+
+		$redis   = $this->connection();
+		$options = $expire > 0 ? array( 'ex' => $expire ) : array();
+
+		try {
+			$pipeline = $redis->pipeline();
+			if ( $pipeline === false ) {
+				throw new CacheBackendException( 'Redis pipeline unavailable' );
+			}
+
+			foreach ( $items as $name => $payload ) {
+				if ( $options === array() ) {
+					$pipeline->set( $name, $payload );
+				} else {
+					$pipeline->set( $name, $payload, $options );
+				}
+			}
+
+			$results = $pipeline->exec();
+		} catch ( RedisException $e ) {
+			throw $this->failure( $e );
+		}
+
+		return is_array( $results ) && ! in_array( false, $results, true );
+	}
+
+	/**
 	 * 删除一个缓存键。
 	 *
 	 * @param string $name 完整缓存键。
@@ -198,7 +235,7 @@ final class RedisBackend implements CacheBackend {
 		$redis = RedisConnection::get();
 
 		if ( $redis === null ) {
-			throw new CacheBackendException( 'Redis 连接不可用' );
+			throw new CacheBackendException( 'Redis connection unavailable' );
 		}
 
 		return $redis;

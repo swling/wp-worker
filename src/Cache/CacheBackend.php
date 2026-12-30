@@ -41,6 +41,15 @@ interface CacheBackend {
 	public function set( string $name, string $payload, int $expire, ?string $condition ): bool;
 
 	/**
+	 * 一次写入多个原始值；不设写入条件，过期秒数对所有键一致。
+	 *
+	 * @param array<string, string> $items  完整缓存键 => 编码后的值。
+	 * @param int                   $expire 过期秒数；0 表示永不过期。
+	 * @return bool 是否写入成功。
+	 */
+	public function setMultiple( array $items, int $expire ): bool;
+
+	/**
 	 * 删除一个缓存键。
 	 *
 	 * @param string $name 完整缓存键。

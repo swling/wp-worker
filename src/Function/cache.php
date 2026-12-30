@@ -24,7 +24,7 @@ function wp_cache_init(): void {}
  * @param int|string $key    缓存键。
  * @param mixed      $data   缓存值。
  * @param string     $group  缓存组。
- * @param int        $expire 过期秒数，0 表示永不过期。
+ * @param int        $expire 过期秒数，0 或负数表示取全局 cache.ttl。
  * @return bool 是否写入成功。
  */
 function wp_cache_add( int|string $key, mixed $data, string $group = '', int $expire = 0 ): bool {
@@ -36,7 +36,7 @@ function wp_cache_add( int|string $key, mixed $data, string $group = '', int $ex
  *
  * @param array<int|string, mixed> $data   键 => 值。
  * @param string                   $group  缓存组。
- * @param int                      $expire 过期秒数，0 表示永不过期。
+ * @param int                      $expire 过期秒数，0 或负数表示取全局 cache.ttl。
  * @return array<int|string, bool> 键 => 是否写入成功。
  */
 function wp_cache_add_multiple( array $data, string $group = '', int $expire = 0 ): array {
@@ -49,7 +49,7 @@ function wp_cache_add_multiple( array $data, string $group = '', int $expire = 0
  * @param int|string $key    缓存键。
  * @param mixed      $data   新值。
  * @param string     $group  缓存组。
- * @param int        $expire 过期秒数，0 表示永不过期。
+ * @param int        $expire 过期秒数，0 或负数表示取全局 cache.ttl。
  * @return bool 是否替换成功。
  */
 function wp_cache_replace( int|string $key, mixed $data, string $group = '', int $expire = 0 ): bool {
@@ -62,7 +62,7 @@ function wp_cache_replace( int|string $key, mixed $data, string $group = '', int
  * @param int|string $key    缓存键。
  * @param mixed      $data   缓存值。
  * @param string     $group  缓存组。
- * @param int        $expire 过期秒数，0 表示永不过期。
+ * @param int        $expire 过期秒数，0 或负数表示取全局 cache.ttl。
  * @return bool 是否写入成功。
  */
 function wp_cache_set( int|string $key, mixed $data, string $group = '', int $expire = 0 ): bool {
@@ -74,7 +74,7 @@ function wp_cache_set( int|string $key, mixed $data, string $group = '', int $ex
  *
  * @param array<int|string, mixed> $data   键 => 值。
  * @param string                   $group  缓存组。
- * @param int                      $expire 过期秒数，0 表示永不过期。
+ * @param int                      $expire 过期秒数，0 或负数表示取全局 cache.ttl。
  * @return array<int|string, bool> 键 => 是否写入成功。
  */
 function wp_cache_set_multiple( array $data, string $group = '', int $expire = 0 ): array {

@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Cache;
 
+use App\Cache\ObjectCache;
 use App\Logging\Logger;
 use JsonException;
 
@@ -23,8 +24,6 @@ use JsonException;
  * 接口，与其它缓存入口共用同一份后端实现。
  */
 final class QueryCache {
-	private const JITTER_PERCENT = 10;
-
 	/**
 	 * 本次请求的缓存状态，随响应 meta 输出。每个值只表达一种情形：
 	 *
@@ -100,8 +99,16 @@ final class QueryCache {
 
 		try {
 			$generations = $this->generationValues( $backend, $tables );
-			$key         = GenerationKeys::cache( CacheBackendFactory::prefix(), $class, $queryArgs, $generations );
-			$cached      = $backend->get( $key );
+			$resolved    = array();
+			foreach ( $generations as $name => $value ) {
+				if ( $value === null ) {
+					static::recordMeta( 'unavailable', $recordMeta );
+					return $loader();
+				}
+				$resolved[ $name ] = $value;
+			}
+			$key    = GenerationKeys::cache( CacheBackendFactory::prefix(), $class, $queryArgs, $resolved );
+			$cached = $backend->get( $key );
 
 			if ( is_string( $cached ) ) {
 				$decoded = json_decode( $cached, true );
@@ -113,7 +120,7 @@ final class QueryCache {
 			}
 		} catch ( CacheBackendException | JsonException $e ) {
 			static::recordMeta( 'unavailable', $recordMeta );
-			Logger::error( '读取查询缓存失败：' . $e->getMessage() );
+			Logger::error( 'Query cache read failed: ' . $e->getMessage() );
 			return $loader();
 		}
 
@@ -123,10 +130,10 @@ final class QueryCache {
 		// 写入失败只影响本次缓存，数据已在手上，不重复查库。
 		try {
 			$payload = json_encode( $data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR );
-			$backend->set( $key, $payload, $this->ttl( $baseTtl ), null );
+			$backend->set( $key, $payload, ObjectCache::getTtlWithJitter( $baseTtl ), null );
 		} catch ( CacheBackendException | JsonException $e ) {
 			static::recordMeta( 'unavailable', $recordMeta );
-			Logger::error( '写入查询缓存失败：' . $e->getMessage() );
+			Logger::error( 'Query cache write failed: ' . $e->getMessage() );
 		}
 
 		return $data;
@@ -147,11 +154,13 @@ final class QueryCache {
 	/**
 	 * 一次 MGET 取出本接口依赖的全部表级代际值，避免逐键往返。
 	 *
-	 * 代际键不存在时按 0 处理，保证首次查询也能算出稳定的缓存键。
+	 * 代际键不存在时按 0 处理，保证首次查询也能算出稳定的缓存键；
+	 * 代际值非数字时返回 null，与 Invalidator::getTableGeneration() 口径一致，
+	 * 调用方据此跳过缓存，避免后端短暂故障时命中旧代际的脏数据。
 	 *
 	 * @param CacheBackend       $backend 持久化后端。
 	 * @param array<int, string> $tables  依赖的表名。
-	 * @return array<string, int> 代际键名 => 当前代际值。
+	 * @return array<string, ?int> 代际键名 => 当前代际值；异常为 null。
 	 */
 	private function generationValues( CacheBackend $backend, array $tables ): array {
 		$keys = array();
@@ -164,23 +173,22 @@ final class QueryCache {
 		$generations = array();
 
 		foreach ( $keys as $key ) {
-			$value = $values[ $key ] ?? 0;
+			$value = $values[ $key ] ?? false;
 
-			$generations[ $key ] = is_numeric( $value ) ? (int) $value : 0;
+			if ( in_array( $value, array( false, null, '' ), true ) ) {
+				$generations[ $key ] = 0;
+				continue;
+			}
+
+			if ( is_numeric( $value ) ) {
+				$generations[ $key ] = (int) $value;
+				continue;
+			}
+
+			Logger::error( 'Invalid table generation value for key: ' . $key );
+			$generations[ $key ] = null;
 		}
 
 		return $generations;
-	}
-
-	/**
-	 * 基础 TTL 加 ±10% 随机抖动，避免同一批键同时过期造成雪崩。
-	 *
-	 * @param int $base 本接口或全局配置指定的秒数；调用前已确认大于 0。
-	 * @return int 本次写入的实际秒数，最小为 1。
-	 */
-	private function ttl( int $base ): int {
-		$delta = random_int( -static::JITTER_PERCENT, static::JITTER_PERCENT );
-
-		return max( 1, $base + (int) round( $base * $delta / 100 ) );
 	}
 }

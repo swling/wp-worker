@@ -50,7 +50,7 @@ final class RedisFactory {
 
 			return $redis;
 		} catch ( RedisException $e ) {
-			Logger::error( 'Redis 连接失败：' . $e->getMessage() );
+			Logger::error( 'Redis connection failed: ' . $e->getMessage() );
 			return null;
 		}
 	}

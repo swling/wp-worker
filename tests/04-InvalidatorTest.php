@@ -100,4 +100,5 @@ test( '后端写入失败时不抛给调用方', function (): void {
 
 test( '空表名直接拒绝', function (): void {
 	assertThrows( InvalidArgumentException::class, static fn () => Invalidator::invalidate( '   ' ) );
+	assertThrows( InvalidArgumentException::class, static fn () => Invalidator::getTableGeneration( '   ' ) );
 } );

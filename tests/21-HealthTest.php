@@ -32,6 +32,11 @@ final class HealthProbeBackend implements CacheBackend {
 		return true;
 	}
 
+	#[\Override]
+	public function setMultiple( array $items, int $expire ): bool {
+		return true;
+	}
+
 	public function delete( string $name ): bool {
 		return true;
 	}
