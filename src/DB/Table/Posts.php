@@ -16,5 +16,6 @@ final class Posts extends Row {
 	protected string $object     = 'post';
 	protected string $primaryKey = 'ID';
 
-	protected bool $persistentRowCache = true;
+	/** 高频写且列表走 QueryCache，不叠按表代际失效的多行结果缓存。 */
+	protected bool $persistentSelectCache = false;
 }

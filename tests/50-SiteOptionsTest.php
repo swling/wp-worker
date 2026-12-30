@@ -3,7 +3,8 @@ declare( strict_types=1 );
 
 use App\Cache\CacheBackendFactory;
 use App\Cache\QueryCache;
-use App\DB\RequestRowCache;
+use App\Config;
+use App\DB\Database;
 use App\SiteOptions;
 
 /**
@@ -137,6 +138,13 @@ test( 'SiteOptions CDN 节点仅接受 http/https', static function (): void {
 } );
 
 test( 'SiteOptions reset 复位到固定默认值', static function (): void {
+	$values = fixtureConfig();
+	$values['db']['type'] = 'sqlite';
+	$values['db']['database'] = ':memory:';
+	$database = new Database( Config::fromArray( $values ) );
+	$GLOBALS['wpdb'] = $database->wpdb();
+	$database->connection()->exec( 'CREATE TABLE wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )' );
+
 	SiteOptions::assign( array( 'default_avatar_url' => 'https://example.com/a.jpg' ), array( 'blogname' => 'Radio Hub' ) );
 	SiteOptions::reset();
 
@@ -171,7 +179,7 @@ test( 'SiteOptions loadPersistent 一次批量查询并跨请求命中持久缓�
 		assertSame( 1, $database->queryCount() );
 
 		// 模拟下一请求：持久缓存命中，0 条 SQL。
-		RequestRowCache::reset();
+		resetCacheState();
 		SiteOptions::reset();
 		$database->resetLog();
 		SiteOptions::loadPersistent();
@@ -181,7 +189,7 @@ test( 'SiteOptions loadPersistent 一次批量查询并跨请求命中持久缓�
 
 		// options 表写后递增代际，下一请求重新批量查询并读到新值。
 		update_option( 'blogname', 'New Hub' );
-		RequestRowCache::reset();
+		resetCacheState();
 		SiteOptions::reset();
 		$database->resetLog();
 		SiteOptions::loadPersistent();
@@ -192,7 +200,7 @@ test( 'SiteOptions loadPersistent 一次批量查询并跨请求命中持久缓�
 	}
 } );
 
-test( 'SiteOptions loadRequest 一次批量查询，跨请求不命中持久缓存', static function (): void {
+test( 'SiteOptions loadRowCache 一次批量查询，跨请求命中 Row 多行结果缓存，写 options 后按代际失效', static function (): void {
 	$fixture  = optionFunctionsFixture();
 	$database = $fixture[1];
 	$medoo    = $fixture[2]->medoo();
@@ -205,28 +213,30 @@ test( 'SiteOptions loadRequest 一次批量查询，跨请求不命中持久缓�
 		$medoo->insert( 'options', array( 'option_name' => 'blogname', 'option_value' => 'Radio Hub', 'autoload' => 'yes' ) );
 		$database->resetLog();
 
-		SiteOptions::loadRequest();
+		SiteOptions::loadRowCache();
 		assertSame( 1, $database->queryCount() );
 		assertSame( 'https://example.com/a.jpg', SiteOptions::getDefaultAvatarUrl() );
 		assertSame( 'Radio Hub', SiteOptions::getSiteName() );
 
-		SiteOptions::loadRequest();
+		SiteOptions::loadRowCache();
 		assertSame( 1, $database->queryCount() );
 
-		RequestRowCache::reset();
+		// 模拟下一请求：命中 Options::select 的多行结果缓存，0 条 SQL。
+		resetCacheState();
 		SiteOptions::reset();
 		$database->resetLog();
-		SiteOptions::loadRequest();
-		assertSame( 1, $database->queryCount() );
+		SiteOptions::loadRowCache();
+		assertSame( 0, $database->queryCount() );
 		assertSame( 'Radio Hub', SiteOptions::getSiteName() );
 
-		// 首次读取自动加载走请求内缓存，不写持久缓存。
-		RequestRowCache::reset();
+		// options 表写后递增代际，下一请求重新批量查询并读到新值。
+		update_option( 'blogname', 'New Hub' );
+		resetCacheState();
 		SiteOptions::reset();
 		$database->resetLog();
-		assertSame( 'Radio Hub', SiteOptions::getSiteName() );
+		assertSame( 'New Hub', SiteOptions::getSiteName() );
 		assertSame( 1, $database->queryCount() );
-		assertSame( array(), $backend->values );
+		assertNotSame( array(), $backend->values );
 	} finally {
 		CacheBackendFactory::setBackend( null );
 	}
@@ -239,7 +249,7 @@ test( '首次读取配置方法时自动批量加载，外部无需主动触发'
 	$medoo->insert( 'options', array( 'option_name' => 'wnd', 'option_value' => serialize( array( 'default_avatar_url' => 'https://example.com/a.jpg' ) ), 'autoload' => 'yes' ) );
 	$medoo->insert( 'options', array( 'option_name' => 'blogname', 'option_value' => 'Radio Hub', 'autoload' => 'yes' ) );
 	SiteOptions::reset();
-	RequestRowCache::reset();
+	resetCacheState();
 	$database->resetLog();
 
 	assertSame( 'Radio Hub', SiteOptions::getSiteName() );

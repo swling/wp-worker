@@ -4,7 +4,6 @@ declare( strict_types=1 );
 namespace App\DB;
 
 use App\Cache\Invalidator;
-use App\Cache\ObjectCache;
 use App\Cache\RowObjectCache;
 use InvalidArgumentException;
 use Medoo\Medoo;
@@ -16,15 +15,11 @@ use function do_action;
  *
  * 实现约定：
  * - 表名不含前缀，Medoo 按当前连接的 prefix 自动补，多域名各走自己的库；
- * - 读方法 find() / select()（含 get / getBy）有请求内读缓存：键为表名 + 条件 + 列，
- *   同一请求内相同读不再查库。失效精度分两档：主键等值的单行读只随该行变化，写库
- *   命中该主键时精确清掉（借鉴 wnd WPDB_Row_Cache::clean_row_cache）；其余条件读对
- *   全表内容敏感（改任何行、插入、删除都可能改写结果），本表任何写库都清；批量写
- *   无法定位主键时整表清空。列表查询的持久缓存仍由 QueryApi 按表代际统一处理；
- *   子类开启 $persistentRowCache 后，主键及 $uniqueKeys 声明的身份等值读另由
- *   RowObjectCache 提供行级精确持久缓存，写库时按旧行反推键逐条删除（批量写退回
- *   整组清空）；写库成功后同时清空 ObjectCache 的请求内缓存，避免 PostDataLoader
- *   等批量预取值留在同请求后续读取中；
+ * - 行缓存的全部读写与失效委托 RowObjectCache：持久化后端可用时落持久层，
+ *   未配置持久化时由 ObjectCache 自身用请求内缓存兜底，本类不编写缓存处理逻辑。
+ *   子类开启 $persistentRowCache 后，主键及 $uniqueKeys 声明的身份等值全列读由
+ *   RowObjectCache 按身份精确缓存；按对象 ID 聚合的组缓存由 Rows 子类负责；
+ *   多行结果缓存由 RowObjectCache 按表代际统一处理；
  * - 写操作用 Medoo 的条件数组一次执行，不为逐行触发钩子反复查询。
  *
  * 子类只需声明 $table / $object / $primaryKey / $required，必要时覆写校验方法。
@@ -39,7 +34,10 @@ use function do_action;
  * - 必填列缺失、参数非法抛 InvalidArgumentException；SQL 错误由 Medoo 抛 PDOException。
  *   这两类都不会被转成 0 / null，调用方无需从返回值里猜失败原因。
  */
-abstract class Row {
+class Row {
+	/** 批量预取单条 IN 查询的 ID 上限。 */
+	protected const PRIME_CHUNK_SIZE = 100;
+
 	// 子类配置：表名不含前缀；object 用于钩子标签；required 为插入必填列。
 	protected string $table      = '';
 	protected string $object     = '';
@@ -49,10 +47,8 @@ abstract class Row {
 	protected bool $autoIncrement = true;
 
 	/**
-	 * 请求内行级缓存的身份字段（对齐 wnd WPDB_Row 的 object_cache_fields，
-	 * 需由子类声明）。字符串为单字段身份，字符串数组为联合身份元组；
-	 * 元组内全部字段等值才构成身份。声明后该等值读升级为行级精确缓存：
-	 * 结果只随携带该身份值的那一行变化，写库时按主键或写入值清理。
+	 * 行级缓存的身份字段（对齐 wnd WPDB_Row 的 object_cache_fields，需由子类声明）。
+	 * 字符串为单字段身份，字符串数组为联合身份元组；元组内全部字段等值才构成身份。
 	 * 只有字段组合能稳定定位一行、且写入后能正确清除对应缓存时才声明；
 	 * 普通索引或可对应多行的字段不能声明，否则会读到脏数据。
 	 * @var array<int, string|array<int, string>>
@@ -61,31 +57,49 @@ abstract class Row {
 
 	/**
 	 * 是否启用行级精确持久缓存（对齐 wnd WPDB_Row_Cache::$object_cache_fields）。
-	 * 启用后主键与 $uniqueKeys 声明的身份等值读写入 RowObjectCache，写库时按旧行反推键
-	 * 逐条删除；与请求内 RequestRowCache 并存。
-	 * 只有字段组合真正唯一、且写路径能正确清理的表才开启。
+	 * 启用后主键与 $uniqueKeys 声明的身份等值全列读写入 RowObjectCache，写库时按旧行
+	 * 反推键逐条删除；只有字段组合真正唯一、且写路径能正确清理的表才开启。
 	 */
-	protected bool $persistentRowCache = false;
+	protected bool $persistentRowCache = true;
 
-	/** @var ?RowObjectCache 行级精确持久缓存；未启用时为 null */
-	private ?RowObjectCache $rowObjectCache = null;
+	/**
+	 * 是否启用多行结果缓存（select / queryByFieldIds）。
+	 * 按表代际整体失效，默认开启；高频写或已有更精细缓存的表显式关闭。
+	 */
+	protected bool $persistentSelectCache = true;
+
+	/** @var RowObjectCache 本表行级缓存门面 */
+	private RowObjectCache $rowObjectCache;
 
 	/** @var array<int, string> */
 	protected array $required = array();
 
 	protected LoggedMedoo $db;
 
-	public function __construct() {
+	/**
+	 * @param array<string, mixed> $options 可选表声明覆盖（table / object / primaryKey / required 等），
+	 *                                       供组合 Row 的表类按子类配置注入，普通子类仍用属性声明。
+	 */
+	public function __construct( array $options = array() ) {
+		foreach ( $options as $key => $value ) {
+			if ( ! property_exists( $this, $key ) ) {
+				continue;
+			}
+			$this->$key = $value;
+		}
+
 		global $wpdb;
 		$this->db = $wpdb->medoo();
 
-		if ( $this->persistentRowCache ) {
-			$identityFields = $this->uniqueKeys;
-			if ( $this->primaryKey !== '' ) {
-				array_unshift( $identityFields, $this->primaryKey );
-			}
-			$this->rowObjectCache = new RowObjectCache( $this->table, $identityFields );
-		}
+		$this->rowObjectCache = new RowObjectCache(
+			$this->table,
+			array(
+				'row_cache'    => $this->persistentRowCache,
+				'select_cache' => $this->persistentSelectCache,
+				'primary_key'  => $this->primaryKey,
+				'unique_keys'  => $this->uniqueKeys,
+			)
+		);
 	}
 
 	// ------------------------------------------------------------------
@@ -93,7 +107,7 @@ abstract class Row {
 	// ------------------------------------------------------------------
 
 	/**
-	 * 按主键查单行；find() 自带请求内读缓存，重复读同一行不再查库。
+	 * 按主键查单行；开启 $persistentRowCache 时 find() 走行级精确缓存。
 	 * 主键未声明的表不支持本方法。
 	 *
 	 * @param int $id 主键值
@@ -118,14 +132,14 @@ abstract class Row {
 	}
 
 	/**
-	 * 查单行。过滤器非 null 的返回值直接作为结果，不再查库（也不读请求内缓存——
-	 * 短路钩子的意义就是省查询，只在真正查库前有意义）。
+	 * 查单行。过滤器非 null 的返回值直接作为结果，不再查库（短路钩子的意义就是省查询）。
 	 *
-	 * 过滤器放行后走请求内读缓存：键为表名 + 条件 + 列，同一请求内相同读不再查库；
-	 * 失效精度由条目的行级身份决定（见 RequestRowCache::readIdentity）。
+	 * 开启 $persistentRowCache 后，身份等值的读走 RowObjectCache：底层由
+	 * ObjectCache 提供持久化与未配置时的请求内兜底，写库后按身份精确失效。
+	 * 查询与缓存始终取全列，$columns 只过滤输出，不参与查询与缓存键。
 	 *
 	 * @param array<string, mixed> $where
-	 * @param ?array<int, string>  $columns 默认取全部列。
+	 * @param ?array<int, string>  $columns 输出列白名单，默认取全部列。
 	 * @return ?array<string, mixed> 命中为关联数组；null 表示未命中，或过滤器返回了非数组值。
 	 *                                注意：Medoo 查询失败时也返回 false 并被归一为 null，
 	 *                                但 PDO 抛错模式下真正的 SQL 错误会以异常中断，不会走这里。
@@ -136,70 +150,86 @@ abstract class Row {
 			return is_array( $filtered ) ? $filtered : null;
 		}
 
-		$cacheKey = RequestRowCache::key( 'row', $where, $columns );
-		$cached   = RequestRowCache::get( $this->table, $cacheKey );
+		$cached = $this->rowObjectCache->getRow( $where );
 		if ( $cached !== null ) {
-			return $cached['result'];
+			return static::filterColumns( $cached, $columns );
 		}
 
-		// 精确持久层只缓存全列、身份等值的单行读；命中后回填请求内层。
-		if ( $columns === null && $this->rowObjectCache !== null ) {
-			$persistent = $this->rowObjectCache->get( $where );
-			if ( $persistent !== null ) {
-				$identity = RequestRowCache::readIdentity( $where, $persistent, $this->primaryKey, $this->uniqueKeys );
-				RequestRowCache::set( $this->table, $cacheKey, $persistent, $identity['ids'], $identity['uniq'] );
-				return $persistent;
-			}
-		}
-
-		$rowData = $this->db->get( $this->table, $columns ?? '*', $where );
+		$rowData = $this->db->get( $this->table, '*', $where );
 		$rowData = is_array( $rowData ) && $rowData !== array() ? $rowData : null;
 
-		// 行级定位：主键等值读记 ids；声明在 $uniqueKeys 里的身份字段等值读记 uniq
-		// （命中时连同结果主键记 ids，空结果只记 uniq，由同值的后续 insert 清掉）。
-		// 其余条件读全表敏感，两者置 null。
-		$identity = RequestRowCache::readIdentity( $where, $rowData, $this->primaryKey, $this->uniqueKeys );
-
-		RequestRowCache::set( $this->table, $cacheKey, $rowData, $identity['ids'], $identity['uniq'] );
-		if ( $columns !== null ) {
-			return $rowData;
+		if ( $rowData !== null ) {
+			$this->rowObjectCache->setRow( $where, $rowData );
 		}
 
-		if ( $this->rowObjectCache !== null && $rowData !== null ) {
-			$this->rowObjectCache->set( $where, $rowData );
-		}
-
-		return $rowData;
+		return $rowData === null ? null : static::filterColumns( $rowData, $columns );
 	}
 
 	/**
-	 * 查多行。where 支持 Medoo 的 ORDER / LIMIT 等控制键；走请求内读缓存（同 find()）。
+	 * 查多行。where 支持 Medoo 的 ORDER / LIMIT 等控制键；声明 $persistentSelectCache 的
+	 * 表走多行结果缓存（按表代际整体失效），其余表直接查库。
+	 * 查询与缓存始终取全列，$columns 只过滤输出，不参与查询与缓存键。
+	 * 列表接口另有 QueryApi 的 QueryCache 按依赖表代际缓存整份响应。
 	 *
 	 * @param array<string, mixed> $where
-	 * @param ?array<int, string>  $columns
+	 * @param ?array<int, string>  $columns 输出列白名单，默认取全部列。
 	 * @return array<int, array<string, mixed>> 命中为行数组；空数组表示未命中或查询失败，
 	 *                                          两者无法从返回值区分。命中与否一律用 empty() 判断。
 	 */
 	public function select( array $where = array(), ?array $columns = null ): array {
-		$cacheKey = RequestRowCache::key( 'list', $where, $columns );
-		$cached   = RequestRowCache::get( $this->table, $cacheKey );
-		if ( $cached !== null ) {
-			return $cached['result'];
+		$found = false;
+		$rows  = $this->rowObjectCache->getSelectRows( $where, $found );
+		if ( $found ) {
+			return static::filterSelectColumns( $rows, $columns );
 		}
 
-		$rows = $this->db->select( $this->table, $columns ?? '*', $where );
+		$rows = $this->db->select( $this->table, '*', $where );
 		$rows = is_array( $rows ) ? $rows : array();
 
-		// 多行结果对全表内容敏感（含未来插入的行），任何写库都要清。
-		RequestRowCache::set( $this->table, $cacheKey, $rows, null, null );
+		if ( $rows !== array() ) {
+			$this->rowObjectCache->setSelectRows( $where, $rows );
+		}
 
-		return $rows;
+		return static::filterSelectColumns( $rows, $columns );
+	}
+
+	/**
+	 * 按列白名单过滤单行输出；null 表示保留全列。
+	 *
+	 * @param array<string, mixed> $row 全列行数据。
+	 * @param ?array<int, string> $columns 输出列白名单。
+	 * @return array<string, mixed> 过滤后的行。
+	 */
+	private static function filterColumns( array $row, ?array $columns ): array {
+		if ( $columns === null ) {
+			return $row;
+		}
+
+		return array_intersect_key( $row, array_flip( $columns ) );
+	}
+
+	/**
+	 * 按列白名单过滤多行输出；null 表示原样返回。
+	 *
+	 * @param array<int, array<string, mixed>> $rows 全列行数组。
+	 * @param ?array<int, string> $columns 输出列白名单。
+	 * @return array<int, array<string, mixed>> 过滤后的行数组。
+	 */
+	private static function filterSelectColumns( array $rows, ?array $columns ): array {
+		if ( $columns === null ) {
+			return $rows;
+		}
+
+		return array_map(
+			static fn ( array $row ): array => static::filterColumns( $row, $columns ),
+			$rows
+		);
 	}
 
 	/**
 	 * 按指定字段的 ID 数组一次查出多行，替代逐条单条件查询。
 	 *
-	 * 空值被过滤，ID 去重后只发一条 IN 查询；本层没有行级缓存，不做结果回填。
+	 * 空值被过滤，ID 去重后只发一条 IN 查询；底层走 select()，复用多行结果缓存。
 	 * 默认按主键倒序；options 可指定返回列与排序方向，供需要正序或收窄列的调用方复用。
 	 * 主键未声明的表无法按主键排序，直接抛 InvalidArgumentException。
 	 *
@@ -237,6 +267,54 @@ abstract class Row {
 			),
 			$columns
 		);
+	}
+
+	/**
+	 * 按字段批量预取并填充行级精确缓存；后续单条身份读直接命中，不再查库。
+	 *
+	 * 先按身份批量读已缓存的行，只查未命中的 ID；只写行级缓存、不写 select 多行结果缓存，
+	 * 避免预取批次不同造成冗余写入。空结果不缓存，与行级缓存口径一致。
+	 *
+	 * @param string $field 字段名。
+	 * @param array<int, mixed> $ids ID 数组。
+	 * @return void 无返回值。
+	 */
+	public function primeRowsByIds( string $field, array $ids ): void {
+		if ( ! $this->persistentRowCache ) {
+			return;
+		}
+
+		$ids = array_values( array_unique( array_filter( $ids ) ) );
+		if ( $ids === array() ) {
+			return;
+		}
+
+		$hitIds = array();
+		foreach ( $this->rowObjectCache->getRowsByIdentity( $field, $ids ) as $row ) {
+			if ( isset( $row[ $field ] ) && is_scalar( $row[ $field ] ) ) {
+				$hitIds[ (string) $row[ $field ] ] = true;
+			}
+		}
+
+		$missing = array();
+		foreach ( $ids as $id ) {
+			if ( ! isset( $hitIds[ (string) $id ] ) ) {
+				$missing[] = $id;
+			}
+		}
+
+		if ( $missing === array() ) {
+			return;
+		}
+
+		foreach ( array_chunk( $missing, static::PRIME_CHUNK_SIZE ) as $chunk ) {
+			$rows = $this->db->select( $this->table, '*', array( $field => $chunk ) );
+			if ( ! is_array( $rows ) ) {
+				continue;
+			}
+
+			$this->rowObjectCache->setRowsByIdentity( $rows );
+		}
 	}
 
 	/**
@@ -285,19 +363,10 @@ abstract class Row {
 			return 0;
 		}
 
-		// 无自增主键的表拿不到 lastInsertId（恒为 0），改用受影响行数判定成功；
-		// 行数不是主键，失效时传 null 走整表清空，行级精度由 $uniqueKeys 的 uniq 条目承担。
-		if ( $this->autoIncrement ) {
-			$id = (int) $this->db->id();
-			$pk = $id > 0 ? $id : null;
-		} else {
-			$id = $statement->rowCount();
-			$pk = null;
-		}
+		// 无自增主键的表拿不到 lastInsertId（恒为 0），改用受影响行数判定成功。
+		$id = $this->autoIncrement ? (int) $this->db->id() : $statement->rowCount();
 
-		Invalidator::invalidate( $this->table );
-		RequestRowCache::flush( $this->table, $pk, $data );
-		ObjectCache::resetRuntime();
+		Invalidator::incrementTableGeneration( $this->table );
 		do_action( "wkr_after_{$this->object}_inserted", $id, $data );
 		return $id;
 	}
@@ -318,7 +387,10 @@ abstract class Row {
 		}
 
 		do_action( "wkr_before_{$this->object}_update", $data, $where );
-		$oldRow    = $this->loadOldRowForCache( $where );
+		$oldRow    = $this->rowObjectCache->loadOldRow(
+			$where,
+			fn () => $this->db->get( $this->table, '*', $where )
+		);
 		$statement = $this->db->update( $this->table, $data, $where );
 		if ( $statement === null ) {
 			return 0;
@@ -326,11 +398,8 @@ abstract class Row {
 
 		$affected = $statement->rowCount();
 		if ( $affected > 0 ) {
-			Invalidator::invalidate( $this->table );
-			RequestRowCache::flush( $this->table, $this->affectedRowId( $where ), $data );
-			$newRow = is_array( $oldRow ) ? array_merge( $oldRow, $data ) : array();
-			$this->invalidateRowObjectCache( $oldRow, $newRow, $affected );
-			ObjectCache::resetRuntime();
+			Invalidator::incrementTableGeneration( $this->table );
+			$this->rowObjectCache->cleanAfterWrite( $oldRow, $data, $affected );
 			do_action( "wkr_after_{$this->object}_updated", $where, $data, $affected );
 		}
 		return $affected;
@@ -363,7 +432,10 @@ abstract class Row {
 		}
 
 		do_action( "wkr_before_{$this->object}_update", $data, $where );
-		$oldRow    = $this->loadOldRowForCache( $identityWhere );
+		$oldRow    = $this->rowObjectCache->loadOldRow(
+			$identityWhere,
+			fn () => $this->db->get( $this->table, '*', $identityWhere )
+		);
 		$statement = $this->db->update( $this->table, $updates, $where );
 		if ( $statement === null ) {
 			return 0;
@@ -371,11 +443,9 @@ abstract class Row {
 
 		$affected = $statement->rowCount();
 		if ( $affected > 0 ) {
-			Invalidator::invalidate( $this->table );
+			Invalidator::incrementTableGeneration( $this->table );
 			// 原子加减只改数值列，不产生或消灭行，也不触碰唯一键，反查无需写入值。
-			RequestRowCache::flush( $this->table, $this->affectedRowId( $where ), array() );
-			$this->invalidateRowObjectCache( $oldRow, array(), $affected );
-			ObjectCache::resetRuntime();
+			$this->rowObjectCache->cleanAfterWrite( $oldRow, array(), $affected );
 			do_action( "wkr_after_{$this->object}_updated", $where, $data, $affected );
 		}
 		return $affected;
@@ -396,7 +466,10 @@ abstract class Row {
 		}
 
 		do_action( "wkr_before_{$this->object}_delete", $where );
-		$oldRow    = $this->loadOldRowForCache( $where );
+		$oldRow    = $this->rowObjectCache->loadOldRow(
+			$where,
+			fn () => $this->db->get( $this->table, '*', $where )
+		);
 		$statement = $this->db->delete( $this->table, $where );
 		if ( $statement === null ) {
 			return 0;
@@ -404,66 +477,11 @@ abstract class Row {
 
 		$affected = $statement->rowCount();
 		if ( $affected > 0 ) {
-			Invalidator::invalidate( $this->table );
-			RequestRowCache::flush( $this->table, $this->affectedRowId( $where ), array() );
-			$this->invalidateRowObjectCache( $oldRow, array(), $affected );
-			ObjectCache::resetRuntime();
+			Invalidator::incrementTableGeneration( $this->table );
+			$this->rowObjectCache->cleanAfterWrite( $oldRow, array(), $affected );
 			do_action( "wkr_after_{$this->object}_deleted", $where, $affected );
 		}
 		return $affected;
-	}
-
-	/**
-	 * 写条件推断受影响行主键：委托 RequestRowCache，判定逻辑属于缓存条目身份。
-	 * @param array<string, mixed> $where 写条件
-	 * @return ?int 受影响行主键；null 表示无法定位
-	 */
-	private function affectedRowId( array $where ): ?int {
-		return RequestRowCache::affectedRowId( $where, $this->primaryKey );
-	}
-
-	/**
-	 * 写前读取受影响行的旧值，供精确持久缓存反推身份键。
-	 * 先复用请求内整行读缓存，未命中才查库；只有写条件能定位单行时才取旧行，
-	 * 批量写返回 null 交由写后整组清空兜底。同请求内写库均经 Row 并失效请求内层，
-	 * 因此缓存的旧行与库一致。
-	 * @param array<string, mixed> $where 写条件
-	 * @return ?array<string, mixed> 旧行；未启用精确层、无法定位单行或未命中返回 null
-	 */
-	private function loadOldRowForCache( array $where ): ?array {
-		if ( $this->rowObjectCache === null || ! $this->rowObjectCache->matchesIdentity( $where ) ) {
-			return null;
-		}
-
-		$cacheKey = RequestRowCache::key( 'row', $where, null );
-		$cached   = RequestRowCache::get( $this->table, $cacheKey );
-		if ( $cached !== null ) {
-			$oldRow = $cached['result'];
-			return is_array( $oldRow ) && $oldRow !== array() ? $oldRow : null;
-		}
-
-		$oldRow = $this->db->get( $this->table, '*', $where );
-		return is_array( $oldRow ) && $oldRow !== array() ? $oldRow : null;
-	}
-
-	/**
-	 * 精确持久缓存的写后失效：能定位旧行时按身份逐键删除，否则整组清空兜底。
-	 * @param ?array<string, mixed> $oldRow 写前读到的旧行
-	 * @param array<string, mixed> $newRow 合并写入值后的新行；无新行时为空数组
-	 * @param int $affected 受影响行数
-	 * @return void 无返回值
-	 */
-	private function invalidateRowObjectCache( ?array $oldRow, array $newRow, int $affected ): void {
-		if ( $this->rowObjectCache === null || $affected <= 0 ) {
-			return;
-		}
-
-		if ( $oldRow === null ) {
-			$this->rowObjectCache->flush();
-			return;
-		}
-
-		$this->rowObjectCache->deleteIdentityKeys( $oldRow, $newRow );
 	}
 
 	// ------------------------------------------------------------------

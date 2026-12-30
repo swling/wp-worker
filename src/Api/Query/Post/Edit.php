@@ -298,7 +298,7 @@ final class Edit extends QueryApi {
 	 * @return array<string, mixed>
 	 */
 	private function metaOf( int $postId ): array {
-		$rows = ( new PostMeta() )->select( array( 'post_id' => $postId ), array( 'meta_key', 'meta_value' ) );
+		$rows = ( new PostMeta() )->row->select( array( 'post_id' => $postId ), array( 'meta_key', 'meta_value' ) );
 
 		$values = array();
 		foreach ( $rows as $row ) {

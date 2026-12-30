@@ -3,7 +3,6 @@ declare( strict_types=1 );
 
 use App\Config;
 use App\DB\Database;
-use App\DB\RequestRowCache;
 use App\DB\Table\Wpdb;
 
 /**
@@ -17,7 +16,7 @@ use App\DB\Table\Wpdb;
  * @return array{0: Config, 1: Database, 2: Wpdb}
  */
 function optionFunctionsFixture(): array {
-	RequestRowCache::reset();
+	resetCacheState();
 	\App\Cache\ObjectCache::resetRuntime();
 
 	$values = fixtureConfig();

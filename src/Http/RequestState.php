@@ -5,7 +5,6 @@ namespace App\Http;
 
 use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
-use App\DB\RequestRowCache;
 use App\Frontend\AssetUrl;
 use App\Frontend\SiteUrl;
 use App\Logging\Logger;
@@ -23,7 +22,6 @@ use function wkr_locale_reset;
  * - 语言解析结果（wkr_locale_cache），由 wkr_locale_reset() 清；
  * - 查询统计（QueryCache::$meta），由 resetStats() 清；
  * - 运行时对象缓存（ObjectCache::$runtime），由 resetRuntime() 清；
- * - 请求行缓存（RequestRowCache::$entries），由 reset() 清；
  * - 站点配置（SiteOptions 静态配置数组），由 SiteOptions::reset() 复位，按需首次读取时重新加载；
  * - 站点根网址（SiteUrl）与静态资源 CDN 配置（AssetUrl 请求级静态状态），由 Application
  *   每请求按配置注入，此处分别 reset() 复位，避免 worker 串请求；
@@ -49,7 +47,6 @@ final class RequestState {
 		wkr_locale_reset();
 		QueryCache::resetStats();
 		ObjectCache::resetRuntime();
-		RequestRowCache::reset();
 		SiteOptions::reset();
 		SiteUrl::reset();
 		AssetUrl::reset();

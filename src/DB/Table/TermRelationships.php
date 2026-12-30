@@ -80,16 +80,19 @@ final class TermRelationships extends Row {
 			return array();
 		}
 
-		$rows = $this->select(
-			array(
-				'term_taxonomy_id' => $ids,
-				'GROUP'            => 'term_taxonomy_id',
-			),
+		// 聚合表达式列不走 Row::select() 的全列缓存，直接查库。
+		$rows = $this->db->select(
+			$this->table,
 			array(
 				'term_taxonomy_id',
 				'object_count' => Medoo::raw( 'COUNT(<object_id>)' ),
+			),
+			array(
+				'term_taxonomy_id' => $ids,
+				'GROUP'            => 'term_taxonomy_id',
 			)
 		);
+		$rows = is_array( $rows ) ? $rows : array();
 
 		$counts = array();
 		foreach ( $rows as $row ) {

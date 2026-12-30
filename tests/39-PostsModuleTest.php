@@ -2,7 +2,6 @@
 declare( strict_types=1 );
 
 use App\Api\Module\Posts;
-use App\Cache\ObjectCache;
 use App\Frontend\DashboardMenu;
 
 /**
@@ -174,7 +173,7 @@ test( 'query/posts 缩略图缺 wnd_meta 或附件记录时留空串，不误用
 	assertSame( '', $thumbnails[202] );
 } );
 
-test( 'query/posts 默认预热缩略图附件与浏览量统计进请求内缓存，可用开关关闭', function (): void {
+test( 'query/posts 默认预热缩略图附件与浏览量统计进行级缓存，可用开关关闭', function (): void {
 	$database = postActionFixture( array( 7 => array( 'author' ) ) );
 	$wpdb     = postsQueryFixture();
 	$medoo    = $wpdb->medoo();
@@ -190,15 +189,11 @@ test( 'query/posts 默认预热缩略图附件与浏览量统计进请求内缓�
 	assertSame( 200, $body['status'] );
 	assertSame( '/2026/12/20/prime.png', $body['data']['items'][0]['thumbnail'] );
 
-	// 默认预热：附件行按 ID、统计行按 post_id 写进请求内缓存，后续逐条读取直接命中。
-	$found = false;
-	$attachment = ObjectCache::getRuntime( 61, 'wkr_attachments', $found );
-	assertTrue( $found, '默认预热缩略图附件行' );
-	assertSame( '2026/12/20/prime.png', $attachment['file_path'] );
-	$found = false;
-	$views = ObjectCache::getRuntime( 301, 'wkr_analyses', $found );
-	assertTrue( $found, '默认预热浏览量统计行' );
-	assertSame( 3010, (int) $views['total_views'] );
+	// 默认预热：附件行按 ID、统计行按 post_id 填进行级缓存，后续逐条读取直接命中。
+	$before = $medoo->queryCount();
+	assertSame( '/2026/12/20/prime.png', wkr_get_attachment_url( 61 ) );
+	assertSame( 3010, wkr_get_views( 301 ) );
+	assertSame( $before, $medoo->queryCount(), '默认预热后附件与浏览量逐条读命中行级缓存' );
 
 	// 关闭开关：结果行仍带缩略图 URL 与浏览量；附件 / 统计图由逐条读回填，
 	// 与 meta/term 关预热后单查回填同口径。
@@ -216,9 +211,9 @@ test( 'query/posts 默认预热缩略图附件与浏览量统计进请求内缓�
 	assertSame( 200, $offBody['status'] );
 	assertSame( '/2026/12/20/prime.png', $offBody['data']['items'][0]['thumbnail'], '关闭预热不影响缩略图 URL' );
 	assertSame( 3010, $offBody['data']['items'][0]['total_views'], '关闭预热不影响浏览量字段' );
-	$found = false;
-	ObjectCache::getRuntime( 301, 'wkr_analyses', $found );
-	assertTrue( $found, '关闭预热后浏览量由逐条读回填' );
+	$beforeOff = $medoo2->queryCount();
+	assertSame( 3010, wkr_get_views( 301 ) );
+	assertSame( $beforeOff, $medoo2->queryCount(), '关闭预热后逐条读已回填行级缓存，不再查库' );
 } );
 
 test( 'query/posts 归一化「全部」哨兵值：status=any 交给上下文、post_type=any 展开为全部声明类型', function (): void {

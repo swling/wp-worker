@@ -5,7 +5,6 @@ use App\Auth\Auth;
 use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
-use App\DB\RequestRowCache;
 use App\Frontend\PageRouter;
 use App\SiteOptions;
 
@@ -61,7 +60,7 @@ function settingsActionFixture(): Database {
 	$config = Config::fromArray( $values );
 	Token::configure( $config );
 	Auth::configure( $config );
-	RequestRowCache::reset();
+	resetCacheState();
 	resetCacheState();
 	SiteOptions::reset();
 

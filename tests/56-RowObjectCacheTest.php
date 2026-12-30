@@ -5,10 +5,11 @@ use App\Cache\CacheBackend;
 use App\Cache\CacheBackendException;
 use App\Cache\CacheBackendFactory;
 use App\Cache\GenerationKeys;
+use App\Cache\Invalidator;
 use App\Cache\ObjectCache;
+use App\Cache\RowObjectCache;
 use App\Config;
 use App\DB\LoggedMedoo;
-use App\DB\RequestRowCache;
 use App\DB\Row;
 use App\DB\Table\Wpdb;
 
@@ -21,6 +22,16 @@ final class RowObjectCachePosts extends Row {
 	protected string $primaryKey = 'ID';
 	protected array $uniqueKeys = array( 'post_title', array( 'post_type', 'post_title' ) );
 	protected bool $persistentRowCache = true;
+}
+
+/**
+ * 关闭行级精确缓存的测试表。
+ */
+final class RowObjectCacheNoPrimePosts extends Row {
+	protected string $table = 'posts';
+	protected string $object = 'post';
+	protected string $primaryKey = 'ID';
+	protected bool $persistentRowCache = false;
 }
 
 /**
@@ -70,6 +81,19 @@ final class RowObjectCacheProbe implements CacheBackend {
 		}
 
 		$this->values[ $name ] = $payload;
+		return true;
+	}
+
+	#[\Override]
+	public function setMultiple( array $items, int $expire ): bool {
+		if ( $this->fail ) {
+			throw new CacheBackendException( '模拟后端写失败' );
+		}
+
+		foreach ( $items as $name => $payload ) {
+			$this->values[ $name ] = $payload;
+		}
+
 		return true;
 	}
 
@@ -135,7 +159,6 @@ final class RowObjectCacheProbe implements CacheBackend {
  */
 function rowObjectCacheDb(): LoggedMedoo {
 	ObjectCache::resetRuntime();
-	RequestRowCache::reset();
 	$medoo = new LoggedMedoo(
 		array(
 			'type'     => 'sqlite',
@@ -156,7 +179,6 @@ function rowObjectCacheDb(): LoggedMedoo {
  */
 function resetRowObjectCacheRequest(): void {
 	ObjectCache::resetRuntime();
-	RequestRowCache::reset();
 }
 
 /**
@@ -165,7 +187,6 @@ function resetRowObjectCacheRequest(): void {
  */
 function resetRowObjectCacheState(): void {
 	ObjectCache::resetRuntime();
-	RequestRowCache::reset();
 	CacheBackendFactory::setBackend( null );
 	useConfig( cacheFixture( 'db_a' ) );
 }
@@ -322,7 +343,7 @@ test( '原子加减后精确缓存失效，同请求读写一致', function (): 
 	}
 } );
 
-test( '与请求内层并存，写库仍递增表代际供 QueryCache 失效', function (): void {
+test( '写库仍递增表代际供 QueryCache 失效', function (): void {
 	$probe = new RowObjectCacheProbe();
 	CacheBackendFactory::setBackend( $probe );
 	useConfig( cacheFixture( 'db_a' ) );
@@ -336,7 +357,7 @@ test( '与请求内层并存，写库仍递增表代际供 QueryCache 失效', f
 		$prefix = CacheBackendFactory::prefix();
 		assertTrue( isset( $probe->values[ GenerationKeys::table( $prefix, 'posts' ) ] ), '写库仍递增表代际供 QueryCache 失效' );
 
-		// 同请求写后立即可见：请求内层精确失效生效。
+		// 同请求写后立即可见：行级缓存按身份精确失效。
 		$posts->update( array( 'post_title' => 'changed' ), array( 'ID' => $id ) );
 		assertSame( 'changed', $posts->get( $id )['post_title'] );
 	} finally {
@@ -344,7 +365,7 @@ test( '与请求内层并存，写库仍递增表代际供 QueryCache 失效', f
 	}
 } );
 
-test( '指定列读不写精确层；后端不可用时降级为请求内缓存', function (): void {
+test( '指定列读复用全列精确缓存并只裁输出；后端不可用时降级为请求内缓存', function (): void {
 	$probe = new RowObjectCacheProbe();
 	CacheBackendFactory::setBackend( $probe );
 	useConfig( cacheFixture( 'db_a' ) );
@@ -353,8 +374,12 @@ test( '指定列读不写精确层；后端不可用时降级为请求内缓存'
 	try {
 		$posts = new RowObjectCachePosts();
 		$id    = $posts->insert( array( 'post_title' => 'hello', 'post_type' => 'post' ) );
-		$posts->find( array( 'ID' => $id ), array( 'post_title' ) );
-		assertSame( array(), $probe->rowValues(), '列白名单读不写整行精确缓存' );
+		assertSame( array( 'post_title' => 'hello' ), $posts->find( array( 'ID' => $id ), array( 'post_title' ) ) );
+		assertSame( 1, count( $probe->rowValues() ), '列白名单读写整行精确缓存' );
+
+		$medoo->resetLog();
+		assertSame( array( 'post_type' => 'post' ), $posts->find( array( 'ID' => $id ), array( 'post_type' ) ) );
+		assertSame( 0, $medoo->queryCount(), '不同列白名单命中同一份全列缓存' );
 
 		$probe->fail = true;
 		assertSame( 'hello', $posts->get( $id )['post_title'] );
@@ -410,7 +435,7 @@ test( '缓存 ttl 非正时不写精确持久层', function (): void {
 	}
 } );
 
-test( '写前读旧行复用请求内缓存，同请求读后写不额外查库', function (): void {
+test( '写前读旧行复用行级缓存，同请求读后写不额外查库', function (): void {
 	$probe = new RowObjectCacheProbe();
 	CacheBackendFactory::setBackend( $probe );
 	useConfig( cacheFixture( 'db_a' ) );
@@ -422,7 +447,7 @@ test( '写前读旧行复用请求内缓存，同请求读后写不额外查库'
 		$posts->get( $id );
 		$queries = $medoo->queryCount();
 		$posts->update( array( 'comment_count' => 7 ), array( 'ID' => $id ) );
-		assertSame( $queries + 1, $medoo->queryCount(), '写前旧行命中请求内缓存，只执行 UPDATE' );
+		assertSame( $queries + 1, $medoo->queryCount(), '写前旧行命中行级缓存，只执行 UPDATE' );
 	} finally {
 		resetRowObjectCacheState();
 	}
@@ -465,6 +490,154 @@ test( '批量写整组清空失败时不抛异常，后端旧条目留待 TTL', 
 		assertSame( 1, $posts->update( array( 'comment_count' => 9 ), array( 'post_type' => 'post' ) ), '写库不受清空失败影响' );
 		assertNotSame( array(), $probe->flushes, '仍尝试整组清空' );
 		assertSame( 1, count( $probe->rowValues() ), '后端清空失败时旧条目留待 TTL，属于精确删除的已知限制' );
+	} finally {
+		resetRowObjectCacheState();
+	}
+} );
+
+test( '未配置持久化后端时由 ObjectCache 用请求内缓存兜底，写后精确失效', function (): void {
+	$config                    = fixtureConfig( 'db_a' );
+	$config['cache']['enabled'] = false;
+	CacheBackendFactory::setBackend( null );
+	useConfig( Config::fromArray( $config ) );
+	$medoo = rowObjectCacheDb();
+
+	try {
+		$posts = new RowObjectCachePosts();
+		$id    = $posts->insert( array( 'post_title' => 'hello', 'post_type' => 'post' ) );
+		$queries = $medoo->queryCount();
+
+		assertSame( 'hello', $posts->get( $id )['post_title'] );
+		assertSame( $queries + 1, $medoo->queryCount(), '首次读查库一次' );
+
+		assertSame( 'hello', $posts->get( $id )['post_title'] );
+		assertSame( $queries + 1, $medoo->queryCount(), '重复读命中请求内兜底，不再查库' );
+
+		$posts->update( array( 'post_title' => 'changed' ), array( 'ID' => $id ) );
+		assertSame( 'changed', $posts->get( $id )['post_title'], '写后按身份精确失效，读到新值' );
+
+		resetRowObjectCacheRequest();
+		$queries = $medoo->queryCount();
+		assertSame( 'changed', $posts->get( $id )['post_title'] );
+		assertSame( $queries + 1, $medoo->queryCount(), '请求结束清空兜底缓存后重新查库' );
+	} finally {
+		resetRowObjectCacheState();
+	}
+} );
+
+test( '行级缓存键保留标量类型，避免 false 与空串碰撞', function (): void {
+	$probe = new RowObjectCacheProbe();
+	CacheBackendFactory::setBackend( $probe );
+	useConfig( cacheFixture( 'db_a' ) );
+	rowObjectCacheDb();
+
+	try {
+		$cache = new RowObjectCache(
+			'posts',
+			array(
+				'primary_key' => 'ID',
+				'unique_keys' => array( 'flag' ),
+			)
+		);
+		$cache->setRow( array( 'flag' => false ), array( 'ID' => 1, 'flag' => false ) );
+		$cache->setRow( array( 'flag' => '' ), array( 'ID' => 2, 'flag' => '' ) );
+
+		assertSame( array( 'ID' => 1, 'flag' => false ), $cache->getRow( array( 'flag' => false ) ) );
+		assertSame( array( 'ID' => 2, 'flag' => '' ), $cache->getRow( array( 'flag' => '' ) ) );
+		assertSame( 2, count( $probe->rowValues() ), '布尔 false 与空串各自缓存，键不碰撞' );
+	} finally {
+		resetRowObjectCacheState();
+	}
+} );
+
+test( '外部失效清掉行级精确缓存，Row 内部写只递增代际不扫描整组', function (): void {
+	$probe = new RowObjectCacheProbe();
+	CacheBackendFactory::setBackend( $probe );
+	useConfig( cacheFixture( 'db_a' ) );
+	$medoo = rowObjectCacheDb();
+
+	try {
+		$posts = new RowObjectCachePosts();
+		$id    = $posts->insert( array( 'post_title' => 'hello', 'post_type' => 'post' ) );
+		$posts->get( $id );
+		assertSame( 1, count( $probe->rowValues() ), '行级缓存已写入' );
+
+		$probe->flushes = array();
+		$posts->update( array( 'comment_count' => 3 ), array( 'ID' => $id ) );
+		assertSame( array(), $probe->flushes, 'Row 内部写只做精确删除，不扫描行级组' );
+
+		$posts->get( $id );
+		assertSame( 1, count( $probe->rowValues() ), '写后重新缓存新行' );
+
+		$probe->flushes = array();
+		Invalidator::invalidate( 'posts' );
+		assertSame( 1, count( $probe->flushes ), '外部失效按行级组扫描一次' );
+		assertSame( CacheBackendFactory::prefix() . 'obj:row%3Aposts:', $probe->flushes[0] ?? '', '清空的是 row:posts 组' );
+		assertSame( array(), $probe->rowValues(), '后端行级条目已清空' );
+
+		resetRowObjectCacheRequest();
+		$queries = $medoo->queryCount();
+		assertSame( 'hello', ( new RowObjectCachePosts() )->get( $id )['post_title'] );
+		assertSame( $queries + 1, $medoo->queryCount(), '外部失效后跨请求重新查库' );
+
+		$posts->get( $id );
+		$probe->flushes = array();
+		Invalidator::incrementTableGeneration( 'posts' );
+		assertSame( array(), $probe->flushes, '仅递增代际不扫描行级组' );
+		assertSame( 1, count( $probe->rowValues() ), '行级条目保留' );
+	} finally {
+		resetRowObjectCacheState();
+	}
+} );
+
+test( '批量预填先读已缓存行，只查未命中的 ID', function (): void {
+	$probe = new RowObjectCacheProbe();
+	CacheBackendFactory::setBackend( $probe );
+	useConfig( cacheFixture( 'db_a' ) );
+	$medoo = rowObjectCacheDb();
+
+	try {
+		$posts  = new RowObjectCachePosts();
+		$first  = $posts->insert( array( 'post_title' => 'one', 'post_type' => 'post' ) );
+		$second = $posts->insert( array( 'post_title' => 'two', 'post_type' => 'post' ) );
+		$posts->get( $first );
+		assertSame( 1, count( $probe->rowValues() ), '只缓存第一行' );
+
+		resetRowObjectCacheRequest();
+		$medoo->resetLog();
+		$posts->primeRowsByIds( 'ID', array( $first, $second ) );
+		$queries = $medoo->loggedQueries();
+		assertSame( 1, count( $queries ), '只发一条 IN 查询' );
+		assertFalse( str_contains( $queries[0]['sql'], (string) $first ), '已缓存的 ID 不再查库' );
+		assertTrue( str_contains( $queries[0]['sql'], (string) $second ), '未命中的 ID 才查库' );
+		assertSame( 4, count( $probe->rowValues() ), '已缓存行保留主键键，新行写入主键与唯一键共三条' );
+
+		resetRowObjectCacheRequest();
+		$medoo->resetLog();
+		assertSame( 'one', ( new RowObjectCachePosts() )->get( $first )['post_title'] );
+		assertSame( 'two', ( new RowObjectCachePosts() )->get( $second )['post_title'] );
+		assertSame( 0, $medoo->queryCount(), '跨请求按主键读两行都命中精确缓存' );
+
+		$medoo->resetLog();
+		$posts->primeRowsByIds( 'ID', array( $first, $second ) );
+		assertSame( 0, $medoo->queryCount(), '全部命中时不再查库' );
+	} finally {
+		resetRowObjectCacheState();
+	}
+} );
+
+test( '关闭行级缓存的表批量预填不发查询', function (): void {
+	$probe = new RowObjectCacheProbe();
+	CacheBackendFactory::setBackend( $probe );
+	useConfig( cacheFixture( 'db_a' ) );
+	$medoo = rowObjectCacheDb();
+
+	try {
+		$posts = new RowObjectCacheNoPrimePosts();
+		$id    = $posts->insert( array( 'post_title' => 'one', 'post_type' => 'post' ) );
+		$medoo->resetLog();
+		$posts->primeRowsByIds( 'ID', array( $id ) );
+		assertSame( 0, $medoo->queryCount(), '行级缓存关闭时预填直接跳过' );
 	} finally {
 		resetRowObjectCacheState();
 	}

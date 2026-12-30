@@ -13,7 +13,7 @@ use App\DB\Table\Wpdb;
 
 /** 建一张独立的内存库 users 表并接管 $wpdb。 */
 function requiredDb(): void {
-	App\DB\RequestRowCache::reset();
+	resetCacheState();
 	$medoo = new LoggedMedoo(
 		array(
 			'type'     => 'sqlite',

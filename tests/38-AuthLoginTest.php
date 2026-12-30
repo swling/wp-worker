@@ -5,7 +5,6 @@ use App\Auth\Auth;
 use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
-use App\DB\RequestRowCache;
 
 /**
  * 账号登录：用户名/邮箱零回归，手机号经 wnd_auths 的 phone 绑定反查用户。
@@ -23,7 +22,7 @@ function authLoginFixture(): Database {
 
 	$database        = new Database( $config );
 	$GLOBALS['wpdb'] = $database->wpdb();
-	RequestRowCache::reset();
+	resetCacheState();
 	$medoo = $database->connection();
 	$medoo->exec( 'CREATE TABLE wp_users ( ID INTEGER PRIMARY KEY, user_login TEXT, user_email TEXT, user_pass TEXT DEFAULT "" )' );
 	$medoo->exec( 'CREATE TABLE wp_wnd_auths ( ID INTEGER PRIMARY KEY, user_id INTEGER, identifier TEXT, type TEXT, credential TEXT DEFAULT "", time INTEGER )' );

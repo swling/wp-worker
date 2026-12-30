@@ -29,8 +29,7 @@ function postsQueryFixture(): Wpdb {
 
 	$wpdb            = new Wpdb( $medoo, 'wp_', 'utf8mb4' );
 	$GLOBALS['wpdb'] = $wpdb;
-	wp_cache_flush_runtime();
-	App\DB\RequestRowCache::reset();
+	resetCacheState();
 
 	$medoo->exec( 'CREATE TABLE wp_posts (
 		ID INTEGER PRIMARY KEY,
@@ -980,12 +979,13 @@ test( '全局读取函数未预热时单查回填：浏览量缺行返回 0，�
 	$medoo->exec( 'CREATE TABLE wp_wnd_attachments ( ID INTEGER PRIMARY KEY, post_id INTEGER, user_id INTEGER, file_path TEXT, mime_type TEXT, meta_key TEXT, created_at INTEGER )' );
 	$medoo->insert( 'wnd_attachments', array( 'ID' => 61, 'post_id' => 1, 'file_path' => '2026/12/20/cover.png', 'mime_type' => 'image/png' ) );
 
-	// 不经 PostsQuery 预热，直接读：首次各查一次，之后命中。
+	// 不经 PostsQuery 预热，直接读：附件行回填行级缓存；统计缺行按行级缓存口径不缓存空结果。
 	assertSame( 0, wkr_get_views( 999 ), '统计缺行返回 0' );
 	assertSame( '/2026/12/20/cover.png', wkr_get_attachment_url( 61 ) );
 
 	$before = $medoo->queryCount();
-	assertSame( 0, wkr_get_views( 999 ) );
 	assertSame( '/2026/12/20/cover.png', wkr_get_attachment_url( 61 ) );
-	assertSame( $before, $medoo->queryCount(), '回填后逐条读不再查库' );
+	assertSame( $before, $medoo->queryCount(), '附件行回填后逐条读不再查库' );
+	assertSame( 0, wkr_get_views( 999 ) );
+	assertSame( $before + 1, $medoo->queryCount(), '空读不进行级缓存，仍走单查' );
 } );

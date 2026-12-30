@@ -328,7 +328,7 @@ final class PostService extends AbstractService {
 	 * @return array<string, mixed> meta 键到值的映射
 	 */
 	private function loadRevisionMeta( int $revisionId ): array {
-		$rows = ( new PostMeta() )->select( array( 'post_id' => $revisionId ), array( 'meta_key', 'meta_value' ) );
+		$rows = ( new PostMeta() )->row->select( array( 'post_id' => $revisionId ), array( 'meta_key', 'meta_value' ) );
 
 		$meta = array();
 		foreach ( $rows as $row ) {

@@ -14,7 +14,7 @@ use function maybe_unserialize;
  * 不感知存储键，也不需要主动触发加载：首次读取时自动执行一次批量查询并归一化。
  * 方法名按业务语义定义，与插件 option 键解耦，后期调整存储结构不影响调用方。
  * 数据由 RequestState::reset() 按请求复位，worker 常驻不串请求。
- * 默认走请求内缓存（loadRequest()），loadPersistent() 为持久缓存对照口径。
+ * 默认走 Options::select() 的多行结果缓存（loadRowCache()），loadPersistent() 为 QueryCache 对照口径。
  * 设置页继续通过 wkr_get_config() / wkr_update_config() 透传原始 wnd 数组，
  * 本类只约束业务侧读取；底层 option 兼容层不依赖本类。
  */
@@ -444,10 +444,10 @@ final class SiteOptions {
 	}
 
 	/**
-	 * 请求内缓存版：直接一次批量查询，复用 Row 自带 RequestRowCache，不写持久缓存。
+	 * 直接一次批量查询，复用 Options::select() 的多行结果缓存。
 	 * @return void 无返回值
 	 */
-	public static function loadRequest(): void {
+	public static function loadRowCache(): void {
 		if ( static::$loaded ) {
 			return;
 		}
@@ -526,7 +526,7 @@ final class SiteOptions {
 			return;
 		}
 
-		static::loadRequest();
+		static::loadRowCache();
 	}
 
 	/**
