@@ -124,10 +124,12 @@ require '/path/to/wp-worker/bootstrap.php';
 
 - 表名只做 `trim()`，空字符串抛 `InvalidArgumentException`；不设表名白名单，
   不校验表名格式，也不按表名做语义映射。
-- 递增 `gen:table:表名`，该表的所有查询缓存失效。查询缓存没有行级代际；
-  行级精确持久缓存的失效由 `Row` 写库时按身份键逐条删除，见第 7 节。
+- 递增 `gen:table:表名`，使依赖代际的查询缓存与多行结果缓存失效；同时按 `row:表名`
+  前缀清空该表行级精确缓存，避免外部改库后残留旧行。
+- 项目内 `Row` 写库走 `Invalidator::incrementTableGeneration()` 只递增代际，
+  行级精确缓存仍由 `RowObjectCache` 按身份键逐条删除，避免每次单行写都扫描整组，见第 7 节。
 - 每次调用通过后端递增代际键，独立 PHP 进程退出时连接自然释放。
-- 写入失败时只记录错误日志，不中断调用方流程；旧缓存靠 TTL 过期。
+- 写入失败时只记录错误日志，不中断调用方流程；本请求跳过该表多行结果缓存，旧缓存靠 TTL 过期。
 
 这是一种失效（invalidation）方法，不是主动回填。下一次查询发现代际变化后
 自然 miss，重新查库并写入新缓存。重复调用只会多造成几次 miss，不会破坏数据。
@@ -145,25 +147,25 @@ require '/path/to/wp-worker/bootstrap.php';
 
 ## 6. 对象缓存与可替换的持久化后端
 
-`wp_cache_*` 系列函数由 `ObjectCache` 提供请求内缓存：同一请求内重复读同一个键只访问持久化后端一次，`set` / `delete` 同步更新，读己之写立即可见。`Application::handle()` 每请求调用 `ObjectCache::resetRuntime()` 清空，worker 下不跨请求残留；`Row` 写库成功后也会清空，避免同一请求后续读到旧的预取值。
+`wp_cache_*` 系列函数由 `ObjectCache` 提供请求内缓存：同一请求内重复读同一个键只访问持久化后端一次，`set` / `delete` 同步更新，读己之写立即可见。`Application::handle()` 每请求调用 `ObjectCache::resetRuntime()` 清空，worker 下不跨请求残留；写库后的失效由调用方精确 `delete` / `flushGroup` 完成，不再整表清空 runtime。对象缓存的失效分主动与被动两类：主动为按身份删键、按组清空与代际 INCR 后旧键不再命中；被动为所有缓存正文写入带 TTL、到期由后端自动回收（代际键是常驻计数器，不设 TTL），因此并非所有失效都由写库触发。
 
-持久化部分由 `CacheBackend` 接口定义，`ObjectCache` 只依赖该接口，不感知具体存储。默认实现是 `RedisBackend`，由 `CacheBackendFactory::current()` 按配置选择；后端不可用时退化为只读写请求内缓存，不抛异常。要换成其它内存缓存，实现 `CacheBackend` 并调用 `CacheBackendFactory::setBackend()` 注入即可，全局函数与调用方不用改。缓存键前缀由 `CacheBackendFactory::prefix()` 统一提供，请求内缓存在后端未启用时同样依赖它。
+持久化部分由 `CacheBackend` 接口定义，`ObjectCache` 只依赖该接口，不感知具体存储。默认实现是 `RedisBackend`，由 `CacheBackendFactory::current()` 按配置选择；后端不可用时退化为只读写请求内缓存，不抛异常。一旦任一后端操作抛异常，本请求立即降级为仅请求内缓存（`ObjectCache::$degraded`），失效失败的键不会被后续读从后端回灌，避免 L1 与后端分裂；该标记随 `resetRuntime()` 清空，下一请求重新尝试后端，故障期间残留的旧正文由 TTL 兜底。批量写 `setMultiple()` 返回 false 时表示 pipeline 部分失败，不回填请求内缓存、也不谎报成功。要换成其它内存缓存，实现 `CacheBackend` 并调用 `CacheBackendFactory::setBackend()` 注入即可，全局函数与调用方不用改。缓存键前缀由 `CacheBackendFactory::prefix()` 统一提供，请求内缓存在后端未启用时同样依赖它。
 
-`wp_cache_get()` 的 `$force` 传 `true` 可跳过请求内缓存直读后端并刷新它；批量读 `wp_cache_get_multiple()` 不绕过。`wp_cache_flush_runtime()` 只清请求内缓存，不删除持久化值。
+`wp_cache_get()` 的 `$force` 传 `true` 可跳过请求内缓存直读后端并刷新它；批量读 `wp_cache_get_multiple()` 不绕过。`wp_cache_flush_runtime()` 只清请求内缓存，不删除持久化值。写入未指定过期秒数或传非正数时统一取 `cache.ttl`，所有写入经 `ObjectCache::getTtlWithJitter()` 加 ±10% 抖动打散过期时间，不写永不过期键；持久层关闭时 `wp_cache_incr` / `wp_cache_decr` 只增减请求内整数。
 
-`ObjectCache::setRuntime()` / `getRuntime()` 只读写请求内数组，完全不访问持久化后端，供 `PostDataLoader` 批量预取 meta / term 使用；生命周期与 `wp_cache_*` 的 runtime 相同。
+`ObjectCache::setRuntime()` / `getRuntime()` 只读写请求内数组，完全不访问持久化后端，供 `Invalidator` 的表代际缓存使用；生命周期与 `wp_cache_*` 的 runtime 相同。`MetaDataLoader` 按对象 ID 读写持久层，写库成功后由 `Rows` 按对象 ID 精确删除对应组键（无法定位对象 ID 时整组清空兜底）；`PostTermLoader` 的缓存组名附 `term_relationships` / `term_taxonomy` / `terms` 三表代际，任一表写入即自然失效；`AttachmentLoader` 与 `AnalysisLoader` 复用 `Row` 的行级精确缓存，批量预取经 `Row::primeRowsByIds()` 先读已缓存行、只查未命中 ID 并填充分离的行级键。四者在后端启用且 `cache.ttl` 为正时均落持久层，TTL 非正时由 `ObjectCache` 统一退化为请求内缓存。
 
 `QueryCache::$meta` 仍是静态属性：Application 不持有 QueryCache 实例，只能靠静态入口读写 `meta.cache`，由每请求 `resetStats()` 重置。当前同步 worker 下不会串请求；若改为协程 / 异步 worker，必须改成请求级实例状态。
 
 ## 7. 行级精确持久缓存
 
-需要行级精确失效的表，在对应 Table 子类声明 `protected bool $persistentRowCache = true;`，身份字段沿用主键与 `$uniqueKeys`。
+行级精确缓存与多行结果缓存默认开启；少数表覆写 `$persistentRowCache` / `$persistentSelectCache` 关闭（如 `posts` 高频写且列表走 QueryCache、`Meta` 行身份不唯一）。行身份沿用主键与 `$uniqueKeys`。
 
-启用后，主键与 `$uniqueKeys` 声明的身份等值全列读由 `RowObjectCache` 写入 `ObjectCache`（组 `row:表名`），写库前读旧行、写后按旧行与新行反推每个身份字段组合对应的全部缓存键并逐条删除。批量写无法定位旧行时整组清空兜底；指定列读与非身份读不进本层。该层与请求内 `RequestRowCache` 并存；列表查询仍由 `QueryCache` 按表代际失效。
+启用后，主键与 `$uniqueKeys` 声明的身份等值全列读由 `RowObjectCache` 写入 `ObjectCache`（组 `row:表名`），写库前读旧行、写后按旧行与新行反推每个身份字段组合对应的全部缓存键并逐条删除。批量写无法定位旧行时整组清空兜底；`find()` / `select()` 始终查全列并缓存全列，`$columns` 只裁输出、不参与缓存键，非身份等值读不进本层。行级缓存的读写、写前旧行读取与写后失效全部收在 `RowObjectCache`，`Row` 只做声明与调用；一个身份对应多行、由 Loader 聚合成整组缓存的表（如 meta）继承 `Rows` 并组合 `Row`，组键失效由 `Rows` 负责；持久后端未启用时由 `ObjectCache` 用请求内缓存兜底。`Row::select()` 的多行结果缓存按表代际整体失效（`select:表名` 组），与 `QueryCache` 共用 `Invalidator::incrementTableGeneration()` 递增的代际；外部失效入口 `Invalidator::invalidate()` 在此基础上另清 `row:表名` 组。
 
-只有字段组合真正唯一、且所有写库都经 `Row` 的表才开启；绕过 `Row` 直接改库不会触发精确删除。
+只有字段组合真正唯一、且所有写库都经 `Row` 的表才开启；绕过 `Row` 直接改库不会触发精确删除，应调 `Invalidator::invalidate()` 清空该表行级缓存。继承 `Rows` 的表（如 meta）写库必须经 `Rows` 的 `insert()` / `update()` / `delete()` 及其业务方法，不得经 `->row` 的写方法，否则只清行级与 `select:` 缓存、漏掉按对象 ID 的组键；`->row` 只供读。
 
-代价是单行写前要读旧行（优先复用请求内缓存）、批量写需 SCAN 整组清空且清空失败时旧条目留待 TTL；TTL 取 `cache.ttl`，非正不写。性能对比可直接看 debug 模式的 `meta.queries` 与 `meta.duration`。
+代价是单行写前要读旧行（优先复用行级缓存）、批量写需 SCAN 整组清空且清空失败时旧条目留待 TTL；TTL 取 `cache.ttl`，非正时由 `ObjectCache` 退化为请求内缓存兜底。性能对比可直接看 debug 模式的 `meta.queries` 与 `meta.duration`。
 
 单次低并发下，主键或索引命中的数据库查询延迟并不输 Redis；但高并发吞吐的瓶颈在 MySQL 连接、SQL 解析与引擎竞争，热行命中精确层只需一次 Redis GET。实测单个 id 查 `posts`（`/api/query/post?id=1`）：开启精确层并发约 4w，直查数据库约 3.5w。因此读多写少的热点表建议开启精确层；该层不计入 `meta.cache`，`meta.cache` 仍为 `skipped` 或 `none`。
 

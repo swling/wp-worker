@@ -63,7 +63,7 @@ $posts = $query->query( array(
 
 后三个回调的第二个参数是最终查询参数，需要 `acceptedArgs=2`。前置钩子只触发一次，两步查询的空 ID 分支也一样。
 
-`update_post_meta_cache`、`update_post_term_cache` 默认 `true`。结果钩子执行后，`PostsQuery` 按最终参数里的开关对结果行批量预取 meta / term，做法见第 10 节。缩略图附件与浏览量统计也在这里与 meta / term 并列预热：开关 `cache_thumbnails`、`cache_views` 默认均为 `true`；缩略图先从已预热的 meta 读 `wnd_meta._thumbnail_id`，再按附件 ID 预热附件行，浏览量按文章 ID 预热统计行，分别由 `AttachmentLoader` / `AnalysisLoader` 写入请求内 store，逐条读取函数直接命中。关闭开关只跳过预取，不会跳过结果钩子；关掉后读取端按单条查询回填，字段仍按第 9 节规则输出。前端模板查询与接口共用这套预热，也共用 `attachRelatedData()` 一次补齐 `thumbnail` / `total_views` 等展示字段，不各写一套。
+`update_post_meta_cache`、`update_post_term_cache` 默认 `true`。结果钩子执行后，`PostsQuery` 按最终参数里的开关对结果行批量预取 meta / term，做法见第 10 节。缩略图附件与浏览量统计也在这里与 meta / term 并列预热：开关 `cache_thumbnails`、`cache_views` 默认均为 `true`；缩略图先从已预热的 meta 读 `wnd_meta._thumbnail_id`，再按附件 ID 预热附件行，浏览量按文章 ID 预热统计行，分别由 `AttachmentLoader` / `AnalysisLoader` 填入行级持久缓存，逐条读取函数直接命中。关闭开关只跳过预取，不会跳过结果钩子；关掉后读取端按单条查询回填，字段仍按第 9 节规则输出。前端模板查询与接口共用这套预热，也共用 `attachRelatedData()` 一次补齐 `thumbnail` / `total_views` 等展示字段，不各写一套。
 
 在 `default-hooks.php` 中追加自定义过滤条件：
 
@@ -221,11 +221,11 @@ JSON 参数需 URL 编码；调试时看响应 `meta.sql` 可确认实际 SQL �
 
 ## 10. meta / term 批量预取
 
-批量查出 posts 后逐条读 meta / term 会形成 N+1。`PostsQuery` 在结果钩子返回后调用 `PostDataLoader::prime()`：一条 `IN` 查询取回整批 meta，一条三表联表查询取回整批 term（含 `name` / `slug`），按 `post_id` 分组写进 `ObjectCache` 的请求内 store。100 个 ID 为一块，分批查询。
+批量查出 posts 后逐条读 meta / term 会形成 N+1。`PostsQuery` 在结果钩子返回后调用 `PostDataLoader::prime()`：一条 `IN` 查询取回整批 meta，一条三表联表查询取回整批 term（含 `name` / `slug`），按 `post_id` 分组写进 `ObjectCache`：meta 走持久缓存，term 走带三表代际的持久缓存，后端未启用或 `cache.ttl` 非正时两者均退回请求内缓存。100 个 ID 为一块，分批查询。
 
-数据只写请求内 store，不写持久化缓存；缓存后端未启用时也生效，由 `Application::handle()` 每请求清空。键名与 WP 的 `post_meta` / `{taxonomy}_relationships` 不同，避免与旧读取端互相干扰。
+请求内层由 `Application::handle()` 每请求清空；meta 的持久层写库后由 `Rows` 按对象 ID 失效组键。键名与 WP 的 `post_meta` / `{taxonomy}_relationships` 不同，避免与旧读取端互相干扰。
 
-`PostDataLoader` 对外只有两个方法：`prime()` 按开关批量预取，`attach()` 给结果行挂上 `meta` / `terms`。meta 与 term 的读取、未命中回填都在 loader 内部完成，本类不另暴露单条读取入口。单条读取由共用的 `MetaDataLoader::meta()` 提供：`get_post_meta()` 与 `UserDataLoader` 侧的 `get_user_meta()` 都走它，缓存组名分别取 `PostMeta::CACHE_GROUP` / `UserMeta::CACHE_GROUP`，与这里的预热共用同一份请求内 store，所以列表预热过的 ID 在模板里调全局函数也能直接命中。
+`PostDataLoader` 对外只有两个方法：`prime()` 按开关批量预取，`attach()` 给结果行挂上 `meta` / `terms`。meta 与 term 的读取、未命中回填都在 loader 内部完成，本类不另暴露单条读取入口。单条读取由共用的 `MetaDataLoader::meta()` 提供：`get_post_meta()` 与 `UserDataLoader` 侧的 `get_user_meta()` 都走它，缓存组名分别取 `PostMeta::CACHE_GROUP` / `UserMeta::CACHE_GROUP`，与这里的预热共用同一份按对象 ID 组织的缓存，所以列表预热过的 ID 在模板里调全局函数也能直接命中。
 
 接口与前端模板统一调用 `PostsQuery::attachRelatedData()`，它经 `PostDataLoader::attach()` 在同一遍循环里挂上 `meta` / `terms` 并调用 `wkr_decorate_post_row()` 补 `thumbnail` / `total_views`；`query()` 仍返回原始 posts 行，查询类语义不变。
 

@@ -55,9 +55,9 @@ meta_query 走 usermeta 表，外键 `user_id`，用 EXISTS 子查询，运算�
 
 ## 6. meta 批量预取
 
-`UsersQuery` 在结果钩子返回后调用 `UserDataLoader::prime()`：一条 IN 查询取回整批 usermeta，按 user_id 分组写进 ObjectCache 的请求内 store，100 个 ID 为一块。只写 runtime，不写 Redis。
+`UsersQuery` 在结果钩子返回后调用 `UserDataLoader::prime()`：一条 IN 查询取回整批 usermeta，按 user_id 分组写进 ObjectCache，100 个 ID 为一块。持久后端启用且 `cache.ttl` 为正时同时写持久层，命中缓存的 ID 不再查库，写库后由 `Rows` 按对象 ID 精确失效。
 
-`update_user_meta_cache` 默认 `true`；关闭即跳过预取，读取端按 user 单查回填。预取用的缓存组名是 `UserMeta::CACHE_GROUP`（`wkr_user_meta`），`get_user_meta()` 走共用的 `MetaDataLoader::meta()` 读同一份请求内 store，列表预热过的 ID 在模板里读全局函数直接命中。meta 是否对外输出与预取无关，由白名单决定，见第 8 节。
+`update_user_meta_cache` 默认 `true`；关闭即跳过预取，读取端按 user 单查回填。预取用的缓存组名是 `UserMeta::CACHE_GROUP`（`wkr_user_meta`），`get_user_meta()` 走共用的 `MetaDataLoader::meta()` 读同一份按对象 ID 组织的缓存，列表预热过的 ID 在模板里读全局函数直接命中。meta 是否对外输出与预取无关，由白名单决定，见第 8 节。
 
 ## 7. GET 参数转换
 
