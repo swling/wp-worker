@@ -109,6 +109,8 @@ final class Application {
 		//    其余请求级缓存已在第 1 步由 RequestState 统一清。
 		$database = $this->databaseFor( $this->config );
 		$database->resetLog();
+		// 挂上全局 $wpdb 供兼容代码读取，早于身份解析，让 Auth 也能走表类与 meta 缓存。
+		$GLOBALS['wpdb'] = $database->wpdb();
 
 		// 6. 身份解析：一次填充请求级用户，供全局权限函数与后续鉴权共用；无令牌不查库。
 		Auth::resolveUser( $request, $database );
@@ -170,9 +172,6 @@ final class Application {
 		$isApi = static::isApiPath( $request->getPath(), $this->config->apiOnly );
 
 		try {
-			// 挂上全局 $wpdb 供兼容代码读取；建连失败等异常统一走下面的兜底。
-			$GLOBALS['wpdb'] = $database->wpdb();
-
 			if ( $isApi ) {
 				return ( new Router( $database, $this->config->apiOnly ) )->dispatch( $request );
 			}

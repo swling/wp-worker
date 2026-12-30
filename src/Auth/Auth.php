@@ -163,7 +163,7 @@ final class Auth {
 			return null;
 		}
 
-		$user = static::loadUser( $database, $claims['id'] );
+		$user = static::getUserById( $claims['id'] );
 		if ( $user === null ) {
 			return null;
 		}
@@ -198,42 +198,6 @@ final class Auth {
 		}
 
 		return $user;
-	}
-
-	/**
-	 * 角色读取：wp_usermeta 中 prefix + capabilities 的序列化数组。
-	 * 直连唯一例外：resolveUser() 在 Application::dispatch() 设全局 $wpdb 之前运行，
-	 * 此时表类拿不到连接，故用传入的 $database 直连；其余查询一律走表类。
-	 * @param Database $database 数据库连接
-	 * @param int $userId 用户 ID
-	 * @return ?AuthUser 按 ID 查到的用户，不存在返回 null
-	 */
-	private static function loadUser( Database $database, int $userId ): ?AuthUser {
-		$meta = $database->connection()->get(
-			'usermeta',
-			'meta_value',
-			array(
-				'user_id'  => $userId,
-				'meta_key' => static::$capabilitiesKey,
-			)
-		);
-		if ( ! is_string( $meta ) || $meta === '' ) {
-			return null;
-		}
-
-		$caps = unserialize( $meta, array( 'allowed_classes' => false ) );
-		if ( ! is_array( $caps ) ) {
-			return null;
-		}
-
-		$roles = array();
-		foreach ( $caps as $role => $enabled ) {
-			if ( is_string( $role ) && $enabled ) {
-				$roles[] = $role;
-			}
-		}
-
-		return new AuthUser( $userId, $roles );
 	}
 
 	/**

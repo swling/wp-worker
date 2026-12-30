@@ -3,23 +3,16 @@ declare( strict_types=1 );
 
 namespace App\DB\Loader;
 
-use App\Cache\ObjectCache;
 use App\DB\Table\WndAttachments;
 
 /**
  * 附件表批量预取与单条读取。
  *
- * 与 MetaDataLoader / PostTermLoader 同口径：一条 IN 查询取回整批行，按 ID 写入
- * ObjectCache 请求内 store（只读写 runtime，由 Application::handle() 每请求
- * resetRuntime() 清空）；单条读取未命中时查一次并回填，避免半缓存重复查询。
+ * 统一复用 WndAttachments 的行级精确缓存：prime() 一条 IN 查询把整批行按身份
+ * 填进 RowObjectCache，getAttachment() 按主键读命中同一组键；写库后由 Row 按
+ * 身份精确删除，同一请求内写后读也不会残留旧行。
  */
 final class AttachmentLoader {
-	/** 单条 IN 查询的 ID 上限。 */
-	private const CHUNK_SIZE = 100;
-
-	/** 请求内缓存组名，预热与单条读取共用同一处，避免两处硬编码漂移。 */
-	private const CACHE_GROUP = 'wkr_attachments';
-
 	private readonly WndAttachments $attachments;
 
 	public function __construct() {
@@ -33,36 +26,16 @@ final class AttachmentLoader {
 	 * @return void 无返回值。
 	 */
 	public function prime( array $ids ): void {
-		foreach ( array_chunk( $ids, static::CHUNK_SIZE ) as $chunk ) {
-			$rows    = $this->attachments->queryByFieldIds( 'ID', $chunk );
-			$grouped = array();
-			foreach ( $rows as $row ) {
-				$grouped[ (int) $row['ID'] ] = $row;
-			}
-
-			foreach ( $chunk as $id ) {
-				ObjectCache::setRuntime( $id, static::CACHE_GROUP, $grouped[ $id ] ?? null );
-			}
-		}
+		$this->attachments->primeRowsByIds( 'ID', $ids );
 	}
 
 	/**
-	 * 读取单个附件行；未预取时单查一次并回填。
+	 * 读取单个附件行；未预取时单查一次并回填行级缓存。
 	 *
 	 * @param int $id 附件 ID。
 	 * @return ?array<string, mixed> 命中的行；未命中返回 null。
 	 */
 	public function getAttachment( int $id ): ?array {
-		$found = false;
-		$data  = ObjectCache::getRuntime( $id, static::CACHE_GROUP, $found );
-
-		if ( $found ) {
-			return is_array( $data ) ? $data : null;
-		}
-
-		$row = $this->attachments->getBy( 'ID', $id );
-		ObjectCache::setRuntime( $id, static::CACHE_GROUP, $row );
-
-		return $row;
+		return $this->attachments->get( $id );
 	}
 }

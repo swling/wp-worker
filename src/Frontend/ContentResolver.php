@@ -213,8 +213,9 @@ final class ContentResolver {
 	/**
 	 * 跑一次查询并按本页条数裁剪，再给本页行挂上公开 meta / terms 与缩略图 / 浏览量快照。
 	 *
-	 * queryResolved() 已把结果的 meta / term / 附件 / 统计预热进 runtime，attach 与补字段
-	 * 只读内存、不重复查库；快照随缓存条目一起保存，命中时零 SQL 直接返回。
+	 * queryResolved() 已把结果的 meta / term / 附件 / 统计预热进 ObjectCache（持久化层
+	 * 与请求内 L1），attach 与补字段直接命中缓存、不重复查库；快照随缓存条目一起保存，
+	 * 命中时零 SQL 直接返回。
 	 *
 	 * @param PostsQuery $query 已解析参数的查询实例
 	 * @param array<string, mixed> $resolved resolveArgs() 返回的最终参数

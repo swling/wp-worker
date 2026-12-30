@@ -101,8 +101,8 @@ function dashboardAdminIdentity(): void {
 	Auth::configure( $config );
 
 	$database = new Database( $config );
-	$medoo    = $database->connection();
-	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
+	$medoo    = $GLOBALS['wpdb']->medoo();
+	$medoo->exec( 'CREATE TABLE IF NOT EXISTS wp_usermeta ( umeta_id INTEGER PRIMARY KEY, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
 	$medoo->insert(
 		'usermeta',
 		array(
@@ -610,6 +610,10 @@ test( '系统设置仅管理员可访问', function (): void {
 	Token::configure( $config );
 	Auth::configure( $config );
 
+	$database = new Database( $config );
+	$GLOBALS['wpdb'] = $database->wpdb();
+	$database->connection()->exec( 'CREATE TABLE wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )' );
+
 	$response = ( new PageRouter() )->dispatch( frontendRequest( PageRouter::SETTINGS_PATH, 'default' ) );
 
 	assertSame( 403, $response->getStatus() );
@@ -733,7 +737,11 @@ test( '列表查询保留默认 meta / term 预取', function (): void {
 	$termsFound = false;
 	$metaFound  = false;
 
-	wp_cache_get( 1, 'wkr_post_terms', false, $termsFound );
+	$generations = array();
+	foreach ( array( 'term_relationships', 'term_taxonomy', 'terms' ) as $table ) {
+		$generations[] = \App\Cache\Invalidator::getTableGeneration( $table );
+	}
+	wp_cache_get( 1, 'wkr_post_terms:' . implode( '.', $generations ), false, $termsFound );
 	wp_cache_get( 1, 'wkr_post_meta', false, $metaFound );
 
 	assertTrue( $termsFound );
@@ -1061,15 +1069,19 @@ test( '前台归档与首页列表走查询缓存，写入后按代际失效', f
 		$countSql();
 		$first = $resolver->getPostsForTerm( $term, $postTypes, 10, 1 );
 		assertSame( 'miss', QueryCache::meta()['cache'] );
-		assertSame( array( 'getMultiple', 'get', 'set' ), $backend->calls );
+		assertSame( array( 'getMultiple', 'get' ), array_slice( $backend->calls, 0, 2 ), '查询缓存先取代际再读正文' );
+		assertContains( 'getMultiple', array_slice( $backend->calls, 2 ), 'meta 预热读持久缓存' );
+		assertSame( 'set', $backend->calls[ count( $backend->calls ) - 1 ], '查询缓存未命中后回填正文' );
 		assertTrue( $wpdb->medoo()->queryCount() > $sqls, '首次未命中应执行列表查询' );
 
 		QueryCache::resetStats();
 		$countSql();
+		$backendCallsBeforeHit = $backend->calls;
 		$second = $resolver->getPostsForTerm( $term, $postTypes, 10, 1 );
 		assertSame( 'hit', QueryCache::meta()['cache'] );
 		assertSame( $first, $second );
 		assertSame( $sqls, $wpdb->medoo()->queryCount(), '命中缓存不应查库' );
+		assertSame( array( 'getMultiple', 'get' ), array_slice( $backend->calls, count( $backendCallsBeforeHit ) ), '命中缓存只取代际与正文，不触发预热' );
 
 		QueryCache::resetStats();
 		$countSql();

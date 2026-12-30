@@ -3,24 +3,27 @@ declare( strict_types=1 );
 
 namespace App\DB\Loader;
 
+use App\Cache\CacheBackendFactory;
+use App\Cache\Invalidator;
 use App\Cache\ObjectCache;
 use App\DB\Table\Wpdb;
 
 /**
- * posts 结果集的 term 批量预取、请求内缓存与单条读取。
+ * posts 结果集的 term 批量预取、持久化缓存与单条读取。
  *
  * 一条联表查询取回指定文章的 term（含 name / slug），按 post_id 与 taxonomy
- * 分组写进 ObjectCache 的请求内 store（只读写 runtime，不写 Redis，由
- * Application::handle() 每请求 resetRuntime() 清空）。读取未命中时按 ID 单查
- * 一次并回填，避免半缓存造成重复查询。与 meta 链路各自独立，只共用请求内
- * store，不依赖对象缓存的代际键。
+ * 分组写进 ObjectCache；缓存组名附三张 term 表的代际值，任一表写入后自然不命中，
+ * 旧条目等 TTL 回收。读取未命中时按 ID 单查一次并回填，避免半缓存造成重复查询。
  */
 final class PostTermLoader {
 	/** 单条 IN 查询的 ID 上限。 */
 	private const CHUNK_SIZE = 100;
 
-	/** ObjectCache 请求内缓存组名。 */
+	/** ObjectCache 缓存组名前缀。 */
 	private const TERM_GROUP = 'wkr_post_terms';
+
+	/** 联表结果依赖的表，任一表代际变化即令整组缓存失效。 */
+	private const CACHE_TABLES = array( 'term_relationships', 'term_taxonomy', 'terms' );
 
 	private readonly Wpdb $wpdb;
 
@@ -40,12 +43,36 @@ final class PostTermLoader {
 	 * @return void 无返回值。
 	 */
 	public function prime( array $ids ): void {
-		foreach ( array_chunk( $ids, static::CHUNK_SIZE ) as $chunk ) {
+		$ids = array_values( array_unique( $ids ) );
+		if ( $ids === array() ) {
+			return;
+		}
+
+		$group = static::getCacheGroup();
+		if ( $group === '' ) {
+			return;
+		}
+
+		$cached = ObjectCache::getMultiple( $ids, $group );
+		$misses = array();
+
+		foreach ( $ids as $id ) {
+			if ( ! is_array( $cached[ $id ] ?? null ) ) {
+				$misses[] = $id;
+			}
+		}
+
+		$ttl = CacheBackendFactory::defaultTtl();
+
+		foreach ( array_chunk( $misses, static::CHUNK_SIZE ) as $chunk ) {
 			$grouped = $this->loadTermRows( $chunk );
+			$data    = array();
 
 			foreach ( $chunk as $id ) {
-				ObjectCache::setRuntime( $id, static::TERM_GROUP, $grouped[ $id ] ?? array() );
+				$data[ $id ] = $grouped[ $id ] ?? array();
 			}
+
+			ObjectCache::setMultiple( $data, $group, $ttl );
 		}
 	}
 
@@ -76,17 +103,43 @@ final class PostTermLoader {
 	 * @return array<string, array<int, array{term_id: int, name: string, slug: string}>> taxonomy => term 列表。
 	 */
 	private function loadTerms( int $postId ): array {
-		$found = false;
-		$data  = ObjectCache::getRuntime( $postId, static::TERM_GROUP, $found );
+		$group = static::getCacheGroup();
 
-		if ( $found ) {
-			return is_array( $data ) ? $data : array();
+		if ( $group !== '' ) {
+			$found = false;
+			$data  = ObjectCache::get( $postId, $group, $found );
+
+			if ( $found ) {
+				return is_array( $data ) ? $data : array();
+			}
 		}
 
 		$data = $this->loadTermRows( array( $postId ) )[ $postId ] ?? array();
-		ObjectCache::setRuntime( $postId, static::TERM_GROUP, $data );
+
+		if ( $group !== '' ) {
+			ObjectCache::set( $postId, $data, $group, CacheBackendFactory::defaultTtl() );
+		}
 
 		return $data;
+	}
+
+	/**
+	 * 拼出带三表代际的缓存组名；任一表代际读取失败时返回空串跳过缓存。
+	 *
+	 * @return string 缓存组名；不可用时为空串。
+	 */
+	private static function getCacheGroup(): string {
+		$generations = array();
+
+		foreach ( static::CACHE_TABLES as $table ) {
+			$generation = Invalidator::getTableGeneration( $table );
+			if ( $generation === null ) {
+				return '';
+			}
+			$generations[] = $generation;
+		}
+
+		return static::TERM_GROUP . ':' . implode( '.', $generations );
 	}
 
 	/**
