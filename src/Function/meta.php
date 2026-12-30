@@ -16,8 +16,9 @@ use App\DB\Table\UserMeta;
  * CommentMeta / TermMeta 表类的薄封装，业务代码统一走函数，不直接 new 表类。仅在独立
  * 服务中使用：与 WordPress 核心同时加载会产生同名函数冲突。
  *
- * 四种对象的独立 meta 读函数都走 MetaDataLoader 的请求内缓存，缓存组取各自表类的
- * CACHE_GROUP 常量；写与删仍走表类，写库成功后清掉 runtime。comment / term 没有
+ * 四种对象的独立 meta 读函数都走 MetaDataLoader 的缓存，缓存组取各自表类的
+ * CACHE_GROUP 常量；持久后端启用且 ttl 为正时按对象 ID 同时写持久层，写与删仍走
+ * 表类，写库成功后由 Rows 按对象 ID 失效 MetaDataLoader 的缓存组键。comment / term 没有
  * 结果集的批量预热链路，未预热时按对象单查一次并回填。
  */
 
@@ -118,10 +119,7 @@ function maybe_unserialize( mixed $data ): mixed {
  * @return mixed 已经反序列化还原的值。
  */
 function get_post_meta( int $postId, string $key, bool $single = true ): mixed {
-	$loader = new MetaDataLoader( new PostMeta(), array(
-		'field'       => 'post_id',
-		'cache_group' => PostMeta::CACHE_GROUP,
-	) );
+	$loader = new MetaDataLoader( new PostMeta() );
 
 	return $loader->meta( $postId, $key, $single );
 }
@@ -161,10 +159,7 @@ function delete_post_meta( int $postId, string $key ): int {
  * @return mixed 已经反序列化还原的值。
  */
 function get_user_meta( int $userId, string $key, bool $single = true ): mixed {
-	$loader = new MetaDataLoader( new UserMeta(), array(
-		'field'       => 'user_id',
-		'cache_group' => UserMeta::CACHE_GROUP,
-	) );
+	$loader = new MetaDataLoader( new UserMeta() );
 
 	return $loader->meta( $userId, $key, $single );
 }
@@ -201,10 +196,7 @@ function delete_user_meta( int $userId, string $key ): int {
  * @return mixed 已经反序列化还原的值。
  */
 function get_comment_meta( int $commentId, string $key, bool $single = true ): mixed {
-	$loader = new MetaDataLoader( new CommentMeta(), array(
-		'field'       => 'comment_id',
-		'cache_group' => CommentMeta::CACHE_GROUP,
-	) );
+	$loader = new MetaDataLoader( new CommentMeta() );
 
 	return $loader->meta( $commentId, $key, $single );
 }
@@ -241,10 +233,7 @@ function delete_comment_meta( int $commentId, string $key ): int {
  * @return mixed 已经反序列化还原的值。
  */
 function get_term_meta( int $termId, string $key, bool $single = true ): mixed {
-	$loader = new MetaDataLoader( new TermMeta(), array(
-		'field'       => 'term_id',
-		'cache_group' => TermMeta::CACHE_GROUP,
-	) );
+	$loader = new MetaDataLoader( new TermMeta() );
 
 	return $loader->meta( $termId, $key, $single );
 }

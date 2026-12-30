@@ -3,7 +3,7 @@ declare( strict_types=1 );
 
 namespace App\DB\Table;
 
-use App\DB\Row;
+use App\DB\Rows;
 
 use function maybe_serialize;
 use function maybe_unserialize;
@@ -13,16 +13,18 @@ use function maybe_unserialize;
  *
  * 与普通行表的区别：同一对象同一 meta_key 可有多行，value 列经 maybe_serialize /
  * maybe_unserialize 往返，数组与对象写入前序列化，读出时自动还原。通用按主键的
- * 行级 CRUD 沿用 Row 基类，本类只补 meta 的按对象读写入口。
+ * 行级 CRUD 由 Rows 组合的 Row 实例承担，本类只补 meta 的按对象读写入口。
  *
- * 子类只声明表名、主键、$object 与对象 ID 列名（usermeta 为 user_id，postmeta
- * 为 post_id，commentmeta 为 comment_id，termmeta 为 term_id）。wnd-frontend 在
- * 四类对象上的 wnd_meta 都用关联数组存放多组数据，写入子键的 setWndMeta() 也
- * 在这里统一实现。
+ * 子类只声明表名、主键、$object、对象 ID 列名（usermeta 为 user_id，postmeta
+ * 为 post_id，commentmeta 为 comment_id，termmeta 为 term_id）与 CACHE_GROUP；
+ * Rows 构造时统一组合 Row 并把 CACHE_GROUP 与 idColumn 映射成组缓存声明。
+ * wnd-frontend 在四类对象上的 wnd_meta 都用关联数组存放多组数据，写入子键的
+ * setWndMeta() 也在这里统一实现；写库成功后由 Rows 按对象 ID 失效
+ * MetaDataLoader 的缓存组键。
  */
-abstract class Meta extends Row {
-	// 对象 ID 列名：user_id / post_id / comment_id / term_id。
-	protected string $idColumn = '';
+abstract class Meta extends Rows {
+	/** 同一对象同一 meta_key 可有多行，行身份不唯一，不启用行级精确缓存。 */
+	protected bool $persistentRowCache = false;
 
 	/**
 	 * 读取某对象的一个 meta key。
@@ -41,11 +43,11 @@ abstract class Meta extends Row {
 		);
 
 		if ( $single ) {
-			$row = $this->find( $where, array( 'meta_value' ) );
+			$row = $this->row->find( $where, array( 'meta_value' ) );
 			return $row === null ? null : maybe_unserialize( $row['meta_value'] );
 		}
 
-		$rows = $this->select( $where, array( 'meta_value' ) );
+		$rows = $this->row->select( $where, array( 'meta_value' ) );
 
 		return array_map(
 			static fn ( array $row ): mixed => maybe_unserialize( $row['meta_value'] ),
@@ -69,7 +71,7 @@ abstract class Meta extends Row {
 			'meta_key'      => $key,
 		);
 
-		if ( ! $this->exists( $where ) ) {
+		if ( ! $this->row->exists( $where ) ) {
 			return $this->insert(
 				array(
 					$this->idColumn => $id,

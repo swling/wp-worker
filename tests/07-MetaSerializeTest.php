@@ -70,9 +70,8 @@ function metaFunctionFixture(): void {
 	$medoo->exec( 'CREATE TABLE wp_commentmeta ( meta_id INTEGER PRIMARY KEY AUTOINCREMENT, comment_id INTEGER, meta_key TEXT, meta_value TEXT )' );
 	$medoo->exec( 'CREATE TABLE wp_termmeta ( meta_id INTEGER PRIMARY KEY AUTOINCREMENT, term_id INTEGER, meta_key TEXT, meta_value TEXT )' );
 
-	// 每次重建内存库都清掉请求内缓存，避免上一用例的 runtime / 行读缓存串到本用例。
-	App\Cache\ObjectCache::resetRuntime();
-	App\DB\RequestRowCache::reset();
+	// 每次重建内存库都清掉请求内与持久缓存，避免上一用例残留串到本用例。
+	resetCacheState();
 }
 
 test( '独立 post meta 函数读写删：对齐 WP 同名语义，值与数组往返', function (): void {
@@ -148,14 +147,8 @@ test( '独立 meta 函数命中预热缓存：预热后读取不再查库', func
 	update_post_meta( 7, 'color', 'blue' );
 	update_user_meta( 7, 'locale', 'zh_CN' );
 
-	( new App\DB\Loader\MetaDataLoader( new App\DB\Table\PostMeta(), array(
-		'field'       => 'post_id',
-		'cache_group' => App\DB\Table\PostMeta::CACHE_GROUP,
-	) ) )->prime( array( 7 ) );
-	( new App\DB\Loader\MetaDataLoader( new App\DB\Table\UserMeta(), array(
-		'field'       => 'user_id',
-		'cache_group' => App\DB\Table\UserMeta::CACHE_GROUP,
-	) ) )->prime( array( 7 ) );
+	( new App\DB\Loader\MetaDataLoader( new App\DB\Table\PostMeta() ) )->prime( array( 7 ) );
+	( new App\DB\Loader\MetaDataLoader( new App\DB\Table\UserMeta() ) )->prime( array( 7 ) );
 
 	$medoo = $GLOBALS['wpdb']->medoo();
 	$medoo->resetLog();
@@ -174,14 +167,8 @@ test( 'wnd 子键读函数命中预热并复用同一份 runtime', function (): 
 	wkr_update_post_meta( 7, 'file', 66 );
 	wkr_update_user_meta( 7, 'avatar', 88 );
 
-	( new App\DB\Loader\MetaDataLoader( new App\DB\Table\PostMeta(), array(
-		'field'       => 'post_id',
-		'cache_group' => App\DB\Table\PostMeta::CACHE_GROUP,
-	) ) )->prime( array( 7 ) );
-	( new App\DB\Loader\MetaDataLoader( new App\DB\Table\UserMeta(), array(
-		'field'       => 'user_id',
-		'cache_group' => App\DB\Table\UserMeta::CACHE_GROUP,
-	) ) )->prime( array( 7 ) );
+	( new App\DB\Loader\MetaDataLoader( new App\DB\Table\PostMeta() ) )->prime( array( 7 ) );
+	( new App\DB\Loader\MetaDataLoader( new App\DB\Table\UserMeta() ) )->prime( array( 7 ) );
 
 	$medoo = $GLOBALS['wpdb']->medoo();
 	$medoo->resetLog();

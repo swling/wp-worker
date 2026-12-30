@@ -24,13 +24,10 @@ final class UserDataLoader {
 		global $wpdb;
 
 		if ( ! $wpdb instanceof Wpdb ) {
-			throw new LogicException( 'UserDataLoader 需要 $GLOBALS[\'wpdb\'] 已初始化为 Wpdb 实例' );
+			throw new LogicException( 'UserDataLoader requires $GLOBALS[\'wpdb\'] to be initialized as a Wpdb instance' );
 		}
 
-		$this->metaLoader = new MetaDataLoader( new UserMeta(), array(
-			'field'       => 'user_id',
-			'cache_group' => UserMeta::CACHE_GROUP,
-		) );
+		$this->metaLoader = new MetaDataLoader( new UserMeta() );
 	}
 
 	/**
@@ -62,7 +59,7 @@ final class UserDataLoader {
 	/**
 	 * 给结果行挂上全量 meta。
 	 *
-	 * 默认开关下 prime() 已把数据放进请求内 store，这里只读内存；若调用方关闭了
+	 * 默认开关下 prime() 已把数据写进缓存，这里直接命中；若调用方关闭了
 	 * 预热开关，读取会按 user 单查并回填，输出契约不随缓存开关变化。
 	 * 已存在的 meta 键会被覆盖，避免调用方误认为命中了旧数据。
 	 *

@@ -3,23 +3,26 @@ declare( strict_types=1 );
 
 namespace App\DB\Loader;
 
+use App\Cache\CacheBackendFactory;
 use App\Cache\ObjectCache;
 use App\DB\Row;
+use App\DB\Rows;
 use InvalidArgumentException;
 
 use function maybe_unserialize;
 
 /**
- * 结果集的 meta 批量预取与请求内缓存。
+ * 结果集的 meta 批量预取与按对象 ID 的持久缓存。
  *
- * 把 posts / users 共有的 meta 链路收在一处：一条 IN 查询取回整批数据，按外键
- * 分组写进 ObjectCache 的请求内 store（只读写 runtime，不写 Redis，由
- * Application::handle() 每请求 resetRuntime() 清空）。读取未命中时按 ID 单查
- * 一次并回填，避免半缓存造成重复查询。
+ * 把 posts / users 共有的 meta 链路收在一处：一条 IN 查询取回整批数据，按对象 ID
+ * 分组写进 ObjectCache，由 ObjectCache 统一维护请求内 L1 与持久层；写库成功后由
+ * Rows 按对象 ID 精确删除对应组键。读取未命中时按 ID 单查一次并回填，
+ * 避免半缓存造成重复查询。
  *
  * 本层只负责全量 meta 的存取，不做对外白名单收窄：公开哪些键由 API 出口按
  * wkr_posts_public_meta / wkr_users_public_meta 决定，前端模板自行取舍。
- * 外键名与缓存组名由构造参数注入，供不同对象复用本类。
+ * 外键名与缓存组名直接从注入的 Rows 子类读取（$idColumn 与 CACHE_GROUP），
+ * 避免 Loader 与表类各维护一份组名导致写后失效漏清。
  */
 final class MetaDataLoader {
 	/** 单条 IN 查询的 ID 上限。 */
@@ -30,27 +33,22 @@ final class MetaDataLoader {
 	/** 外键列名，如 user_id / post_id。 */
 	private readonly string $field;
 
-	/** ObjectCache 请求内缓存组名。 */
+	/** ObjectCache 缓存组名。 */
 	private readonly string $cacheGroup;
 
 	/**
-	 * @param Row $metas 具体对象的 meta 数据访问类（如 UserMeta / PostMeta）。
-	 * @param array<string, mixed> $options field 外键名、cache_group 缓存组名。
-	 * @throws InvalidArgumentException 两个配置项缺失或非字符串。
+	 * @param Rows $metas 具体对象的 meta 数据访问类（如 UserMeta / PostMeta）。
+	 * @throws InvalidArgumentException 表类未声明 idColumn 或 CACHE_GROUP。
 	 */
-	public function __construct( Row $metas, array $options ) {
-		$field = $options['field'] ?? null;
-		$group = $options['cache_group'] ?? null;
+	public function __construct( Rows $metas ) {
+		$field = $metas->getIdColumn();
+		$group = $metas->getObjectCacheGroup();
 
-		if ( ! is_string( $field ) || $field === '' ) {
-			throw new InvalidArgumentException( 'MetaDataLoader 的 field 必须是非空字符串' );
+		if ( $field === '' || $group === '' ) {
+			throw new InvalidArgumentException( 'MetaDataLoader requires a meta table with idColumn and CACHE_GROUP declared' );
 		}
 
-		if ( ! is_string( $group ) || $group === '' ) {
-			throw new InvalidArgumentException( 'MetaDataLoader 的 cache_group 必须是非空字符串' );
-		}
-
-		$this->metas      = $metas;
+		$this->metas      = $metas->row;
 		$this->field      = $field;
 		$this->cacheGroup = $group;
 	}
@@ -58,16 +56,37 @@ final class MetaDataLoader {
 	/**
 	 * 按 ID 列表批量预取 meta；调用方负责按缓存开关决定是否调用。
 	 *
+	 * 已命中缓存的 ID 不再查库，只对本批未命中的 ID 发 IN 查询并回填。
+	 *
 	 * @param array<int, int> $ids 对象 ID 列表。
 	 * @return void 无返回值。
 	 */
 	public function prime( array $ids ): void {
-		foreach ( array_chunk( $ids, static::CHUNK_SIZE ) as $chunk ) {
+		$ids = array_values( array_unique( $ids ) );
+		if ( $ids === array() ) {
+			return;
+		}
+
+		$cached = ObjectCache::getMultiple( $ids, $this->cacheGroup );
+		$misses = array();
+
+		foreach ( $ids as $id ) {
+			if ( ! is_array( $cached[ $id ] ?? null ) ) {
+				$misses[] = $id;
+			}
+		}
+
+		$ttl = CacheBackendFactory::defaultTtl();
+
+		foreach ( array_chunk( $misses, static::CHUNK_SIZE ) as $chunk ) {
 			$grouped = $this->loadMetaRows( $chunk );
+			$data    = array();
 
 			foreach ( $chunk as $id ) {
-				ObjectCache::setRuntime( $id, $this->cacheGroup, $grouped[ $id ] ?? array() );
+				$data[ $id ] = $grouped[ $id ] ?? array();
 			}
+
+			ObjectCache::setMultiple( $data, $this->cacheGroup, $ttl );
 		}
 	}
 
@@ -102,14 +121,14 @@ final class MetaDataLoader {
 	 */
 	private function loadMeta( int $id ): array {
 		$found = false;
-		$data  = ObjectCache::getRuntime( $id, $this->cacheGroup, $found );
+		$data  = ObjectCache::get( $id, $this->cacheGroup, $found );
 
 		if ( $found ) {
 			return is_array( $data ) ? $data : array();
 		}
 
 		$data = $this->loadMetaRows( array( $id ) )[ $id ] ?? array();
-		ObjectCache::setRuntime( $id, $this->cacheGroup, $data );
+		ObjectCache::set( $id, $data, $this->cacheGroup, CacheBackendFactory::defaultTtl() );
 
 		return $data;
 	}

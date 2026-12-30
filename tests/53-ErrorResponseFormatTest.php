@@ -30,6 +30,9 @@ function errorFormatDispatch( string $uri, Config $config, array $query = array(
 	$_SERVER['REQUEST_METHOD'] = 'GET';
 	$_GET                      = $query;
 
+	$database = new Database( $config );
+	$GLOBALS['wpdb'] = $database->wpdb();
+
 	$reflection = new ReflectionClass( Application::class );
 	$app        = $reflection->newInstanceWithoutConstructor();
 	$reflection->getProperty( 'config' )->setValue( $app, $config );
@@ -37,7 +40,7 @@ function errorFormatDispatch( string $uri, Config $config, array $query = array(
 	return $reflection->getMethod( 'dispatch' )->invoke(
 		$app,
 		Request::fromGlobals(),
-		new Database( $config )
+		$database
 	);
 }
 

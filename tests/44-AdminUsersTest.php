@@ -7,7 +7,6 @@ use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
 use App\DB\LoggedMedoo;
-use App\DB\RequestRowCache;
 use App\DB\Table\Wpdb;
 use App\Frontend\DashboardMenu;
 use App\Http\Request;
@@ -25,7 +24,7 @@ use App\Router;
  * @return array{0: Config, 1: Database, 2: Wpdb}
  */
 function adminUsersFixture(): array {
-	RequestRowCache::reset();
+	resetCacheState();
 	\App\Cache\ObjectCache::resetRuntime();
 
 	$values = fixtureConfig();
@@ -43,7 +42,7 @@ function adminUsersFixture(): array {
 	$wpdb            = new Wpdb( $medoo, 'wp_', 'utf8mb4' );
 	$GLOBALS['wpdb'] = $wpdb;
 	wp_cache_flush_runtime();
-	RequestRowCache::reset();
+	resetCacheState();
 
 	$medoo->exec( 'CREATE TABLE wp_users (
 		ID INTEGER PRIMARY KEY, user_login TEXT DEFAULT "", user_nicename TEXT DEFAULT "",
@@ -429,7 +428,7 @@ test( 'wkr_get_avatar_url：全局函数按附件优先、第三方次之、默�
 		'option_name'  => 'wnd',
 		'option_value' => serialize( array( 'default_avatar_url' => 'https://example.com/default.jpg' ) ),
 	) );
-	RequestRowCache::reset();
+	resetCacheState();
 	SiteOptions::reset();
 	$fixture[2]->medoo()->insert( 'usermeta', array(
 		'user_id'    => 7,
@@ -444,7 +443,7 @@ test( 'wkr_get_avatar_url：全局函数按附件优先、第三方次之、默�
 		'option_name'  => 'wnd',
 		'option_value' => serialize( array( 'default_avatar_url' => 'https://example.com/default.jpg' ) ),
 	) );
-	RequestRowCache::reset();
+	resetCacheState();
 	SiteOptions::reset();
 	assertSame( 'https://example.com/default.jpg', wkr_get_avatar_url( 7 ) );
 } );
@@ -475,7 +474,7 @@ test( 'user/profile：无自定义头像时回退 wnd 配置的默认头像', st
 		'option_name'  => 'wnd',
 		'option_value' => serialize( array( 'default_avatar_url' => 'https://example.com/default.jpg' ) ),
 	) );
-	RequestRowCache::reset();
+	resetCacheState();
 	SiteOptions::reset();
 
 	$body = json_decode( adminUsersApiBody( $fixture, '/api/query/user/profile', array( 'id' => 7 ), 7 ), true );
@@ -498,7 +497,7 @@ test( 'user/profile：avatar 附件不存在时回退默认头像，不读 avata
 		'option_name'  => 'wnd',
 		'option_value' => serialize( array( 'default_avatar_url' => 'https://example.com/default.jpg' ) ),
 	) );
-	RequestRowCache::reset();
+	resetCacheState();
 	SiteOptions::reset();
 
 	$body = json_decode( adminUsersApiBody( $fixture, '/api/query/user/profile', array( 'id' => 7 ), 7 ), true );

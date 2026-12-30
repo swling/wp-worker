@@ -5,7 +5,6 @@ use App\Auth\Auth;
 use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
-use App\DB\RequestRowCache;
 use App\DB\Table\Posts;
 use App\DB\Table\PostMeta;
 use App\DB\Table\TermRelationships;
@@ -39,7 +38,7 @@ function postActionFixture( array $rolesByUser, array $seedPosts = array() ): Da
 	$config = Config::fromArray( $values );
 	Token::configure( $config );
 	Auth::configure( $config );
-	RequestRowCache::reset();
+	resetCacheState();
 	resetCacheState();
 
 	$database = new Database( $config );
@@ -161,8 +160,16 @@ function queryAction( Database $database, string $path, ?int $asUserId, array $q
 	try {
 		$request = Request::fromGlobals();
 		// 模拟 Application::handle() 的请求级身份初始化；直调 Router 不会做这一步。
+		// 部分用例另建查询库覆盖 $GLOBALS['wpdb']，身份解析时暂指回角色所在的 $database。
 		Auth::clearCurrentUser();
+		$wpdbBackup = $GLOBALS['wpdb'] ?? null;
+		$GLOBALS['wpdb'] = $database->wpdb();
 		Auth::resolveUser( $request, $database );
+		if ( $wpdbBackup === null ) {
+			unset( $GLOBALS['wpdb'] );
+		} else {
+			$GLOBALS['wpdb'] = $wpdbBackup;
+		}
 		$response = ( new Router( $database ) )->dispatch( $request );
 
 		$level = error_reporting( 0 );

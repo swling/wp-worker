@@ -2,6 +2,7 @@
 declare( strict_types=1 );
 
 use App\DB\Row;
+use App\DB\Rows;
 use App\DB\Table\WndAnalyses;
 use App\DB\Table\WndAttachments;
 use App\DB\Table\WndAuths;
@@ -55,11 +56,16 @@ function tableRowClasses(): array {
 }
 
 /**
- * @param class-string $class Row 子类
+ * 表类默认属性：Row 基础声明叠加子类覆写，Rows 子类组合 Row 时同样适用。
+ * @param class-string $class Row 或 Rows 子类
  * @return array<string, mixed> 默认属性值
  */
 function rowDefaults( string $class ): array {
-	return ( new ReflectionClass( $class ) )->getDefaultProperties();
+	$defaults = ( new ReflectionClass( Row::class ) )->getDefaultProperties();
+	if ( $class !== Row::class ) {
+		$defaults = array_merge( $defaults, ( new ReflectionClass( $class ) )->getDefaultProperties() );
+	}
+	return $defaults;
 }
 
 test( 'DatabaseSchema 每张表都有 Row 子类，表名与声明一致', static function (): void {
@@ -69,7 +75,10 @@ test( 'DatabaseSchema 每张表都有 Row 子类，表名与声明一致', stati
 
 	foreach ( $classes as $table => $class ) {
 		assertTrue( class_exists( $class ), $table . ' 的子类无法加载' );
-		assertTrue( is_subclass_of( $class, Row::class ), $table . ' 的子类未继承 Row' );
+		assertTrue(
+			is_subclass_of( $class, Row::class ) || is_subclass_of( $class, Rows::class ),
+			$table . ' 的子类未继承 Row 或 Rows'
+		);
 		assertSame( $table, rowDefaults( $class )['table'], $table . ' 子类表名不一致' );
 	}
 } );

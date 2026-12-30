@@ -104,6 +104,8 @@ function serviceFixture(): Wpdb {
 		autoload TEXT DEFAULT "yes"
 	)' );
 	SiteOptions::reset();
+	// 每次重建内存库都清掉请求内缓存，避免行级缓存跨用例串读。
+	resetCacheState();
 
 	return $wpdb;
 }
@@ -156,7 +158,7 @@ test( 'PostService 更新只改传入字段，删除清理关联与 meta', funct
 
 	assertSame( 1, $service->delete( $postId ) );
 	assertSame( null, ( new Posts() )->get( $postId ) );
-	assertSame( array(), ( new PostMeta() )->select( array( 'post_id' => $postId ) ) );
+	assertSame( array(), ( new PostMeta() )->row->select( array( 'post_id' => $postId ) ) );
 } );
 
 test( 'PostService 目标不存在抛 ServiceException：预期业务裁决可直接映射为 400', function (): void {
@@ -260,7 +262,7 @@ test( 'UserService 更新核心列与 usermeta，删除时一起清理', functio
 	assertSame( 'zh_CN', ( new UserMeta() )->getValue( 7, 'locale' ) );
 	assertSame( 1, $service->delete( 7 ) );
 	assertSame( null, $users->get( 7 ) );
-	assertSame( array(), ( new UserMeta() )->select( array( 'user_id' => 7 ) ) );
+	assertSame( array(), ( new UserMeta() )->row->select( array( 'user_id' => 7 ) ) );
 } );
 
 test( 'UserService 改密码写哈希，邮箱判重排除自身，目标不存在抛可转 400 的异常', function (): void {

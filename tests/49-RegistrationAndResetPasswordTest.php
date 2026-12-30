@@ -10,7 +10,6 @@ use App\Cloud\Client\CloudClientQcloud;
 use App\Config;
 use App\DB\Database;
 use App\DB\LoggedMedoo;
-use App\DB\RequestRowCache;
 use App\DB\Table\Wpdb;
 use App\Getway\CloudClientFactory;
 use App\Getway\MailGetway;
@@ -42,7 +41,7 @@ function accountRecoveryFixture(): array {
 	$database = new Database( $config );
 	$medoo    = $database->connection();
 	resetCacheState();
-	RequestRowCache::reset();
+	resetCacheState();
 
 	$medoo->exec( 'CREATE TABLE wp_users ( ID INTEGER PRIMARY KEY AUTOINCREMENT, user_login TEXT, user_pass TEXT, user_nicename TEXT, user_email TEXT, user_url TEXT, user_registered TEXT, user_activation_key TEXT, user_status INTEGER DEFAULT 0, display_name TEXT )' );
 	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
@@ -148,7 +147,7 @@ function accountRecoveryConfig( LoggedMedoo $medoo, array $values ): void {
 		array( 'option_value' => serialize( array_merge( is_array( $current ) ? $current : array(), $values ) ) ),
 		array( 'option_name' => 'wnd' )
 	);
-	RequestRowCache::reset();
+	resetCacheState();
 	SiteOptions::reset();
 }
 
@@ -174,7 +173,7 @@ function seedDeviceCode( LoggedMedoo $medoo, string $channel, string $device, st
 			'time'       => $time ?? time(),
 		)
 	);
-	RequestRowCache::reset();
+	resetCacheState();
 }
 
 test( '登录模块按注册开关与可用通道下发注册选项', function (): void {
@@ -187,7 +186,7 @@ test( '登录模块按注册开关与可用通道下发注册选项', function (
 	assertTrue( str_contains( $template, "wkr_ajax_modal('user/register-form')" ) );
 
 	$fixture[1]->update( 'options', array( 'option_value' => '0' ), array( 'option_name' => 'users_can_register' ) );
-	RequestRowCache::reset();
+	resetCacheState();
 	SiteOptions::reset();
 	$closed = accountRecoveryDispatch( $fixture[0], '/api/module/login', 'GET', null );
 	assertTrue( str_contains( $closed['data']['structure'], '"registrationEnabled":false' ) );
@@ -216,7 +215,7 @@ test( '注册弹窗模块按 config 下发通道、默认通道与用户名字�
 	assertSame( 'already_logged_in', $loggedIn['error']['code'] );
 
 	$fixture[1]->update( 'options', array( 'option_value' => '0' ), array( 'option_name' => 'users_can_register' ) );
-	RequestRowCache::reset();
+	resetCacheState();
 	SiteOptions::reset();
 	$closed = accountRecoveryDispatch( $fixture[0], '/api/module/user/register-form', 'GET', null );
 	assertSame( 403, $closed['status'] );
@@ -529,14 +528,14 @@ test( '注册校验：通道限制、字段非法、验证码错误或过期均�
 	);
 
 	$medoo->update( 'options', array( 'option_value' => '0' ), array( 'option_name' => 'users_can_register' ) );
-	RequestRowCache::reset();
+	resetCacheState();
 	SiteOptions::reset();
 	$closed = accountRecoveryDispatch( $database, '/api/action/auth/register', 'POST', null, $payload );
 	assertSame( 403, $closed['status'] );
 	assertSame( 'registration_closed', $closed['error']['code'] );
 
 	$medoo->update( 'options', array( 'option_value' => '1' ), array( 'option_name' => 'users_can_register' ) );
-	RequestRowCache::reset();
+	resetCacheState();
 	SiteOptions::reset();
 	$loggedIn = accountRecoveryDispatch( $database, '/api/action/auth/register', 'POST', 7, $payload );
 	assertSame( 403, $loggedIn['status'] );
@@ -563,7 +562,7 @@ test( '注册校验：通道限制、字段非法、验证码错误或过期均�
 	assertSame( 'auth_code_expired', $expired['error']['code'] );
 
 	$medoo->update( 'wnd_auths', array( 'time' => time(), 'credential' => '000000' ), array( 'identifier' => 'new@example.com', 'type' => 'email' ) );
-	RequestRowCache::reset();
+	resetCacheState();
 	$wrong = accountRecoveryDispatch( $database, '/api/action/auth/register', 'POST', null, $payload );
 	assertSame( 400, $wrong['status'] );
 	assertSame( 'auth_code_invalid', $wrong['error']['code'] );
@@ -816,7 +815,7 @@ test( '邮箱地址归一化小写，已登录发码须与账户绑定一致', f
 			'display_name'    => 'Bob',
 		)
 	);
-	RequestRowCache::reset();
+	resetCacheState();
 	seedDeviceCode( $medoo, 'email', 'alice@example.com', '999888' );
 
 	// 注册时大小写变体视为已注册邮箱。
@@ -862,13 +861,13 @@ test( '手机验证码 600 秒后过期，比邮箱验证码更短', function ()
 		'password_confirmation' => 'brandnew456',
 	);
 	$medoo->update( 'wnd_auths', array( 'time' => time() - 599 ), array( 'identifier' => '13800138000', 'type' => 'phone' ) );
-	RequestRowCache::reset();
+	resetCacheState();
 	$stillValid = accountRecoveryDispatch( $database, '/api/action/auth/reset-password', 'POST', null, array_merge( $payload, array( 'auth_code' => '000000' ) ) );
 	assertSame( 400, $stillValid['status'] );
 	assertSame( 'auth_code_invalid', $stillValid['error']['code'] );
 
 	$medoo->update( 'wnd_auths', array( 'time' => time() - 601 ), array( 'identifier' => '13800138000', 'type' => 'phone' ) );
-	RequestRowCache::reset();
+	resetCacheState();
 	$expired = accountRecoveryDispatch( $database, '/api/action/auth/reset-password', 'POST', null, $payload );
 	assertSame( 400, $expired['status'] );
 	assertSame( 'auth_code_expired', $expired['error']['code'] );
@@ -973,7 +972,7 @@ function seedUnboundUser( LoggedMedoo $medoo, int $userId, string $login ): void
 		)
 	);
 	$medoo->insert( 'wnd_users', array( 'user_id' => $userId ) );
-	RequestRowCache::reset();
+	resetCacheState();
 }
 
 test( '绑定场景发码跳过当前账户归属核对，拒绝已注册设备与匿名请求', function (): void {
@@ -1300,7 +1299,7 @@ test( '无效用户 ID 的设备行不视为已绑定账号', function (): void 
 			'user_email' => 'ghost@example.com',
 		)
 	);
-	RequestRowCache::reset();
+	resetCacheState();
 
 	$body = accountRecoveryDispatch( $fixture[0], '/api/action/auth/send-code', 'POST', null, array(
 		'type'        => 'reset_password',

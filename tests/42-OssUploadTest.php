@@ -4,7 +4,6 @@ declare( strict_types=1 );
 use App\Cloud\Storage\ObjectStorageFactory;
 use App\Config;
 use App\DB\Database;
-use App\DB\RequestRowCache;
 use App\DB\Table\PostMeta;
 use App\DB\Table\WndAttachments;
 use App\DB\Table\UserMeta;
@@ -45,7 +44,7 @@ function ossFixture( array $overrides = array() ): Database {
 		$overrides
 	);
 	$medoo->insert( 'options', array( 'option_name' => 'wnd', 'option_value' => serialize( $values ), 'autoload' => 'yes' ) );
-	RequestRowCache::reset();
+	resetCacheState();
 	SiteOptions::reset();
 
 	// 测试直调 Router，不经过 Application::handle()，需手动装配驱动钩子；只装配一次。

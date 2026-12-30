@@ -7,7 +7,6 @@ use App\Auth\Auth;
 use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
-use App\DB\RequestRowCache;
 use App\DB\Table\TermRelationships;
 use App\DB\Table\Terms;
 use App\DB\Table\TermTaxonomy;
@@ -28,7 +27,7 @@ use App\Service\TermHierarchy;
  * @return array{0: Config, 1: Database, 2: Wpdb}
  */
 function termMgmtFixture(): array {
-	RequestRowCache::reset();
+	resetCacheState();
 	\App\Cache\ObjectCache::resetRuntime();
 
 	$values = fixtureConfig();
@@ -46,7 +45,7 @@ function termMgmtFixture(): array {
 	$wpdb            = new Wpdb( $medoo, 'wp_', 'utf8mb4' );
 	$GLOBALS['wpdb'] = $wpdb;
 	wp_cache_flush_runtime();
-	RequestRowCache::reset();
+	resetCacheState();
 
 	$medoo->exec( 'CREATE TABLE wp_users (
 		ID INTEGER PRIMARY KEY, user_login TEXT DEFAULT "", user_nicename TEXT DEFAULT "",

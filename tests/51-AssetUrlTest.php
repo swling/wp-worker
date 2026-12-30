@@ -2,6 +2,8 @@
 declare( strict_types=1 );
 
 use App\Auth\Auth;
+use App\Config;
+use App\DB\Database;
 use App\Frontend\AssetUrl;
 use App\Frontend\PageRouter;
 use App\Frontend\SiteUrl;
@@ -172,6 +174,13 @@ test( '子目录部署下前端链接与全局数据统一以 home_url 为基准
 	SiteUrl::reset();
 	AssetUrl::reset();
 	SiteUrl::configure( 'https://site.example.com/blog' );
+
+	$values = fixtureConfig();
+	$values['db']['type'] = 'sqlite';
+	$values['db']['database'] = ':memory:';
+	$database = new Database( Config::fromArray( $values ) );
+	$GLOBALS['wpdb'] = $database->wpdb();
+	$database->connection()->exec( 'CREATE TABLE wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )' );
 
 	try {
 		assertSame( 'https://site.example.com/blog/post/12', wkr_get_permalink( array( 'post_type' => 'post', 'ID' => 12 ) ) );

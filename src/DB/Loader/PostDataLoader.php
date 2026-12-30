@@ -27,13 +27,10 @@ final class PostDataLoader {
 		global $wpdb;
 
 		if ( ! $wpdb instanceof Wpdb ) {
-			throw new LogicException( 'PostDataLoader 需要 $GLOBALS[\'wpdb\'] 已初始化为 Wpdb 实例' );
+			throw new LogicException( 'PostDataLoader requires $GLOBALS[\'wpdb\'] to be initialized as a Wpdb instance' );
 		}
 
-		$this->metaLoader = new MetaDataLoader( new PostMeta(), array(
-			'field'       => 'post_id',
-			'cache_group' => PostMeta::CACHE_GROUP,
-		) );
+		$this->metaLoader = new MetaDataLoader( new PostMeta() );
 		$this->termLoader = new PostTermLoader( $wpdb );
 	}
 
@@ -94,7 +91,7 @@ final class PostDataLoader {
 	 *
 	 * 四类字段在同一遍循环内补齐：先挂 meta / terms，再由 wkr_decorate_post_row() 从
 	 * 刚挂好的 meta 读 _thumbnail_id 补 thumbnail、并补 total_views。默认开关下 prime()
-	 * 已把数据放进请求内 store，这里只读内存；若调用方关闭预热开关，读取会按 post 单查
+	 * 已把数据写进缓存，这里直接命中；若调用方关闭预热开关，读取会按 post 单查
 	 * 并回填，输出契约不随缓存开关变化。已存在的同名键会被覆盖，避免命中旧数据。
 	 *
 	 * @param array<int, array<string, mixed>> $rows 查询结果行。

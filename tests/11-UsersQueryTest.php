@@ -5,7 +5,6 @@ use App\Auth\Auth;
 use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
-use App\DB\RequestRowCache;
 use App\Http\Request;
 use App\Router;
 use App\DB\Table\Wpdb;
@@ -18,7 +17,7 @@ use App\Api\Query\UsersQueryParamsParser;
  * @return Wpdb
  */
 function usersQueryFixture(): Wpdb {
-	RequestRowCache::reset();
+	resetCacheState();
 	$values = fixtureConfig();
 	$values['db']['type']       = 'sqlite';
 	$values['db']['database']   = ':memory:';
@@ -269,7 +268,7 @@ test( 'UserMeta::queryByFieldIds：options 指定列与排序方向', static fun
 	usersQueryFixture();
 	$metas = new App\DB\Table\UserMeta();
 
-	$rows = $metas->queryByFieldIds(
+	$rows = $metas->row->queryByFieldIds(
 		'user_id',
 		array( 7, 8, 7 ),
 		array(
@@ -289,8 +288,8 @@ test( 'UserMeta::queryByFieldIds：options 指定列与排序方向', static fun
 		'ASC 时首行为最早插入的 meta'
 	);
 
-	assertThrows( InvalidArgumentException::class, static fn () => $metas->queryByFieldIds( 'user_id', array( 7 ), array( 'order' => 'SIDEWAYS' ) ) );
-	assertThrows( InvalidArgumentException::class, static fn () => $metas->queryByFieldIds( 'user_id', array( 7 ), array( 'columns' => 'user_id' ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $metas->row->queryByFieldIds( 'user_id', array( 7 ), array( 'order' => 'SIDEWAYS' ) ) );
+	assertThrows( InvalidArgumentException::class, static fn () => $metas->row->queryByFieldIds( 'user_id', array( 7 ), array( 'columns' => 'user_id' ) ) );
 } );
 
 test( 'UserDataLoader：同一 meta_key 多值按插入顺序，首个值不反转', static function (): void {
@@ -310,13 +309,7 @@ test( 'UserDataLoader：同一 meta_key 多值按插入顺序，首个值不反�
 test( 'MetaDataLoader：全量读取、批量预取与单个回填', static function (): void {
 	$wpdb = usersQueryFixture();
 
-	$loader = new App\DB\Loader\MetaDataLoader(
-		new App\DB\Table\UserMeta(),
-		array(
-			'field'       => 'user_id',
-			'cache_group' => 'wkr_test_meta',
-		)
-	);
+	$loader = new App\DB\Loader\MetaDataLoader( new App\DB\Table\UserMeta() );
 
 	$before = $wpdb->medoo()->queryCount();
 	$loader->prime( array( 7, 8 ) );
@@ -332,10 +325,15 @@ test( 'MetaDataLoader：全量读取、批量预取与单个回填', static func
 	assertSame( $before + 2, $wpdb->medoo()->queryCount(), '未预取时单查一次' );
 } );
 
-test( 'MetaDataLoader：配置项缺失抛参数异常', static function (): void {
+test( 'MetaDataLoader：表类未声明身份列或缓存组时抛参数异常', static function (): void {
 	usersQueryFixture();
 
-	assertThrows( InvalidArgumentException::class, static fn () => new App\DB\Loader\MetaDataLoader( new App\DB\Table\UserMeta(), array() ) );
+	$table = new class extends \App\DB\Rows {
+		protected string $table  = 'usermeta';
+		protected string $object = 'test_meta';
+	};
+
+	assertThrows( InvalidArgumentException::class, static fn () => new App\DB\Loader\MetaDataLoader( $table ) );
 } );
 
 test( 'UsersQueryParamsParser：短别名、前缀与布尔字符串', static function (): void {
