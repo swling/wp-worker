@@ -11,9 +11,9 @@
 
 ## 1. 构造与缓存键
 
-`Row::__construct()` 传入 `row_cache`、`select_cache`、`primary_key`、`unique_keys` 四个开关与声明。构造函数把主键与 `$uniqueKeys` 合并为 `identityFields`：主键单独成一组；`$uniqueKeys` 中每个字符串单字段各成一组，每个字段数组作为一组联合身份（字段名排序），例如 `array('term_id', 'taxonomy')` 归一为 `['taxonomy', 'term_id']`。`matchesIdentity($where)` 要求条件字段集合**恰好等于**其中一组、且全为标量等值比较、值可正常 UTF-8 编码，才按该身份读写整行；例如声明 `$uniqueKeys = array('post_id')` 时，按主键与按 `post_id` 查询分别对应同一行的两个缓存键。
+`Row::__construct()` 传入 `row_cache`、`select_cache`、`primary_key`、`unique_keys` 四个开关与声明。构造函数把主键与 `$uniqueKeys` 合并为 `identityFields`：主键单独成一组；`$uniqueKeys` 中每个字符串单字段各成一组，每个字段数组作为一组联合身份（字段名排序），例如 `array('term_id', 'taxonomy')` 排序后为 `['taxonomy', 'term_id']`。`normalizeKey()` 先把只含一个值的索引数组降为标量，`matchesIdentity($where)` 再要求条件字段集合**恰好等于**其中一组、且全为标量等值比较、值可正常 UTF-8 编码，才按该身份读写整行；这样 `IN (单值)` 与等值查询共用同一个行级键，写后从行值算出的失效键也与之一致。例如声明 `$uniqueKeys = array('post_id')` 时，按主键与按 `post_id` 查询分别对应同一行的两个缓存键。
 
-- 行级键：`md5(规范化 where)`，规范化会按键排序并给标量附加类型标记，避免类型碰撞与顺序不同产生不同键；
+- 行级键：`md5(规范化 where)`，规范化会按键排序、索引数组再按值排序，并给标量附加类型标记，避免类型碰撞与顺序不同产生不同键；关联数组只排键不排值，保留字段与条件的对应关系；
 - 多行键：`md5(表代际 + 规范化 where)`，查询条件含 `Medoo::raw` 等对象或读不到表代际时返回 null，跳过缓存；
 - `$columns` 输出列白名单始终不参与查询与缓存键，查询和缓存都取全列，只在返回前裁剪输出。
 
