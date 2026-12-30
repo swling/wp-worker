@@ -11,7 +11,7 @@ use Medoo\Medoo;
  *
  * 该表为复合主键 (object_id, term_taxonomy_id)、无自增列（对齐 WP 核心结构）：
  * $autoIncrement = false，insert 返回受影响行数（1 / 0）；$primaryKey 置空，
- * 不支持 get() / queryByFieldIds() 单行读，行级缓存精度由 $uniqueKeys 元组承担。
+ * 不支持 get() 单行读，行级缓存精度由 $uniqueKeys 元组承担。
  * 读写入口按对象或 term_taxonomy 组织。
  */
 final class TermRelationships extends Row {

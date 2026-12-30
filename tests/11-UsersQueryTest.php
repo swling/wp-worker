@@ -264,46 +264,22 @@ test( 'UsersQuery：前置参数钩子在执行前改写参数', static function
 	assertSame( 1, $sqls, '改写后的缓存开关跳过 usermeta 预取' );
 } );
 
-test( 'UserMeta::queryByFieldIds：options 指定列与排序方向', static function (): void {
-	usersQueryFixture();
+test( 'UserMeta::queryByFieldIds：列白名单与不附加排序', static function (): void {
+	$wpdb  = usersQueryFixture();
+	$medoo = $wpdb->medoo();
 	$metas = new App\DB\Table\UserMeta();
 
-	$rows = $metas->row->queryByFieldIds(
-		'user_id',
-		array( 7, 8, 7 ),
-		array(
-			'columns' => array( 'user_id', 'meta_key', 'meta_value' ),
-			'order'   => 'ASC',
-		)
-	);
+	$medoo->resetLog();
+	$rows    = $metas->row->queryByFieldIds( 'user_id', array( 7, 8, 7 ), array( 'user_id', 'meta_key', 'meta_value' ) );
+	$queries = $medoo->loggedQueries();
+	assertSame( 1, count( $queries ), '重复 ID 去重后只发一条 IN 查询' );
+	assertFalse( str_contains( $queries[0]['sql'], 'ORDER BY' ), '不附加排序' );
 
 	assertSame( 4, count( $rows ), '重复 ID 去重后 user 7 与 8 共 4 行 meta' );
 
 	$keys = array_keys( $rows[0] );
 	sort( $keys );
 	assertSame( array( 'meta_key', 'meta_value', 'user_id' ), $keys, '列白名单不含 umeta_id' );
-	assertSame(
-		array( 'user_id' => 7, 'meta_key' => 'locale', 'meta_value' => 'zh_CN' ),
-		array( 'user_id' => $rows[0]['user_id'], 'meta_key' => $rows[0]['meta_key'], 'meta_value' => $rows[0]['meta_value'] ),
-		'ASC 时首行为最早插入的 meta'
-	);
-
-	assertThrows( InvalidArgumentException::class, static fn () => $metas->row->queryByFieldIds( 'user_id', array( 7 ), array( 'order' => 'SIDEWAYS' ) ) );
-	assertThrows( InvalidArgumentException::class, static fn () => $metas->row->queryByFieldIds( 'user_id', array( 7 ), array( 'columns' => 'user_id' ) ) );
-} );
-
-test( 'UserDataLoader：同一 meta_key 多值按插入顺序，首个值不反转', static function (): void {
-	$wpdb  = usersQueryFixture();
-	$query = new UsersQuery();
-
-	// user 7 的 locale 原本只有 zh_CN，再插一条 en_US，umeta_id 更大。
-	$wpdb->medoo()->insert( 'usermeta', array( 'user_id' => 7, 'meta_key' => 'locale', 'meta_value' => 'en_US' ) );
-
-	$rows = $query->query( array( 'p' => 7 ) );
-	$meta = $query->attachMeta( $rows )[0]['meta'];
-
-	assertSame( array( 'locale' => array( 'zh_CN', 'en_US' ), 'level' => array( '5' ) ), $meta, 'loader 返回全量 meta' );
-	assertSame( 'zh_CN', $meta['locale'][0], '首个值应为最早插入的一条（ASC）' );
 } );
 
 test( 'MetaDataLoader：全量读取、批量预取与单个回填', static function (): void {

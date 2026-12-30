@@ -170,7 +170,7 @@ final class Users extends QueryApi {
 		}
 
 		$ids   = array_map( static fn ( array $row ): int => (int) $row['ID'], $rows );
-		$stats = ( new WndUsers() )->queryByFieldIds( 'user_id', $ids, array( 'columns' => static::STAT_COLUMNS ) );
+		$stats = ( new WndUsers() )->queryByFieldIds( 'user_id', $ids, static::STAT_COLUMNS );
 
 		$byUser = array();
 		foreach ( $stats as $stat ) {

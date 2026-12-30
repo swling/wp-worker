@@ -236,7 +236,7 @@ final class TermService extends AbstractService {
 		$rows = ( new TermTaxonomy() )->queryByFieldIds(
 			'term_taxonomy_id',
 			$ids,
-			array( 'columns' => array( 'term_taxonomy_id', 'taxonomy' ) )
+			array( 'term_taxonomy_id', 'taxonomy' )
 		);
 
 		$matched = array();

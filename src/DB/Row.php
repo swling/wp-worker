@@ -25,7 +25,7 @@ use function do_action;
  * 子类只需声明 $table / $object / $primaryKey / $required，必要时覆写校验方法。
  * $object 决定钩子标签：wkr_{object}_get_data、wkr_before_{object}_insert 等。
  * 无自增主键的表（如关联表）声明 $autoIncrement = false，insert 返回受影响行数；
- * $primaryKey 置空时 get() / queryByFieldIds() 拒绝执行，行级缓存精度由 $uniqueKeys 承担。
+ * $primaryKey 置空时 get() 拒绝执行，行级缓存精度由 $uniqueKeys 承担。
  *
  * 返回值约定（调用方据此判断成功与否）：
  * - 读方法命中返回行数组，未命中返回 null / 空数组；各方法注明哪些情况与失败无法区分。
@@ -230,43 +230,20 @@ class Row {
 	 * 按指定字段的 ID 数组一次查出多行，替代逐条单条件查询。
 	 *
 	 * 空值被过滤，ID 去重后只发一条 IN 查询；底层走 select()，复用多行结果缓存。
-	 * 默认按主键倒序；options 可指定返回列与排序方向，供需要正序或收窄列的调用方复用。
-	 * 主键未声明的表无法按主键排序，直接抛 InvalidArgumentException。
+	 * 不附带排序：需要顺序的调用方改用 select() 自行声明 ORDER。
 	 *
-	 * @param string $field 字段名
-	 * @param array<int, mixed> $ids ID 数组
-	 * @param array<string, mixed> $options columns 列白名单（默认全部列）、order 排序方向 ASC / DESC（默认 DESC）
-	 * @return array<int, array<string, mixed>> 命中的行数组；空数组表示没有有效 ID 或未命中。
-	 * @throws InvalidArgumentException order 不是 ASC / DESC，或 columns 不是数组。
+	 * @param string $field 构造 IN 条件的列名
+	 * @param array<int, mixed> $ids 待查 ID，去重并过滤空值后进入 IN 条件
+	 * @param ?array<int, string> $columns 输出列白名单，null 表示保留全列。
+	 * @return array<int, array<string, mixed>> 命中的行数组，供调用方按字段批量取行；空数组表示没有有效 ID 或未命中。
 	 */
-	public function queryByFieldIds( string $field, array $ids, array $options = array() ): array {
-		if ( $this->primaryKey === '' ) {
-			throw new InvalidArgumentException( "Table {$this->table} has no primary key; queryByFieldIds() default ordering is not supported" );
-		}
-
+	public function queryByFieldIds( string $field, array $ids, ?array $columns = null ): array {
 		$ids = array_values( array_unique( array_filter( $ids ) ) );
 		if ( $ids === array() ) {
 			return array();
 		}
 
-		$columns = $options['columns'] ?? null;
-		$order   = strtoupper( (string) ( $options['order'] ?? 'DESC' ) );
-
-		if ( $columns !== null && ! is_array( $columns ) ) {
-			throw new InvalidArgumentException( 'queryByFieldIds columns must be an array' );
-		}
-
-		if ( $order !== 'ASC' && $order !== 'DESC' ) {
-			throw new InvalidArgumentException( 'queryByFieldIds order must be ASC or DESC' );
-		}
-
-		return $this->select(
-			array(
-				$field  => $ids,
-				'ORDER' => array( $this->primaryKey => $order ),
-			),
-			$columns
-		);
+		return $this->select( array( $field => $ids ), $columns );
 	}
 
 	/**

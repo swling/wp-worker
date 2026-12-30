@@ -136,17 +136,14 @@ final class MetaDataLoader {
 	/**
 	 * 一条 IN 查询取回指定对象的全部 meta，按外键与 meta_key 分组。
 	 *
-	 * @param array<int, int> $ids 对象 ID 列表。
-	 * @return array<int, array<string, array<int, mixed>>> id => meta_key => 值列表。
+	 * @param array<int, int> $ids 构造 IN 条件的对象 ID 列表。
+	 * @return array<int, array<string, array<int, mixed>>> id => meta_key => 值列表，供调用方按对象取全量 meta；无记录的对象不出现在结果中。
 	 */
 	private function loadMetaRows( array $ids ): array {
 		$rows = $this->metas->queryByFieldIds(
 			$this->field,
 			$ids,
-			array(
-				'columns' => array( $this->field, 'meta_key', 'meta_value' ),
-				'order'   => 'ASC',
-			)
+			array( $this->field, 'meta_key', 'meta_value' )
 		);
 
 		$grouped = array();
