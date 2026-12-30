@@ -67,7 +67,7 @@ final class PostDataLoader {
 	 * @return array<string, array<int, mixed>> meta 映射，无 meta 时为空数组。
 	 */
 	public function getMeta( int $postId ): array {
-		$meta = $this->metaLoader->meta( $postId );
+		$meta = $this->metaLoader->getMeta( $postId );
 
 		return is_array( $meta ) ? $meta : array();
 	}
@@ -109,7 +109,7 @@ final class PostDataLoader {
 				continue;
 			}
 
-			$row['meta']  = $this->metaLoader->meta( $id );
+			$row['meta']  = $this->metaLoader->getMeta( $id );
 			$row['terms'] = $this->termLoader->getTerms( $id );
 			$row         = wkr_decorate_post_row( $row );
 		}

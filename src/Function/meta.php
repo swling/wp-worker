@@ -17,7 +17,7 @@ use App\DB\Table\UserMeta;
  * 服务中使用：与 WordPress 核心同时加载会产生同名函数冲突。
  *
  * 四种对象的独立 meta 读函数都走 MetaDataLoader 的缓存，缓存组取各自表类的
- * CACHE_GROUP 常量；持久后端启用且 ttl 为正时按对象 ID 同时写持久层，写与删仍走
+ * CACHE_GROUP 常量；按对象 ID 写 ObjectCache（持久化后端与请求内 L1），写与删仍走
  * 表类，写库成功后由 Rows 按对象 ID 失效 MetaDataLoader 的缓存组键。comment / term 没有
  * 结果集的批量预热链路，未预热时按对象单查一次并回填。
  */
@@ -109,9 +109,10 @@ function maybe_unserialize( mixed $data ): mixed {
 /**
  * 读取独立 post meta，对齐 WP get_post_meta 的签名与语义。
  *
- * 走 MetaDataLoader 的请求内缓存，与 PostDataLoader 的预热共用同一 cache_group：
+ * 走 MetaDataLoader 的按对象 ID 持久缓存（未配置持久化时由请求内 L1 兜底），
+ * 与 PostDataLoader 的预热共用同一 CACHE_GROUP：
  * 列表预热过的 post 在本函数直接命中，不再逐条查库；未预热时按 post 单查并回填。
- * 读全量再按 key 取值，$single 语义与 Meta::getValue() 一致。
+ * 读整组 meta 再按 key 取值，$single 语义与 Meta::getValue() 一致。
  *
  * @param int    $postId 文章 ID。
  * @param string $key    meta 键名。
@@ -121,7 +122,7 @@ function maybe_unserialize( mixed $data ): mixed {
 function get_post_meta( int $postId, string $key, bool $single = true ): mixed {
 	$loader = new MetaDataLoader( new PostMeta() );
 
-	return $loader->meta( $postId, $key, $single );
+	return $loader->getMeta( $postId, $key, $single );
 }
 
 /**
@@ -150,8 +151,8 @@ function delete_post_meta( int $postId, string $key ): int {
 /**
  * 读取独立 user meta，对齐 WP get_user_meta 的签名与语义。
  *
- * 走 MetaDataLoader 的请求内缓存，与 UserDataLoader 的预热共用同一 cache_group，
- * 语义与 get_post_meta() 对称。
+ * 走 MetaDataLoader 的按对象 ID 持久缓存（未配置持久化时由请求内 L1 兜底），
+ * 与 UserDataLoader 的预热共用同一 CACHE_GROUP，语义与 get_post_meta() 对称。
  *
  * @param int    $userId 用户 ID。
  * @param string $key    meta 键名。
@@ -161,7 +162,7 @@ function delete_post_meta( int $postId, string $key ): int {
 function get_user_meta( int $userId, string $key, bool $single = true ): mixed {
 	$loader = new MetaDataLoader( new UserMeta() );
 
-	return $loader->meta( $userId, $key, $single );
+	return $loader->getMeta( $userId, $key, $single );
 }
 
 /**
@@ -198,7 +199,7 @@ function delete_user_meta( int $userId, string $key ): int {
 function get_comment_meta( int $commentId, string $key, bool $single = true ): mixed {
 	$loader = new MetaDataLoader( new CommentMeta() );
 
-	return $loader->meta( $commentId, $key, $single );
+	return $loader->getMeta( $commentId, $key, $single );
 }
 
 /**
@@ -235,7 +236,7 @@ function delete_comment_meta( int $commentId, string $key ): int {
 function get_term_meta( int $termId, string $key, bool $single = true ): mixed {
 	$loader = new MetaDataLoader( new TermMeta() );
 
-	return $loader->meta( $termId, $key, $single );
+	return $loader->getMeta( $termId, $key, $single );
 }
 
 /**

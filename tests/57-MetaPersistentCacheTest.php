@@ -40,13 +40,13 @@ test( '详情页读 meta 跨请求命中持久缓存，后端启用时不再查�
 		$medoo = $GLOBALS['wpdb']->medoo();
 		$medoo->resetLog();
 
-		assertSame( 'blue', makePostMetaLoader()->meta( 7, 'color' ) );
+		assertSame( 'blue', makePostMetaLoader()->getMeta( 7, 'color' ) );
 		assertSame( 1, $medoo->queryCount(), '首次读查库一次并回填持久缓存' );
 
 		resetMetaRequestCaches();
 		$medoo->resetLog();
 
-		assertSame( 'blue', makePostMetaLoader()->meta( 7, 'color' ) );
+		assertSame( 'blue', makePostMetaLoader()->getMeta( 7, 'color' ) );
 		assertSame( 0, $medoo->queryCount(), '跨请求命中持久缓存，不再查库' );
 		assertContains( 'get', $backend->calls );
 	} finally {
@@ -80,16 +80,16 @@ test( 'meta 写路径按对象 ID 精确失效：各写入口跨请求读到新�
 		resetMetaRequestCaches();
 		$medoo = $GLOBALS['wpdb']->medoo();
 		$medoo->resetLog();
-		assertSame( 'red', makePostMetaLoader()->meta( 7, 'color' ) );
+		assertSame( 'red', makePostMetaLoader()->getMeta( 7, 'color' ) );
 		assertSame( 1, $medoo->queryCount(), 'post 7 缓存已失效，重新查库' );
 
 		$medoo->resetLog();
-		assertSame( 'green', makePostMetaLoader()->meta( 8, 'color' ) );
+		assertSame( 'green', makePostMetaLoader()->getMeta( 8, 'color' ) );
 		assertSame( 0, $medoo->queryCount(), 'post 8 缓存未受影响' );
 
 		delete_post_meta( 8, 'color' );
 		resetMetaRequestCaches();
-		assertSame( null, makePostMetaLoader()->meta( 8, 'color' ) );
+		assertSame( null, makePostMetaLoader()->getMeta( 8, 'color' ) );
 
 		wkr_update_post_meta( 7, 'file', 55 );
 		resetMetaRequestCaches();
@@ -101,7 +101,7 @@ test( 'meta 写路径按对象 ID 精确失效：各写入口跨请求读到新�
 
 		( new PostMeta() )->delete( array( 'post_id' => 7 ) );
 		resetMetaRequestCaches();
-		assertSame( array(), makePostMetaLoader()->meta( 7 ) );
+		assertSame( array(), makePostMetaLoader()->getMeta( 7 ) );
 
 		update_user_meta( 7, 'locale', 'en_US' );
 		resetMetaRequestCaches();
@@ -141,8 +141,8 @@ test( 'meta 按主键写写前反查对象 ID 精确失效组缓存', function (
 		resetMetaRequestCaches();
 		$medoo = $GLOBALS['wpdb']->medoo();
 		$medoo->resetLog();
-		assertSame( null, makePostMetaLoader()->meta( 7, 'color' ) );
-		assertSame( 'green', makePostMetaLoader()->meta( 8, 'color' ) );
+		assertSame( null, makePostMetaLoader()->getMeta( 7, 'color' ) );
+		assertSame( 'green', makePostMetaLoader()->getMeta( 8, 'color' ) );
 		assertSame( 1, $medoo->queryCount(), '仅 post 7 缓存失效，post 8 仍命中' );
 	} finally {
 		CacheBackendFactory::setBackend( null );
@@ -159,7 +159,7 @@ test( 'prime 只查未命中持久缓存的对象 ID', function (): void {
 		update_post_meta( 7, 'color', 'blue' );
 		update_post_meta( 8, 'color', 'green' );
 
-		makePostMetaLoader()->meta( 7 );
+		makePostMetaLoader()->getMeta( 7 );
 		resetMetaRequestCaches();
 		$medoo = $GLOBALS['wpdb']->medoo();
 		$medoo->resetLog();
@@ -168,8 +168,8 @@ test( 'prime 只查未命中持久缓存的对象 ID', function (): void {
 		assertSame( 1, $medoo->queryCount(), '仅 miss 的 post 8 查库一次' );
 
 		$medoo->resetLog();
-		assertSame( 'blue', makePostMetaLoader()->meta( 7, 'color' ) );
-		assertSame( 'green', makePostMetaLoader()->meta( 8, 'color' ) );
+		assertSame( 'blue', makePostMetaLoader()->getMeta( 7, 'color' ) );
+		assertSame( 'green', makePostMetaLoader()->getMeta( 8, 'color' ) );
 		assertSame( 0, $medoo->queryCount(), '预热后两个对象都命中缓存' );
 	} finally {
 		CacheBackendFactory::setBackend( null );
@@ -188,14 +188,14 @@ test( '缓存 ttl 非正时 MetaDataLoader 退回请求内缓存', function (): 
 	$medoo = $GLOBALS['wpdb']->medoo();
 	$medoo->resetLog();
 
-	assertSame( 'blue', makePostMetaLoader()->meta( 7, 'color' ) );
+	assertSame( 'blue', makePostMetaLoader()->getMeta( 7, 'color' ) );
 	assertSame( 1, $medoo->queryCount(), '首次读查库一次' );
 
-	assertSame( 'blue', makePostMetaLoader()->meta( 7, 'color' ) );
+	assertSame( 'blue', makePostMetaLoader()->getMeta( 7, 'color' ) );
 	assertSame( 1, $medoo->queryCount(), '同请求重复读命中 runtime' );
 
 	resetMetaRequestCaches();
-	assertSame( 'blue', makePostMetaLoader()->meta( 7, 'color' ) );
+	assertSame( 'blue', makePostMetaLoader()->getMeta( 7, 'color' ) );
 	assertSame( 2, $medoo->queryCount(), 'ttl 非正不写持久层，跨请求重新查库' );
 } );
 
@@ -537,7 +537,7 @@ test( 'MetaDataLoader 直接复用 Rows 声明的身份列与缓存组', functio
 		$table->insert( array( 'post_id' => 7, 'meta_key' => 'color', 'meta_value' => 'blue' ) );
 
 		$loader = new MetaDataLoader( $table );
-		assertSame( 'blue', $loader->meta( 7, 'color' ), '从 Rows 读取身份列与缓存组' );
+		assertSame( 'blue', $loader->getMeta( 7, 'color' ), '从 Rows 读取身份列与缓存组' );
 		$found = false;
 		ObjectCache::get( 7, 'wkr_custom_meta_group', $found );
 		assertTrue( $found, '缓存落在 Rows 声明的组中' );

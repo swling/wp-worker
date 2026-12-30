@@ -101,8 +101,8 @@ final class MetaDataLoader {
 	 * @param bool     $single 指定键时是否只返回首个值。
 	 * @return mixed 整组映射、单个值或值列表。
 	 */
-	public function meta( int $id, ?string $key = null, bool $single = true ): mixed {
-		$all = $this->loadMeta( $id );
+	public function getMeta( int $id, ?string $key = null, bool $single = true ): mixed {
+		$all = $this->getOrLoadMeta( $id );
 
 		if ( $key === null ) {
 			return $all;
@@ -119,7 +119,7 @@ final class MetaDataLoader {
 	 * @param int $id 对象 ID。
 	 * @return array<string, array<int, mixed>> meta_key => 值列表。
 	 */
-	private function loadMeta( int $id ): array {
+	private function getOrLoadMeta( int $id ): array {
 		$found = false;
 		$data  = ObjectCache::get( $id, $this->cacheGroup, $found );
 

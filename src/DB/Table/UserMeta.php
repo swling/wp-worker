@@ -11,7 +11,7 @@ namespace App\DB\Table;
  * getWndMeta / setWndMeta / deleteWndMeta 走 Meta 基类。
  */
 final class UserMeta extends Meta {
-	/** usermeta 批量预取的请求内缓存组名；UserDataLoader 与 get_user_meta() 共用。 */
+	/** usermeta 按对象 ID 的持久缓存组名；UserDataLoader 与 get_user_meta() 共用。 */
 	public const CACHE_GROUP = 'wkr_user_meta';
 
 	protected string $table      = 'usermeta';

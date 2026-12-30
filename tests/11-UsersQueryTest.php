@@ -316,12 +316,12 @@ test( 'MetaDataLoader：全量读取、批量预取与单个回填', static func
 	assertSame( $before + 1, $wpdb->medoo()->queryCount(), '批量预取一条 IN 查询' );
 
 	$reads = $wpdb->medoo()->queryCount();
-	assertSame( array( 'locale' => array( 'zh_CN' ), 'level' => array( '5' ) ), $loader->meta( 7 ), '返回全量 meta，白名单在 API 出口收窄' );
-	assertSame( 'zh_CN', $loader->meta( 7, 'locale' ) );
-	assertSame( '5', $loader->meta( 7, 'level' ), 'level 可读，不再受白名单限制' );
+	assertSame( array( 'locale' => array( 'zh_CN' ), 'level' => array( '5' ) ), $loader->getMeta( 7 ), '返回全量 meta，白名单在 API 出口收窄' );
+	assertSame( 'zh_CN', $loader->getMeta( 7, 'locale' ) );
+	assertSame( '5', $loader->getMeta( 7, 'level' ), 'level 可读，不再受白名单限制' );
 	assertSame( $reads, $wpdb->medoo()->queryCount(), '预取命中后不再查库' );
 
-	assertSame( array( 'locale' => array( 'en_US' ), 'level' => array( '7' ) ), $loader->meta( 9 ), '未预取单查回填' );
+	assertSame( array( 'locale' => array( 'en_US' ), 'level' => array( '7' ) ), $loader->getMeta( 9 ), '未预取单查回填' );
 	assertSame( $before + 2, $wpdb->medoo()->queryCount(), '未预取时单查一次' );
 } );
 

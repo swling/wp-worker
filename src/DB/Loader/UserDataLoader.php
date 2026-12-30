@@ -77,7 +77,7 @@ final class UserDataLoader {
 				continue;
 			}
 
-			$row['meta'] = $this->metaLoader->meta( $id );
+			$row['meta'] = $this->metaLoader->getMeta( $id );
 		}
 		unset( $row );
 

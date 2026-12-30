@@ -17,7 +17,7 @@ use function maybe_unserialize;
  *
  * 子类只声明表名、主键、$object、对象 ID 列名（usermeta 为 user_id，postmeta
  * 为 post_id，commentmeta 为 comment_id，termmeta 为 term_id）与 CACHE_GROUP；
- * Rows 构造时统一组合 Row 并把 CACHE_GROUP 与 idColumn 映射成组缓存声明。
+ * Rows 构造时统一组合 Row，并直接用 CACHE_GROUP 与 idColumn 声明组缓存失效。
  * wnd-frontend 在四类对象上的 wnd_meta 都用关联数组存放多组数据，写入子键的
  * setWndMeta() 也在这里统一实现；写库成功后由 Rows 按对象 ID 失效
  * MetaDataLoader 的缓存组键。
