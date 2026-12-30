@@ -40,6 +40,7 @@ test( '前端页面入口按公开状态取内容，钩子新增状态同步生�
 	$medoo->insert( 'posts', $row( array( 'ID' => 1, 'post_title' => 'live', 'post_name' => 'live', 'post_status' => 'publish', 'post_date' => '2026-01-01 00:00:00' ) ) );
 	$medoo->insert( 'posts', $row( array( 'ID' => 2, 'post_title' => 'draft', 'post_name' => 'draft', 'post_status' => 'draft', 'post_date' => '2026-01-02 00:00:00' ) ) );
 	$medoo->insert( 'posts', $row( array( 'ID' => 3, 'post_title' => 'closed', 'post_name' => 'closed', 'post_status' => 'closed', 'post_date' => '2026-01-03 00:00:00' ) ) );
+	$medoo->insert( 'posts', $row( array( 'ID' => 4, 'post_type' => 'page', 'post_title' => 'closed page', 'post_name' => 'closed-page', 'post_status' => 'closed', 'post_date' => '2026-01-04 00:00:00' ) ) );
 	$medoo->insert( 'term_relationships', array( 'object_id' => 3, 'term_taxonomy_id' => 100 ) );
 
 	$allow = static fn ( array $statuses ): array => array( ...$statuses, 'closed' );
@@ -52,7 +53,7 @@ test( '前端页面入口按公开状态取内容，钩子新增状态同步生�
 		assertSame( 1, $resolver->getPost( 'post', $ident( 'live' ) )['ID'] );
 		assertSame( 3, $resolver->getPost( 'post', $ident( 'closed' ) )['ID'] );
 		assertTrue( $resolver->getPost( 'post', $ident( 'draft' ) ) === null );
-		assertSame( 3, $resolver->getRootPost( array( 'post' ), 'closed' )['ID'] );
+		assertSame( 4, $resolver->getPage( 'closed-page' )['ID'] );
 
 		$homeIds = array_column( $resolver->getPostsForHome( array( 'post' ), 10 )['items'], 'ID' );
 		$termIds = array_column(
@@ -181,6 +182,34 @@ test( '详情页按 post_name 读复用行级缓存，写后按旧新身份精�
 	$posts->update( array( 'post_name' => 'moved' ), array( 'ID' => 30 ) );
 	assertTrue( $resolver->getPost( 'post', $ident( 'live' ) ) === null, '旧 slug 身份键失效' );
 	assertSame( 30, $resolver->getPost( 'post', $ident( 'moved' ) )['ID'], '新 slug 能查到文章' );
+} );
+
+test( 'getPage 按 post_type + post_name 复用行级缓存，写后精确失效', static function (): void {
+	$wpdb  = postsQueryFixture();
+	$medoo = $wpdb->medoo();
+	$medoo->exec( 'DELETE FROM wp_posts' );
+	$medoo->insert( 'posts', array( 'ID' => 40, 'post_title' => 'Contact', 'post_name' => 'contact', 'post_type' => 'page', 'post_status' => 'publish', 'post_date' => '2026-01-01 00:00:00' ) );
+	$medoo->insert( 'posts', array( 'ID' => 42, 'post_title' => 'Draft', 'post_name' => 'about', 'post_type' => 'page', 'post_status' => 'draft', 'post_date' => '2026-01-03 00:00:00' ) );
+
+	$posts    = new Posts();
+	$resolver = new ContentResolver();
+
+	$queries = $medoo->queryCount();
+	assertSame( 40, $resolver->getPage( 'contact' )['ID'] );
+	assertSame( $queries + 1, $medoo->queryCount(), '首次查库一次' );
+
+	$queries = $medoo->queryCount();
+	assertSame( 40, $resolver->getPage( 'contact' )['ID'] );
+	assertSame( $queries, $medoo->queryCount(), '命中行级缓存' );
+
+	$queries = $medoo->queryCount();
+	assertSame( 'Contact', $posts->find( array( 'post_type' => 'page', 'post_name' => 'contact' ) )['post_title'] );
+	assertSame( $queries, $medoo->queryCount(), '与详情页共用同一组身份缓存' );
+
+	assertTrue( $resolver->getPage( 'about' ) === null, '非公开状态返回 null' );
+
+	$posts->update( array( 'post_status' => 'draft' ), array( 'ID' => 40 ) );
+	assertTrue( $resolver->getPage( 'contact' ) === null, '写后身份键失效' );
 } );
 
 test( '单条查询接口：公开状态人人可读，非公开状态按作者归属裁决', static function (): void {

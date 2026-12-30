@@ -420,7 +420,7 @@ test( 'URL 第一段可映射，旧段名不再命中详情', function (): void 
 		assertSame( '/archives/7', wkr_get_permalink( array( 'post_type' => 'post', 'ID' => 7 ) ) );
 		assertSame( '/about', wkr_get_permalink( array( 'post_type' => 'page', 'post_name' => 'about' ) ) );
 		assertSame( 'post', Permalink::typeForSegment( 'archives' ) );
-		assertSame( array( 'page' ), Permalink::rootPostTypes() );
+		assertSame( '', Permalink::segment( 'page' ) );
 		assertTrue( str_contains( frontendBody( '/archives/1', $theme ), 'MAP post 1 -' ) );
 		assertTrue( str_contains( frontendBody( '/gamma', $theme ), 'MAP page - gamma' ) );
 		assertSame( '<h1>404</h1>', frontendBody( '/post/1', $theme ) );
@@ -913,7 +913,7 @@ test( 'URL 段重复或与 taxonomy 同名时舍弃后声明者', function (): v
 		assertSame( '/stories/7', wkr_get_permalink( array( 'post_type' => 'post', 'ID' => 7 ) ) );
 		assertSame( '', wkr_get_permalink( array( 'post_type' => 'radio', 'ID' => 7 ) ) );
 		assertSame( '', wkr_get_permalink( array( 'post_type' => 'product', 'ID' => 7 ) ) );
-		assertSame( array( 'page' ), Permalink::rootPostTypes() );
+		assertSame( '', Permalink::segment( 'page' ) );
 	} finally {
 		if ( $previous === null ) {
 			unset( $_SERVER['WKR_THEME'] );
@@ -975,19 +975,6 @@ test( '页面模板缺失时正文与状态码都是 404', function (): void {
 			$_SERVER['WKR_THEME'] = $previous;
 		}
 	}
-} );
-
-test( '根目录同 slug 多篇文章时按发布日期取最新一篇', function (): void {
-	$rows = array(
-		'posts' => array(
-			array( 'ID' => 97, 'post_title' => 'Old', 'post_name' => 'shared', 'post_type' => 'page', 'post_status' => 'publish', 'post_date' => '2026-01-01 00:00:00' ),
-			array( 'ID' => 98, 'post_title' => 'New', 'post_name' => 'shared', 'post_type' => 'page', 'post_status' => 'publish', 'post_date' => '2026-02-01 00:00:00' ),
-		),
-	);
-	$body = responseBody( frontendResponse( '/shared', 'default', array( 'rows' => $rows ) ) );
-
-	assertTrue( str_contains( $body, 'title: New' ) );
-	assertFalse( str_contains( $body, 'title: Old' ) );
 } );
 
 test( 'default 主题：radio 列表默认按浏览量倒序，显式排序不被覆盖', function (): void {

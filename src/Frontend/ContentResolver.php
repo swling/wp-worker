@@ -136,30 +136,32 @@ final class ContentResolver {
 	}
 
 	/**
-	 * 按 post_name 查根目录页面，可在主题声明的多个根类型中匹配一篇内容。
-	 * 多个根类型用了同一个 slug 时按发布日期倒序取最新一篇，避免结果依赖数据库返回顺序。
-	 * 预览模式放宽状态与类型过滤，revision 用自身的 post_name 命中待审副本。
+	 * 按 post_name 查单段页面，按 post_type + post_name 读行级缓存；
+	 * 状态在取到行后核对，公开状态增减不影响缓存命中。
+	 * 预览模式额外按 revision 的 post_name 命中待审副本。
 	 *
-	 * @param array<int, string> $postTypes 主题声明为根目录的内容类型
 	 * @param string $slug URL 中的 post_name
 	 * @return ?array<string, mixed> 命中的 post 行；未命中返回 null
 	 */
-	public function getRootPost( array $postTypes, string $slug ): ?array {
-		if ( $postTypes === array() ) {
-			return null;
+	public function getPage( string $slug ): ?array {
+		$types = $this->preview ? array( 'page', 'revision' ) : array( 'page' );
+
+		foreach ( $types as $postType ) {
+			$post = $this->posts->find(
+				array(
+					'post_name' => $slug,
+					'post_type' => $postType,
+				)
+			);
+
+			if ( $post === null || ! $this->isVisiblePost( $postType, $post ) ) {
+				continue;
+			}
+
+			return $post;
 		}
 
-		$where = array(
-			'post_name' => $slug,
-			'post_type' => $this->preview ? array_merge( $postTypes, array( 'revision' ) ) : $postTypes,
-			'ORDER'     => array( 'post_date' => 'DESC' ),
-		);
-
-		if ( ! $this->preview ) {
-			$where['post_status'] = PostQueryPermission::publicStatuses();
-		}
-
-		return $this->posts->find( $where );
+		return null;
 	}
 
 	/**

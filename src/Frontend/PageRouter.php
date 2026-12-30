@@ -74,7 +74,7 @@ final class PageRouter {
 		}
 
 		if ( count( $segments ) === 1 ) {
-			$response = $this->renderRootPage( $request, $segments[0] );
+			$response = $this->renderPage( $request, $segments[0] );
 
 			if ( $response !== null ) {
 				return $response;
@@ -112,19 +112,17 @@ final class PageRouter {
 	}
 
 	/**
-	 * 单段路径：按主题声明为根目录的 post_type 与 post_name 查页面。
+	 * 单段路径：主题把 page 声明为单段入口时按 post_name 查页面。
 	 * @param Request $request 当前请求
 	 * @param string $slug URL 中的 post_name
 	 * @return ?Response 匹配成功返回页面响应，未匹配返回 null
 	 */
-	private function renderRootPage( Request $request, string $slug ): ?Response {
-		$types = Permalink::rootPostTypes();
-
-		if ( $types === array() ) {
+	private function renderPage( Request $request, string $slug ): ?Response {
+		if ( Permalink::segment( 'page' ) !== '' ) {
 			return null;
 		}
 
-		$post = $this->resolver->getRootPost( $types, $slug );
+		$post = $this->resolver->getPage( $slug );
 
 		if ( $post === null ) {
 			return null;

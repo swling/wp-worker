@@ -183,7 +183,6 @@ test( 'default 主题样板：新增类型与分类法按自己的域命中主�
 
 test( 'URL 反查留在 Permalink，类型声明类不碰 URL', function (): void {
 	assertTrue( method_exists( Permalink::class, 'typeForSegment' ) );
-	assertTrue( method_exists( Permalink::class, 'rootPostTypes' ) );
 	assertFalse( method_exists( PostTypes::class, 'getPostTypeForSegment' ) );
 	assertFalse( method_exists( Taxonomies::class, 'getPostTypeForSegment' ) );
 } );

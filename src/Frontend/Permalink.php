@@ -10,7 +10,7 @@ use App\Schema\PostTypes;
  * 详情页 URL 的唯一来源。
  *
  * URL 第一段与标识字段按内容类型声明解释：第一段缺省用类型名，
- * 空串表示根目录单段页面 /{post_name}。声明本身由 App\Schema\ContentSchema 提供；
+ * 空串表示单段页面 /{post_name}。声明本身由 App\Schema\ContentSchema 提供；
  * 本类只做 URL 的正反向解析与编码，taxonomy 优先由 PageRouter 判定。
  */
 final class Permalink {
@@ -45,22 +45,6 @@ final class Permalink {
 		}
 
 		return '';
-	}
-
-	/**
-	 * 主题声明为根目录单段页面的内容类型列表。
-	 * @return array<int, string> 根目录内容类型列表
-	 */
-	public static function rootPostTypes(): array {
-		$types = array();
-
-		foreach ( ContentSchema::getConfig()['post_type_url_prefix'] as $postType => $segment ) {
-			if ( $segment === '' ) {
-				$types[] = $postType;
-			}
-		}
-
-		return $types;
 	}
 
 	/**
