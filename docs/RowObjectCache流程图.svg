@@ -1,0 +1,217 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 2162" width="1200" height="2162" font-family="'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker>
+    <style>
+      .t { font-size: 15px; fill: #0f172a; text-anchor: middle; dominant-baseline: middle; }
+      .t-sm { font-size: 13px; fill: #475569; text-anchor: middle; dominant-baseline: middle; }
+      .t-xs { font-size: 12px; fill: #475569; text-anchor: middle; dominant-baseline: middle; }
+      .t-blue { font-size: 15px; fill: #1e3a8a; text-anchor: middle; dominant-baseline: middle; font-weight: 600; }
+      .t-green { font-size: 15px; fill: #065f46; text-anchor: middle; dominant-baseline: middle; font-weight: 600; }
+      .t-orange { font-size: 14px; fill: #7c2d12; text-anchor: middle; dominant-baseline: middle; font-weight: 600; }
+      .t-start { font-size: 14px; fill: #475569; text-anchor: start; dominant-baseline: middle; }
+      .sub-label { font-size: 14px; fill: #0f172a; text-anchor: start; dominant-baseline: middle; font-weight: 600; }
+      .title { font-size: 22px; fill: #0f172a; font-weight: 600; }
+      .band { font-size: 17px; fill: #1e3a8a; font-weight: 600; }
+      .line { stroke: #64748b; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .line-orange { stroke: #ea580c; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+      .node-blue { fill: #eff6ff; stroke: #2563eb; stroke-width: 1.5; }
+      .node-green { fill: #ecfdf5; stroke: #10b981; stroke-width: 1.5; }
+      .node-orange { fill: #fff7ed; stroke: #ea580c; stroke-width: 1.5; }
+      .node-amber { fill: #fffbeb; stroke: #f59e0b; stroke-width: 1.5; }
+      .node-plain { fill: #ffffff; stroke: #64748b; stroke-width: 1.5; }
+    </style>
+  </defs>
+  <rect x="0" y="0" width="1200" height="2162" fill="#f8fafc"/>
+  <text x="40" y="56" class="title">RowObjectCache 缓存设置、读取、预热与失效流程图</text>
+  <text x="40" y="94" class="t-start" font-size="15">行级精确缓存（row:表名）与多行结果缓存（select:表名）共用 ObjectCache 的请求内缓存与持久化后端</text>
+
+  <!-- 构造与缓存键 -->
+  <rect x="40" y="120" width="1120" height="178" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="64" y="158" class="band">构造参数与缓存键规则</text>
+  <rect x="64" y="180" width="248" height="100" rx="8" class="node-blue"/>
+  <text x="188" y="210" class="t-blue">Row::__construct() 传入</text>
+  <text x="188" y="238" class="t-sm">primary_key + $uniqueKeys</text>
+  <text x="188" y="264" class="t-xs">row_cache · select_cache</text>
+  <rect x="335" y="180" width="248" height="100" rx="8" class="node-blue"/>
+  <text x="459" y="210" class="t-blue">identityFields</text>
+  <text x="459" y="238" class="t-sm">主键单独一组，每个唯一键各一组</text>
+  <text x="459" y="264" class="t-xs">联合键字段排序，如 [a,b]</text>
+  <rect x="606" y="180" width="248" height="100" rx="8" class="node-blue"/>
+  <text x="730" y="210" class="t-blue">matchesIdentity($where)</text>
+  <text x="730" y="238" class="t-sm">条件字段恰好等于某一组身份</text>
+  <text x="730" y="264" class="t-xs">全为标量且 UTF-8 合法</text>
+  <rect x="877" y="180" width="257" height="100" rx="8" class="node-blue"/>
+  <text x="1005" y="210" class="t-blue">两类缓存键</text>
+  <text x="1005" y="238" class="t-sm">row: md5(规范化 where)</text>
+  <text x="1005" y="264" class="t-xs">select: md5(表代际 + where)</text>
+  <line x1="312" y1="230" x2="335" y2="230" class="line"/>
+  <line x1="583" y1="230" x2="606" y2="230" class="line"/>
+  <line x1="854" y1="230" x2="877" y2="230" class="line"/>
+
+  <!-- 一、读取与预热路径 -->
+  <rect x="40" y="324" width="1120" height="678" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="64" y="362" class="band">一、缓存读取与预热</text>
+
+  <text x="64" y="400" class="sub-label">单行精确读（全列缓存，输出列白名单只裁输出）</text>
+  <rect x="64" y="420" width="210" height="100" rx="8" class="node-blue"/>
+  <text x="169" y="450" class="t-blue">Row::find()</text>
+  <text x="169" y="478" class="t-sm">get() / getBy() 均走这里</text>
+  <text x="169" y="504" class="t-xs">先过 wkr_*_get_data 钩子</text>
+  <rect x="314" y="420" width="220" height="100" rx="8" class="node-blue"/>
+  <text x="424" y="450" class="t-blue">getRow($where)</text>
+  <text x="424" y="478" class="t-xs">row_cache · matchesIdentity()</text>
+  <text x="424" y="504" class="t-xs">按 identityFields 任一组精确匹配</text>
+  <rect x="574" y="420" width="230" height="100" rx="8" class="node-blue"/>
+  <text x="689" y="450" class="t-blue">getRowCacheKey()</text>
+  <text x="689" y="478" class="t-sm">字段排序 + 标量类型标记</text>
+  <text x="689" y="504" class="t-xs">JSON 编码后取 md5</text>
+  <rect x="844" y="420" width="290" height="100" rx="8" class="node-green"/>
+  <text x="989" y="450" class="t-green">ObjectCache::get()</text>
+  <text x="989" y="478" class="t-sm">组 row:表名 · L1 runtime → 后端</text>
+  <text x="989" y="504" class="t-xs">未命中或条件不构成身份返回 null</text>
+  <line x1="274" y1="470" x2="314" y2="470" class="line"/>
+  <line x1="534" y1="470" x2="574" y2="470" class="line"/>
+  <line x1="804" y1="470" x2="844" y2="470" class="line"/>
+
+  <text x="64" y="558" class="sub-label">多行结果读（按表代际整体失效）</text>
+  <rect x="64" y="578" width="210" height="100" rx="8" class="node-blue"/>
+  <text x="169" y="608" class="t-blue">Row::select()</text>
+  <text x="169" y="636" class="t-sm">queryByFieldIds() 复用本路径</text>
+  <text x="169" y="662" class="t-xs">查询始终取全列</text>
+  <rect x="314" y="578" width="220" height="100" rx="8" class="node-blue"/>
+  <text x="424" y="608" class="t-blue">getSelectRows()</text>
+  <text x="424" y="636" class="t-sm">检查 select_cache 开关</text>
+  <text x="424" y="662" class="t-xs">含对象 / 资源则跳过缓存</text>
+  <rect x="574" y="578" width="230" height="100" rx="8" class="node-blue"/>
+  <text x="689" y="608" class="t-blue">getSelectCacheKey()</text>
+  <text x="689" y="636" class="t-xs" font-size="12">Invalidator::getTableGeneration()</text>
+  <text x="689" y="662" class="t-xs">代际读取失败则跳过缓存</text>
+  <rect x="844" y="578" width="290" height="100" rx="8" class="node-green"/>
+  <text x="989" y="608" class="t-green">ObjectCache::get()</text>
+  <text x="989" y="636" class="t-sm">组 select:表名 · $found 区分命中</text>
+  <text x="989" y="662" class="t-xs">未命中由 Row 查库并回填</text>
+  <line x1="274" y1="628" x2="314" y2="628" class="line"/>
+  <line x1="534" y1="628" x2="574" y2="628" class="line"/>
+  <line x1="804" y1="628" x2="844" y2="628" class="line"/>
+
+  <text x="64" y="716" class="sub-label">预热入口：Row::primeRowsByIds() 批量预填行级键（供后续 find() 命中）</text>
+  <rect x="64" y="736" width="330" height="100" rx="8" class="node-amber"/>
+  <text x="229" y="766" class="t-orange">Row::primeRowsByIds($field, $ids)</text>
+  <text x="229" y="794" class="t-sm">检查 persistentRowCache 开关</text>
+  <text x="229" y="820" class="t-xs">ID 去重并过滤空值</text>
+  <rect x="434" y="736" width="330" height="100" rx="8" class="node-amber"/>
+  <text x="599" y="766" class="t-orange">getRowsByIdentity($field, $ids)</text>
+  <text x="599" y="794" class="t-sm">读已缓存行，算出未命中 ID</text>
+  <text x="599" y="820" class="t-xs">仅处理该字段单独构成一组身份</text>
+  <rect x="804" y="736" width="330" height="100" rx="8" class="node-amber"/>
+  <text x="969" y="766" class="t-orange">db-&gt;select() 按 100 条分块</text>
+  <text x="969" y="794" class="t-sm">只查未命中 ID 的全列行</text>
+  <text x="969" y="820" class="t-xs">查询失败则跳过该块</text>
+  <line x1="394" y1="786" x2="434" y2="786" class="line"/>
+  <line x1="764" y1="786" x2="804" y2="786" class="line"/>
+
+  <rect x="64" y="872" width="500" height="100" rx="8" class="node-amber"/>
+  <text x="314" y="902" class="t-orange">setRowsByIdentity($rows)</text>
+  <text x="314" y="930" class="t-sm">按每行在 identityFields 各组生成键</text>
+  <text x="314" y="956" class="t-xs">只写 row:表名 组，含主键与 $uniqueKeys 键</text>
+  <rect x="634" y="872" width="500" height="100" rx="8" class="node-green"/>
+  <text x="884" y="902" class="t-green">ObjectCache::setMultiple()</text>
+  <text x="884" y="930" class="t-sm">写入请求内 L1 与持久化后端</text>
+  <text x="884" y="956" class="t-xs">TTL ±10% 抖动，仅写行级缓存</text>
+  <path d="M 969 836 L 969 854 L 314 854 L 314 872" class="line"/>
+  <line x1="564" y1="922" x2="634" y2="922" class="line"/>
+
+  <!-- 二、设置路径 -->
+  <rect x="40" y="1028" width="1120" height="400" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="64" y="1066" class="band">二、缓存设置（按读路径回填）</text>
+
+  <text x="64" y="1104" class="sub-label">行级设置</text>
+  <rect x="64" y="1124" width="210" height="100" rx="8" class="node-green"/>
+  <text x="169" y="1154" class="t-green">Row::find() 回源</text>
+  <text x="169" y="1182" class="t-sm">db-&gt;get() 取全列</text>
+  <text x="169" y="1208" class="t-xs">查到行才写缓存</text>
+  <rect x="314" y="1124" width="220" height="100" rx="8" class="node-green"/>
+  <text x="424" y="1154" class="t-green">setRow($where, $row)</text>
+  <text x="424" y="1182" class="t-xs">仅缓存匹配 identityFields 的查询</text>
+  <text x="424" y="1208" class="t-xs">不缓存空结果</text>
+  <rect x="574" y="1124" width="250" height="100" rx="8" class="node-green"/>
+  <text x="699" y="1154" class="t-green">ObjectCache::set()</text>
+  <text x="699" y="1182" class="t-sm">组 row:表名 · defaultTtl()</text>
+  <text x="699" y="1208" class="t-xs">TTL ±10% 抖动打散过期</text>
+  <rect x="864" y="1124" width="270" height="100" rx="8" class="node-plain"/>
+  <text x="999" y="1154" class="t">请求内 L1 + 持久化后端</text>
+  <text x="999" y="1182" class="t-sm">未启用持久化时只用 L1 兜底</text>
+  <text x="999" y="1208" class="t-xs">后端异常则本请求降级为 L1</text>
+  <line x1="274" y1="1174" x2="314" y2="1174" class="line"/>
+  <line x1="534" y1="1174" x2="574" y2="1174" class="line"/>
+  <line x1="824" y1="1174" x2="864" y2="1174" class="line"/>
+
+  <text x="64" y="1262" class="sub-label">多行结果设置</text>
+  <rect x="64" y="1282" width="210" height="100" rx="8" class="node-green"/>
+  <text x="169" y="1312" class="t-green">Row::select() 回源</text>
+  <text x="169" y="1340" class="t-sm">db-&gt;select() 取全列</text>
+  <text x="169" y="1366" class="t-xs">$columns 只裁输出</text>
+  <rect x="314" y="1282" width="220" height="100" rx="8" class="node-green"/>
+  <text x="424" y="1312" class="t-green">setSelectRows()</text>
+  <text x="424" y="1340" class="t-sm">空结果不写缓存</text>
+  <text x="424" y="1366" class="t-xs">输出列不参与缓存键</text>
+  <rect x="574" y="1282" width="250" height="100" rx="8" class="node-green"/>
+  <text x="699" y="1312" class="t-green">ObjectCache::set()</text>
+  <text x="699" y="1340" class="t-sm">组 select:表名 · defaultTtl()</text>
+  <text x="699" y="1366" class="t-xs">TTL ±10% 抖动打散过期</text>
+  <rect x="864" y="1282" width="270" height="100" rx="8" class="node-plain"/>
+  <text x="999" y="1312" class="t">写后由表代际递增整体失效</text>
+  <text x="999" y="1340" class="t-sm">不含行级缓存键</text>
+  <text x="999" y="1366" class="t-xs">旧正文等 TTL 到期回收</text>
+  <line x1="274" y1="1332" x2="314" y2="1332" class="line"/>
+  <line x1="534" y1="1332" x2="574" y2="1332" class="line"/>
+  <line x1="824" y1="1332" x2="864" y2="1332" class="line"/>
+
+  <!-- 三、失效路径 -->
+  <rect x="40" y="1454" width="1120" height="572" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="64" y="1492" class="band">三、缓存失效（写库后）</text>
+
+  <rect x="64" y="1518" width="340" height="100" rx="8" class="node-orange"/>
+  <text x="234" y="1548" class="t-orange">Row::update / delete / incMultiple</text>
+  <text x="234" y="1576" class="t-sm">loadOldRow() 先读行级缓存</text>
+  <text x="234" y="1602" class="t-xs">未命中则查库取旧行</text>
+  <rect x="444" y="1518" width="180" height="100" rx="8" class="node-orange"/>
+  <text x="534" y="1548" class="t-orange">Medoo 写库</text>
+  <text x="534" y="1576" class="t-sm">受影响行数 &gt; 0</text>
+  <line x1="404" y1="1568" x2="444" y2="1568" class="line-orange"/>
+
+  <rect x="444" y="1654" width="340" height="100" rx="8" class="node-orange"/>
+  <text x="614" y="1684" class="t-orange">incrementTableGeneration()</text>
+  <text x="614" y="1712" class="t-sm">清 select: 请求内 L1 · INCR 表代际</text>
+  <text x="614" y="1738" class="t-xs">递增失败记日志并跳过该表缓存</text>
+  <rect x="824" y="1654" width="310" height="100" rx="8" class="node-amber"/>
+  <text x="979" y="1684" class="t-orange">旧 select: 键不再命中</text>
+  <text x="979" y="1712" class="t-sm">正文不主动删除</text>
+  <text x="979" y="1738" class="t-xs">等 TTL 到期由后端回收</text>
+  <line x1="534" y1="1618" x2="534" y2="1654" class="line-orange"/>
+  <line x1="784" y1="1704" x2="824" y2="1704" class="line-orange"/>
+
+  <rect x="64" y="1790" width="340" height="100" rx="8" class="node-orange"/>
+  <text x="234" y="1820" class="t-orange">cleanAfterWrite()</text>
+  <text x="234" y="1848" class="t-sm">旧行定位不到 → flushGroup('row:表名')</text>
+  <text x="234" y="1874" class="t-xs">批量写无法逐键定位时整组清空兜底</text>
+  <rect x="444" y="1790" width="310" height="100" rx="8" class="node-orange"/>
+  <text x="599" y="1820" class="t-orange">deleteIdentityKeys()</text>
+  <text x="599" y="1848" class="t-sm">按旧/新行算出 identityFields 各组键</text>
+  <text x="599" y="1874" class="t-xs">含 $uniqueKeys 列被改写时的新旧键</text>
+  <rect x="794" y="1790" width="340" height="100" rx="8" class="node-orange"/>
+  <text x="964" y="1820" class="t-orange">ObjectCache::deleteMultiple()</text>
+  <text x="964" y="1848" class="t-sm">逐条删除 row:表名 下的缓存键</text>
+  <text x="964" y="1874" class="t-xs">同时清请求内 L1 与持久化后端</text>
+  <path d="M 534 1754 L 534 1772 L 234 1772 L 234 1790" class="line-orange"/>
+  <line x1="404" y1="1840" x2="444" y2="1840" class="line-orange"/>
+  <line x1="754" y1="1840" x2="794" y2="1840" class="line-orange"/>
+
+  <rect x="64" y="1922" width="1070" height="56" rx="8" class="node-amber"/>
+  <text x="80" y="1950" class="t-start" font-size="13">insert() 只递增代际（不缓存空结果，新行不会让已有缓存变旧）；外部改库用 Invalidator::invalidate() 递增代际并 flushGroup('row:表名')。</text>
+
+  <!-- 底座 -->
+  <rect x="40" y="2052" width="1120" height="76" rx="12" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="600" y="2080" class="t-sm" text-anchor="middle">共用底座：ObjectCache（请求内缓存 + 可替换持久化后端 · 后端异常请求级降级）· CacheBackendFactory · RedisBackend</text>
+  <text x="600" y="2108" class="t-sm" text-anchor="middle">TTL = cache.ttl 默认 300 秒 ±10% 抖动 · 代际键常驻不设 TTL · 外部失效入口 Invalidator::invalidate()</text>
+</svg>
