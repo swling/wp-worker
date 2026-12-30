@@ -23,8 +23,8 @@ use App\Permission\PostQueryPermission;
  * 表写入递增的代际键与接口侧相同，不需要单独的前端失效入口。列表行附带公开
  * meta 与 terms 快照并随缓存条目一起保存，命中零 SQL；缩略图 URL 也随行进快照，
  * 因此依赖表含 wnd_attachments，不按本次筛选收窄。浏览量按约定不列入依赖表，
- * 缓存里的 total_views 短暂滞后可接受。详情页单条查询一次主键读取比两次 Redis
- * 往返更快，沿用原有路径，不进缓存。
+ * 缓存里的 total_views 短暂滞后可接受。详情页主键形态走 Posts::get() 的主键行级缓存，
+ * 与代码内其他按主键读文章共享缓存，不叠加列表这一层查询缓存。
  */
 final class ContentResolver {
 	/**
@@ -70,6 +70,8 @@ final class ContentResolver {
 	/**
 	 * 按 post_type 与已经主题声明校验过的标识查一篇内容。
 	 *
+	 * 主键形态按主键取整行，post_name 形态按 post_type + post_name 取整行，
+	 * 分别复用 Posts 的两组行级缓存；状态在取到行后核对，公开状态增减不影响命中。
 	 * 预览模式放宽状态与类型过滤：原文类型段 + revision 的 ID 命中待审副本，
 	 * 权限由调用方用 canReadPost() 对象级裁决，本方法只负责取行。
 	 *
@@ -78,16 +80,59 @@ final class ContentResolver {
 	 * @return ?array<string, mixed> 命中的 post 行；未命中返回 null
 	 */
 	public function getPost( string $postType, array $ident ): ?array {
-		$where = array(
-			$ident['field'] => $ident['value'],
-			'post_type'     => $this->preview ? array( $postType, 'revision' ) : $postType,
-		);
-
-		if ( ! $this->preview ) {
-			$where['post_status'] = PostQueryPermission::publicStatuses();
+		if ( $ident['field'] === 'ID' ) {
+			$post = $this->posts->get( (int) $ident['value'] );
+		} else {
+			$post = $this->posts->find(
+				array(
+					$ident['field'] => $ident['value'],
+					'post_type'     => $this->allowedPostTypes( $postType ),
+				)
+			);
 		}
 
-		return $this->posts->find( $where );
+		if ( $post === null ) {
+			return null;
+		}
+
+		if ( ! $this->isVisiblePost( $postType, $post ) ) {
+			return null;
+		}
+
+		return $post;
+	}
+
+	/**
+	 * 核对文章是否属于当前详情页类型且处于可见状态。
+	 *
+	 * @param string $postType 内容类型
+	 * @param array<string, mixed> $post 文章行
+	 * @return bool 允许作为详情页结果返回 true
+	 */
+	private function isVisiblePost( string $postType, array $post ): bool {
+		if ( ! in_array( (string) ( $post['post_type'] ?? '' ), $this->allowedPostTypes( $postType ), true ) ) {
+			return false;
+		}
+
+		if ( $this->preview ) {
+			return true;
+		}
+
+		return in_array( (string) ( $post['post_status'] ?? '' ), PostQueryPermission::publicStatuses(), true );
+	}
+
+	/**
+	 * 详情页允许的文章类型，预览时额外放行待审副本。
+	 *
+	 * @param string $postType 内容类型
+	 * @return array<int, string> 类型列表
+	 */
+	private function allowedPostTypes( string $postType ): array {
+		if ( $this->preview ) {
+			return array( $postType, 'revision' );
+		}
+
+		return array( $postType );
 	}
 
 	/**

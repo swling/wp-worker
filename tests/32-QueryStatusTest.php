@@ -1,7 +1,9 @@
 <?php
 declare( strict_types=1 );
 
+use App\DB\Table\Posts;
 use App\Frontend\ContentResolver;
+use App\Permission\PostQueryPermission;
 
 /**
  * 公开读路径统一走 PostStatuses：前端页面入口与单条查询接口。
@@ -64,6 +66,121 @@ test( '前端页面入口按公开状态取内容，钩子新增状态同步生�
 	} finally {
 		remove_filter( 'wkr_posts_public_statuses', $allow );
 	}
+} );
+
+test( '单元素数组状态与标量共用行级缓存，写后按行值精确失效', static function (): void {
+	$wpdb  = postsQueryFixture();
+	$medoo = $wpdb->medoo();
+	$medoo->exec( 'DELETE FROM wp_posts' );
+	$medoo->insert( 'posts', array( 'ID' => 10, 'post_title' => 'Live', 'post_name' => 'live', 'post_type' => 'post', 'post_status' => 'publish' ) );
+
+	$posts = new Posts( array( 'uniqueKeys' => array( array( 'ID', 'post_type', 'post_status' ) ) ) );
+	$where = array(
+		'ID'          => 10,
+		'post_type'   => 'post',
+		'post_status' => PostQueryPermission::publicStatuses(),
+	);
+	assertSame( array( 'publish' ), $where['post_status'] );
+
+	$queries = $medoo->queryCount();
+	assertSame( 10, $posts->find( $where )['ID'] );
+	assertSame( $queries + 1, $medoo->queryCount(), '首次查询回源一次' );
+
+	$queries = $medoo->queryCount();
+	assertSame( 10, $posts->find( $where )['ID'] );
+	assertSame( $queries, $medoo->queryCount(), '单元素数组条件命中行级缓存' );
+
+	$scalarWhere                = $where;
+	$scalarWhere['post_status'] = 'publish';
+	$queries                    = $medoo->queryCount();
+	assertSame( 10, $posts->find( $scalarWhere )['ID'] );
+	assertSame( $queries, $medoo->queryCount(), '标量条件与单元素数组共用同一缓存键' );
+
+	$posts->update( array( 'post_title' => 'Updated' ), array( 'ID' => 10 ) );
+	$queries = $medoo->queryCount();
+	assertSame( 'Updated', $posts->find( $where )['post_title'] );
+	assertSame( $queries + 1, $medoo->queryCount(), '写后按行值算出的身份键精确失效' );
+
+	$allow = static fn ( array $statuses ): array => array( ...$statuses, 'closed' );
+	add_filter( 'wkr_posts_public_statuses', $allow );
+	try {
+		$where['post_status'] = PostQueryPermission::publicStatuses();
+		assertSame( array( 'publish', 'closed' ), $where['post_status'] );
+		$queries = $medoo->queryCount();
+		assertSame( 10, $posts->find( $where )['ID'] );
+		assertSame( $queries + 1, $medoo->queryCount(), '多个状态走 IN 条件，不进身份缓存' );
+	} finally {
+		remove_filter( 'wkr_posts_public_statuses', $allow );
+	}
+} );
+
+test( '详情页按主键读复用主键行级缓存，公开状态变化不影响命中', static function (): void {
+	$wpdb  = postsQueryFixture();
+	$medoo = $wpdb->medoo();
+	$medoo->exec( 'DELETE FROM wp_posts' );
+	$medoo->insert( 'posts', array( 'ID' => 20, 'post_title' => 'Live', 'post_name' => 'live', 'post_type' => 'post', 'post_status' => 'publish' ) );
+
+	$posts    = new Posts();
+	$resolver = new ContentResolver();
+	$ident    = static fn ( int $id ): array => array( 'param' => 'id', 'field' => 'ID', 'value' => $id );
+
+	$queries = $medoo->queryCount();
+	assertSame( 20, $resolver->getPost( 'post', $ident( 20 ) )['ID'] );
+	assertSame( $queries + 1, $medoo->queryCount(), '首次按主键查库一次' );
+
+	$queries = $medoo->queryCount();
+	assertSame( 'Live', $posts->get( 20 )['post_title'] );
+	assertSame( $queries, $medoo->queryCount(), '按主键读文章复用详情页填入的主键缓存' );
+
+	$allow = static fn ( array $statuses ): array => array( ...$statuses, 'closed' );
+	add_filter( 'wkr_posts_public_statuses', $allow );
+	try {
+		$queries = $medoo->queryCount();
+		assertSame( 20, $resolver->getPost( 'post', $ident( 20 ) )['ID'] );
+		assertSame( $queries, $medoo->queryCount(), '新增公开状态后仍命中主键缓存' );
+	} finally {
+		remove_filter( 'wkr_posts_public_statuses', $allow );
+	}
+
+	assertTrue( $resolver->getPost( 'page', $ident( 20 ) ) === null, '类型不符返回 null' );
+
+	$posts->update( array( 'post_status' => 'draft' ), array( 'ID' => 20 ) );
+	assertTrue( $resolver->getPost( 'post', $ident( 20 ) ) === null, '写后主键缓存失效，非公开状态返回 null' );
+} );
+
+test( '详情页按 post_name 读复用行级缓存，写后按旧新身份精确失效', static function (): void {
+	$wpdb  = postsQueryFixture();
+	$medoo = $wpdb->medoo();
+	$medoo->exec( 'DELETE FROM wp_posts' );
+	$medoo->insert( 'posts', array( 'ID' => 30, 'post_title' => 'Live', 'post_name' => 'live', 'post_type' => 'post', 'post_status' => 'publish' ) );
+
+	$posts    = new Posts();
+	$resolver = new ContentResolver();
+	$ident    = static fn ( string $slug ): array => array( 'param' => 'slug', 'field' => 'post_name', 'value' => $slug );
+
+	$queries = $medoo->queryCount();
+	assertSame( 30, $resolver->getPost( 'post', $ident( 'live' ) )['ID'] );
+	assertSame( $queries + 1, $medoo->queryCount(), '首次按 post_name 查库一次' );
+
+	$queries = $medoo->queryCount();
+	assertSame( 'Live', $posts->find( array( 'post_type' => 'post', 'post_name' => 'live' ) )['post_title'] );
+	assertSame( $queries, $medoo->queryCount(), '按 post_type + post_name 读复用详情页填入的行级缓存' );
+
+	$allow = static fn ( array $statuses ): array => array( ...$statuses, 'closed' );
+	add_filter( 'wkr_posts_public_statuses', $allow );
+	try {
+		$queries = $medoo->queryCount();
+		assertSame( 30, $resolver->getPost( 'post', $ident( 'live' ) )['ID'] );
+		assertSame( $queries, $medoo->queryCount(), '新增公开状态后仍命中行级缓存' );
+	} finally {
+		remove_filter( 'wkr_posts_public_statuses', $allow );
+	}
+
+	assertTrue( $resolver->getPost( 'page', $ident( 'live' ) ) === null, '类型不符返回 null' );
+
+	$posts->update( array( 'post_name' => 'moved' ), array( 'ID' => 30 ) );
+	assertTrue( $resolver->getPost( 'post', $ident( 'live' ) ) === null, '旧 slug 身份键失效' );
+	assertSame( 30, $resolver->getPost( 'post', $ident( 'moved' ) )['ID'], '新 slug 能查到文章' );
 } );
 
 test( '单条查询接口：公开状态人人可读，非公开状态按作者归属裁决', static function (): void {

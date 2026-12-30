@@ -117,7 +117,7 @@ test( '表子类只声明可安全行级缓存的身份字段', static function 
 	// 只声明能稳定定位一行、且写入后可正确清除缓存的字段组合。
 	// 普通索引、可多行字段及 meta 的 (对象ID, meta_key) 均不声明。
 	$expected = array(
-		'posts'              => array(),
+		'posts'              => array( array( 'post_type', 'post_name' ) ),
 		'postmeta'           => array(),
 		'comments'           => array(),
 		'commentmeta'        => array(),

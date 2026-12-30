@@ -16,6 +16,9 @@ final class Posts extends Row {
 	protected string $object     = 'post';
 	protected string $primaryKey = 'ID';
 
+	/** 同类型内 post_name 唯一，与主键一起作为行级缓存的身份入口。 */
+	protected array $uniqueKeys = array( array( 'post_type', 'post_name' ) );
+
 	/** 高频写且列表走 QueryCache，不叠按表代际失效的多行结果缓存。 */
 	protected bool $persistentSelectCache = false;
 }
