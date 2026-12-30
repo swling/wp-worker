@@ -642,3 +642,35 @@ test( '关闭行级缓存的表批量预填不发查询', function (): void {
 		resetRowObjectCacheState();
 	}
 } );
+
+test( '多行结果缓存按值排序条件，IN 列表顺序不同命中同一键', function (): void {
+	$probe = new RowObjectCacheProbe();
+	CacheBackendFactory::setBackend( $probe );
+	useConfig( cacheFixture( 'db_a' ) );
+	$medoo = rowObjectCacheDb();
+
+	try {
+		$posts = new RowObjectCachePosts();
+		$posts->insert( array( 'post_title' => 'one', 'post_type' => 'post' ) );
+		$posts->insert( array( 'post_title' => 'two', 'post_type' => 'page' ) );
+		$medoo->resetLog();
+
+		$first = $posts->select( array( 'post_type' => array( 'post', 'page' ) ) );
+		assertSame( 1, count( $medoo->loggedQueries() ), '首次查询回源一次' );
+		assertSame( 2, count( $first ) );
+
+		$medoo->resetLog();
+		$second = $posts->select( array( 'post_type' => array( 'page', 'post' ) ) );
+		assertSame( 0, $medoo->queryCount(), 'IN 值顺序不同命中同一多行结果缓存' );
+		assertSame( $first, $second );
+
+		$medoo->resetLog();
+		assertSame( 1, count( $posts->select( array( 'post_type' => 'post' ) ) ) );
+		assertSame( 1, count( $medoo->loggedQueries() ), '等值条件不复用 IN 缓存' );
+		$medoo->resetLog();
+		assertSame( 1, count( $posts->select( array( 'post_type' => 'page' ) ) ) );
+		assertSame( 1, count( $medoo->loggedQueries() ), '关联数组只排键不排值，不同字段值分开缓存' );
+	} finally {
+		resetRowObjectCacheState();
+	}
+} );

@@ -10,16 +10,15 @@ use App\Cache\ObjectCache;
 /**
  * 行级精确缓存与多行结果缓存的统一入口：按主键或唯一键缓存整行，写库后按对应的缓存键逐条失效。
  *
- * 口径对齐插件 wnd WPDB_Row_Cache：
- * - 查询条件恰好覆盖某个声明的身份字段组合、且全为标量等值时才缓存整行，其余查询不进这一层；
- * - 行级键由排序后的条件生成 md5，缓存组为 row:表名；
- * - 不缓存查不到行的空结果，因此插入新行不会让已有缓存失效；
- * - 写前先取旧行（优先复用行级缓存），写后根据旧行和新行算出全部身份键并逐条删除；
- *   无法定位旧行的批量写，退化为清空整个行级缓存组。
+ * 口径对齐插件 wnd WPDB_Row_Cache，按写后失效方式分成两组：
+ * - row:表名：按主键或 $uniqueKeys 缓存整行。getRow() / setRow() 用查询条件算键，
+ *   写库后 getIdentityKeys() 从旧行和新行算键逐条删除，两侧共用 getRowCacheKey()；
+ *   条件字段集合须恰好覆盖某个身份组合，且值为标量等值（只含一个值的 IN 数组先降为标量），
+ *   其余查询不进这一层；不缓存空结果，插入新行不会让已有缓存失效。
+ * - select:表名：按查询条件缓存多行结果，键含表代际；写库后递增表代际，旧条目等 TTL 回收。
  *
  * 底层复用 ObjectCache（请求内 L1 + 可替换的持久化后端），后端不可用时自动退化为只走请求内缓存。
- * 按对象 ID 聚合的组缓存由 Rows 负责。多行结果缓存按表代际整体失效，与单行精确缓存分开放置，
- * 由 Row 按各表的声明决定是否开启。
+ * 按对象 ID 聚合的组缓存由 Rows 负责；两组缓存是否开启由 Row 按各表声明决定。
  */
 final class RowObjectCache {
 
@@ -198,7 +197,7 @@ final class RowObjectCache {
 				continue;
 			}
 
-			foreach ( $this->identityKeys( $row ) as $key ) {
+			foreach ( $this->getIdentityKeys( $row ) as $key ) {
 				$items[ $key ] = $row;
 			}
 		}
@@ -270,14 +269,22 @@ final class RowObjectCache {
 	}
 
 	/**
-	 * 判断查询条件是否恰好覆盖某个声明的身份字段组合，且全为标量等值比较。
-	 * 条件值须为合法 UTF-8，否则 JSON 编码会失败。
+	 * 判断查询条件能否唯一定位一行，决定读写与写前取旧行是否走 row: 组。
+	 *
+	 * 条件字段集合须恰好等于主键或 $uniqueKeys 声明的某一组，且值都是合法 UTF-8 标量。
+	 * 详情页常把 post_status 传成 array('publish')，normalizeKey() 会先把它降为标量，
+	 * 这样读缓存与写后从行值算出的键一致；多元素数组降不了，直接跳过行级缓存。
 	 *
 	 * @param array<string, mixed> $where 查询或写条件。
-	 * @return bool 匹配任一身份字段组合返回 true。
+	 * @return bool true 表示可按某个身份组读写整行；false 表示直接查库，写后由 cleanAfterWrite() 清空整个行级组兜底。
 	 */
 	private function matchesIdentity( array $where ): bool {
-		if ( $where === array() ) {
+		if ( ! static::canBuildKey( $where ) ) {
+			return false;
+		}
+
+		$where = static::normalizeKey( $where );
+		if ( ! is_array( $where ) || $where === array() ) {
 			return false;
 		}
 
@@ -300,15 +307,15 @@ final class RowObjectCache {
 	}
 
 	/**
-	 * 用旧行和新行的身份字段算出各自对应的缓存键，再逐条删除。
-	 * 身份列的值被改写时，旧键和新键都要清掉，避免留下指向旧值的脏缓存。
+	 * 用旧行和新行的身份字段算出对应的行级缓存键，再逐条删除。
+	 * 身份列被改写时旧值和新值对应的键都要清掉，避免唯一值转移后留下脏缓存。
 	 *
 	 * @param array<string, mixed> $oldRow 写前读到的旧行。
 	 * @param array<string, mixed> $newRow 合并写入值后的新行。
 	 * @return void 无返回值。
 	 */
 	private function deleteIdentityKeys( array $oldRow, array $newRow ): void {
-		$keys = array_unique( array_merge( $this->identityKeys( $oldRow ), $this->identityKeys( $newRow ) ) );
+		$keys = array_unique( array_merge( $this->getIdentityKeys( $oldRow ), $this->getIdentityKeys( $newRow ) ) );
 		if ( $keys === array() ) {
 			return;
 		}
@@ -317,25 +324,27 @@ final class RowObjectCache {
 	}
 
 	/**
-	 * 生成身份条件对应的缓存键：按键排序并给标量加类型标记后做 JSON 编码，再取 md5；
-	 * 编码失败返回 null。
+	 * 算出按身份条件读单行时对应的 row: 组键。
 	 *
-	 * @param array<string, mixed> $where 按身份字段精确匹配的条件。
-	 * @return ?string 缓存键；编码失败为 null。
+	 * 读缓存和写后失效（getIdentityKeys()）共用本方法，让查询条件算出的键与从数据库行值
+	 * 算出的键对上；否则写后删不掉缓存。原始 $where 仍原样交给 Medoo 生成 SQL。
+	 *
+	 * @param array<string, mixed> $where 查询或写条件，读路径须已通过 matchesIdentity()。
+	 * @return ?string 行级缓存键；null 表示条件无法编码，调用方跳过缓存直接查库。
 	 */
 	private function getRowCacheKey( array $where ): ?string {
-		$payload = $this->encodeKey( $where );
+		$payload = json_encode( static::normalizeKey( $where ) );
 
-		return $payload === null ? null : md5( $payload );
+		return $payload === false ? null : md5( $payload );
 	}
 
 	/**
-	 * 一行数据在每组身份字段下各对应一个缓存键，这里把这些键全部算出来。
+	 * 算出一行在主键与 $uniqueKeys 各组身份下对应的全部 row: 组键，供写后逐条删除。
 	 *
-	 * @param array<string, mixed> $row 行数据。
-	 * @return array<int, string> 缓存键列表。
+	 * @param array<string, mixed> $row 写前旧行或合并写入后的新行。
+	 * @return array<int, string> 需要删除的缓存键；某组身份字段缺失或非标量时跳过该组。
 	 */
-	private function identityKeys( array $row ): array {
+	private function getIdentityKeys( array $row ): array {
 		$keys = array();
 		foreach ( $this->identityFields as $spec ) {
 			$where = array();
@@ -345,38 +354,26 @@ final class RowObjectCache {
 				}
 				$where[ $field ] = $row[ $field ];
 			}
-			$payload = $this->encodeKey( $where );
-			if ( $payload === null ) {
-				continue;
+			$key = $this->getRowCacheKey( $where );
+			if ( $key !== null ) {
+				$keys[] = $key;
 			}
-			$keys[] = md5( $payload );
 		}
 
 		return $keys;
 	}
 
 	/**
-	 * 把条件规范化后做 JSON 编码，非法 UTF-8 等导致编码失败时返回 null。
-	 * 标量附带类型标记，与多行结果缓存键保持一致，避免 false 与 ''、true 与 1 转成字符串后撞键。
+	 * 算出 select: 组的键，供 getSelectRows() 与 setSelectRows() 读写多行结果。
 	 *
-	 * @param array<string, mixed> $where 按身份字段精确匹配的条件。
-	 * @return ?string JSON 串；编码失败为 null。
-	 */
-	private function encodeKey( array $where ): ?string {
-		$payload = json_encode( static::normalizeForCache( $where ) );
-
-		return $payload === false ? null : $payload;
-	}
-
-	/**
-	 * 多行结果缓存键由表代际与规范化后的查询条件一起哈希得到，输出列白名单不参与。
-	 * 条件里含 Medoo::raw 等对象、或读不到表代际时返回 null，跳过缓存。
+	 * 键由表代际和查询条件组成：写库后递增表代际，该键自然不再命中，
+	 * 因此允许数组（IN）、null 等非标量条件，不需要按行反推失效键。
 	 *
-	 * @param array<string, mixed> $where Medoo 查询条件。
-	 * @return ?string 缓存键；跳过缓存时为 null。
+	 * @param array<string, mixed> $where Medoo 查询条件，可含数组、null 等非标量值。
+	 * @return ?string 多行结果缓存键；含对象/资源或读不到表代际时返回 null，调用方跳过缓存直接查库。
 	 */
 	private function getSelectCacheKey( array $where ): ?string {
-		if ( static::hasUnsupportedValue( $where ) ) {
+		if ( ! static::canBuildKey( $where ) ) {
 			return null;
 		}
 
@@ -388,7 +385,7 @@ final class RowObjectCache {
 		$payload = json_encode(
 			array(
 				'gen'   => $generation,
-				'where' => static::normalizeForCache( $where ),
+				'where' => static::normalizeKey( $where ),
 			),
 			JSON_UNESCAPED_UNICODE
 		);
@@ -397,13 +394,17 @@ final class RowObjectCache {
 	}
 
 	/**
-	 * 递归规范化缓存键内容：数组按键排序，标量附加类型标记，
-	 * 既避免不同类型撞键，也避免相同条件因书写顺序不同生成不同缓存键。
+	 * 把查询条件整理成稳定的可哈希结构，供行级键与多行结果键共用。
 	 *
-	 * @param mixed $value 待规范化的条件或列声明。
-	 * @return mixed 规范化后的标量或数组。
+	 * 按键排序让字段书写顺序不影响键，索引数组按值排序让 IN 列表顺序不影响命中，
+	 * 只含一个值的索引数组直接降为标量，让 IN (单值) 与等值查询算出同一个键。
+	 * 标量附加类型标记，避免 false 与 ''、true 与 1 转换后相同而撞键；
+	 * 关联数组只排键不排值，保留字段与条件的对应关系。
+	 *
+	 * @param mixed $value 查询条件或其中单个值。
+	 * @return mixed 排序并带类型标记后的数组或标量，供 json_encode() 序列化。
 	 */
-	private static function normalizeForCache( mixed $value ): mixed {
+	private static function normalizeKey( mixed $value ): mixed {
 		if ( ! is_array( $value ) ) {
 			if ( $value === null ) {
 				return null;
@@ -413,32 +414,39 @@ final class RowObjectCache {
 
 		$normalized = array();
 		foreach ( $value as $key => $item ) {
-			$normalized[ $key ] = static::normalizeForCache( $item );
+			$normalized[ $key ] = static::normalizeKey( $item );
 		}
 		ksort( $normalized );
+
+		if ( array_is_list( $value ) ) {
+			if ( count( $normalized ) === 1 ) {
+				return reset( $normalized );
+			}
+			sort( $normalized, SORT_STRING );
+		}
 
 		return $normalized;
 	}
 
 	/**
-	 * 检查条件中是否含对象或资源等无法稳定序列化的值。
+	 * 检查查询条件能否稳定编成缓存键，典型不可用的是 Medoo::raw 等对象或资源。
 	 *
-	 * @param mixed $value 待检查的条件或列声明。
-	 * @return bool 含不可序列化值返回 true。
+	 * @param mixed $value 查询条件或其中单个值。
+	 * @return bool false 表示跳过多行结果缓存，直接查库。
 	 */
-	private static function hasUnsupportedValue( mixed $value ): bool {
+	private static function canBuildKey( mixed $value ): bool {
 		if ( is_object( $value ) || is_resource( $value ) ) {
-			return true;
+			return false;
 		}
 
 		if ( is_array( $value ) ) {
 			foreach ( $value as $item ) {
-				if ( static::hasUnsupportedValue( $item ) ) {
-					return true;
+				if ( ! static::canBuildKey( $item ) ) {
+					return false;
 				}
 			}
 		}
 
-		return false;
+		return true;
 	}
 }
