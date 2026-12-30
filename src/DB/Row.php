@@ -17,8 +17,8 @@ use function do_action;
  * - 表名不含前缀，Medoo 按当前连接的 prefix 自动补，多域名各走自己的库；
  * - 行缓存的全部读写与失效委托 RowObjectCache：持久化后端可用时落持久层，
  *   未配置持久化时由 ObjectCache 自身用请求内缓存兜底，本类不编写缓存处理逻辑。
- *   子类开启 $persistentRowCache 后，主键及 $uniqueKeys 声明的身份等值全列读由
- *   RowObjectCache 按身份精确缓存；按对象 ID 聚合的组缓存由 Rows 子类负责；
+ *   子类开启 $persistentRowCache 后，按主键或 $uniqueKeys 查询整行的结果由
+ *   RowObjectCache 按对应键精确缓存；按对象 ID 聚合的组缓存由 Rows 子类负责；
  *   多行结果缓存由 RowObjectCache 按表代际统一处理；
  * - 写操作用 Medoo 的条件数组一次执行，不为逐行触发钩子反复查询。
  *
@@ -47,18 +47,18 @@ class Row {
 	protected bool $autoIncrement = true;
 
 	/**
-	 * 行级缓存的身份字段（对齐 wnd WPDB_Row 的 object_cache_fields，需由子类声明）。
-	 * 字符串为单字段身份，字符串数组为联合身份元组；元组内全部字段等值才构成身份。
-	 * 只有字段组合能稳定定位一行、且写入后能正确清除对应缓存时才声明；
-	 * 普通索引或可对应多行的字段不能声明，否则会读到脏数据。
+	 * 可以唯一定位一行的字段，作为行级缓存的查询入口（对齐 wnd WPDB_Row 的 object_cache_fields）。
+	 * 单个字段就能定位一行时填字段名；需要多个字段联合定位时填字段名数组。
+	 * 只有字段组合真正唯一、且写入后能正确清除对应缓存时才声明；
+	 * 普通索引或可能对应多行的字段不能声明，否则会读到脏数据。
 	 * @var array<int, string|array<int, string>>
 	 */
 	protected array $uniqueKeys = array();
 
 	/**
 	 * 是否启用行级精确持久缓存（对齐 wnd WPDB_Row_Cache::$object_cache_fields）。
-	 * 启用后主键与 $uniqueKeys 声明的身份等值全列读写入 RowObjectCache，写库时按旧行
-	 * 反推键逐条删除；只有字段组合真正唯一、且写路径能正确清理的表才开启。
+	 * 启用后按主键与 $uniqueKeys 查询整行的结果写入 RowObjectCache，写库时按旧行与新行
+	 * 算出对应的缓存键逐条删除；只有字段组合真正唯一、且写路径能正确清理的表才开启。
 	 */
 	protected bool $persistentRowCache = true;
 
@@ -68,7 +68,7 @@ class Row {
 	 */
 	protected bool $persistentSelectCache = true;
 
-	/** @var RowObjectCache 本表行级缓存门面 */
+	/** @var RowObjectCache 本表行级与多行结果缓存的读写入口 */
 	private RowObjectCache $rowObjectCache;
 
 	/** @var array<int, string> */
@@ -134,8 +134,8 @@ class Row {
 	/**
 	 * 查单行。过滤器非 null 的返回值直接作为结果，不再查库（短路钩子的意义就是省查询）。
 	 *
-	 * 开启 $persistentRowCache 后，身份等值的读走 RowObjectCache：底层由
-	 * ObjectCache 提供持久化与未配置时的请求内兜底，写库后按身份精确失效。
+	 * 开启 $persistentRowCache 后，按主键或唯一键的查询走 RowObjectCache：底层由
+	 * ObjectCache 提供持久化与未配置时的请求内兜底，写库后按对应的缓存键精确失效。
 	 * 查询与缓存始终取全列，$columns 只过滤输出，不参与查询与缓存键。
 	 *
 	 * @param array<string, mixed> $where

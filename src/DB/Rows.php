@@ -62,7 +62,7 @@ abstract class Rows {
 	}
 
 	/**
-	 * 按身份字段组织的 Loader 组缓存名，供 MetaDataLoader 读取。
+	 * 按对象 ID 组织的缓存组名，供 MetaDataLoader 读取。
 	 *
 	 * @return string 缓存组名；未声明时为空字符串。
 	 */
@@ -152,7 +152,7 @@ abstract class Rows {
 	}
 
 	/**
-	 * 把身份字段值归一化为去重的对象 ID 列表；无法提取时返回空数组。
+	 * 把身份字段值转成去重的对象 ID 列表；无法提取时返回空数组。
 	 *
 	 * @param mixed $value 身份字段值，标量或数组。
 	 * @return array<int, int> 对象 ID 列表；任一元素非标量或输入为空时返回空数组。

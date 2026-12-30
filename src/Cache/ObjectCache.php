@@ -12,13 +12,13 @@ use App\Logging\Logger;
  * 旧代码也能复用对象缓存 API。持久化读写经 CacheBackend 接口，默认由 RedisBackend
  * 实现、CacheBackendFactory 选择；后端不可用时退化为只读写请求内缓存，不抛异常。
  *
- * 请求内缓存：$runtime 以完整缓存键名为键、解码后的值为值，作为持久化后端的 L1 层，
+ * 请求内缓存：$runtime 以完整缓存键名为键、解码后的值为值，作为访问持久化后端前的第一层缓存，
  * 命中不再访问后端；get 未命中时读后端并回填，set / delete 同步更新两层，保证同一
  * 请求内立即可见。Application::handle() 每请求调用 resetRuntime() 清空，worker 下不跨
- * 请求残留。$force 为 true 时绕过 L1 直读后端。后端未启用或 cache.ttl 非正时整个持久层
- * 关闭，上述方法自动退化为只读写请求内缓存（未配置持久化时的兜底），写后失效由
- * 调用方精确 delete / flushGroup 完成。任一后端操作抛异常时本请求立即降级为仅请求内
- * 缓存（$degraded），避免失效失败的键在后续读中从后端回灌；该状态随 resetRuntime() 清空。
+ * 请求残留。$force 为 true 时绕过请求内缓存直读后端。后端未启用或 cache.ttl 非正时整个持久层
+ * 关闭，对象缓存自动退化为只读写请求内缓存，写后失效由调用方精确 delete / flushGroup 完成。
+ * 任一后端操作抛异常时本请求立即降级为仅请求内缓存（$degraded），避免失效失败的键在后续读中
+ * 从后端回灌；该状态随 resetRuntime() 清空。
  * setRuntime() / getRuntime() 供 Invalidator 缓存表级代际使用，不碰持久化层。
  *
  * 键格式：前缀 + obj: + group + : + key，group / key 均做 rawurlencode，避免分隔符冲突。
@@ -271,7 +271,7 @@ final class ObjectCache {
 		if ( $backend !== null && $items !== array() ) {
 			try {
 				if ( ! $backend->setMultiple( $items, $expire ) ) {
-					// pipeline 部分写入失败，无法确定落盘范围：不回填 L1，也不谎报成功。
+					// pipeline 部分写入失败，无法确定哪些键已落盘：不回填请求内缓存，也不把整批标记为成功。
 					return array_fill_keys( array_keys( $data ), false );
 				}
 			} catch ( CacheBackendException $e ) {
@@ -496,7 +496,7 @@ final class ObjectCache {
 	}
 
 	/**
-	 * 拼出隔离的缓存键名。
+	 * 拼出带域名前缀隔离的完整缓存键名。
 	 *
 	 * @param int|string $key   缓存键。
 	 * @param string     $group 缓存组。

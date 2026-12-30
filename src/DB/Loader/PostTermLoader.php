@@ -13,7 +13,7 @@ use App\DB\Table\Wpdb;
  *
  * 一条联表查询取回指定文章的 term（含 name / slug），按 post_id 与 taxonomy
  * 分组写进 ObjectCache；缓存组名附三张 term 表的代际值，任一表写入后自然不命中，
- * 旧条目等 TTL 回收。读取未命中时按 ID 单查一次并回填，避免半缓存造成重复查询。
+ * 旧条目等 TTL 回收。读取未命中时按 ID 单查一次并回填，避免部分文章已缓存、部分未缓存时反复单查。
  */
 final class PostTermLoader {
 	/** 单条 IN 查询的 ID 上限。 */

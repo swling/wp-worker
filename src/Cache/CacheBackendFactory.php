@@ -72,7 +72,7 @@ final class CacheBackendFactory {
 	}
 
 	/**
-	 * 读取查询缓存的默认生存时间。
+	 * 读取全局默认缓存 TTL，供对象缓存、多行结果缓存与查询缓存共用。
 	 *
 	 * @return int 默认缓存秒数。
 	 */

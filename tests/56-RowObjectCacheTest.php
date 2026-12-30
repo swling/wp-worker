@@ -191,7 +191,7 @@ function resetRowObjectCacheState(): void {
 	useConfig( cacheFixture( 'db_a' ) );
 }
 
-test( '身份等值读跨请求命中精确持久缓存，非身份读不写精确层', function (): void {
+test( '按主键或唯一键查询跨请求命中行级持久缓存，其他条件不写精确层', function (): void {
 	$probe = new RowObjectCacheProbe();
 	CacheBackendFactory::setBackend( $probe );
 	useConfig( cacheFixture( 'db_a' ) );
@@ -247,7 +247,7 @@ test( '单行更新按旧行精确删除所有身份键，写后立即可见', f
 
 		$probe->deletes = array();
 		$posts->update( array( 'comment_count' => 7 ), array( 'ID' => $id ) );
-		assertSame( 3, count( $probe->deletes ), '按旧行反推并删除全部三条身份键' );
+		assertSame( 3, count( $probe->deletes ), '按旧行算出并删除全部三条身份键' );
 		assertSame( array(), $probe->rowValues(), '写后精确条目已清空' );
 
 		resetRowObjectCacheRequest();
@@ -403,7 +403,7 @@ test( '非法 UTF-8 身份值按未命中处理，读写均不抛异常', functi
 		assertSame( $bad, $posts->find( array( 'post_title' => $bad ) )['post_title'], '非法身份值读走库不抛异常' );
 		assertSame( array(), $probe->rowValues(), '非法身份值不写精确层' );
 
-		// 主键身份合法、旧行含非法 UTF-8 身份值：按旧行反推键时跳过非法组合，不抛异常。
+		// 主键合法、旧行含非法 UTF-8 身份值：按旧行算键时跳过非法组合，不抛异常。
 		$posts->get( $id );
 		assertSame( 1, count( $probe->rowValues() ) );
 		$posts->update( array( 'comment_count' => 4 ), array( 'ID' => $id ) );

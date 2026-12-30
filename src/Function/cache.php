@@ -206,14 +206,14 @@ function wp_cache_close(): bool {
 }
 
 /**
- * 把组标记为全局组；本服务只有一个站点空间，无需区分。
+ * 把组标记为全局组；缓存键已按域名前缀隔离，本层无需区分。
  *
  * @param string|string[] $groups 组名或组名数组。
  */
 function wp_cache_add_global_groups( string|array $groups ): void {}
 
 /**
- * 把组标记为非持久组；本层所有组都走持久化后端，无需区分。
+ * 把组标记为非持久组；本层不区分持久组与非持久组，未启用持久化后端时只用请求内缓存兜底。
  *
  * @param string|string[] $groups 组名或组名数组。
  */

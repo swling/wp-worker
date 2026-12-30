@@ -8,9 +8,9 @@ use App\DB\Table\WndAnalyses;
 /**
  * 浏览量统计表批量预取与单条读取。
  *
- * 统一复用 WndAnalyses 的行级精确缓存：prime() 一条 IN 查询把整批行按身份
- * 填进 RowObjectCache（含 post_id 唯一键），getAnalysis() 按 post_id 读命中
- * 同一组键。浏览量写入尚未开发，后续经 WndAnalyses 写库时由 Row 按身份精确失效。
+ * 统一复用 WndAnalyses 的行级精确缓存：prime() 一条 IN 查询把整批行按主键与
+ * post_id 唯一键写入缓存，getAnalysis() 按 post_id 读命中同一组键。浏览量写入
+ * 尚未开发，后续经 WndAnalyses 写库时由 Row 按对应的缓存键精确失效。
  */
 final class AnalysisLoader {
 	private readonly WndAnalyses $analyses;

@@ -11,7 +11,7 @@ use RedisException;
  * Redis 连接工厂。
  *
  * 默认参数由 RedisConnection 持有，本类只按传入的最终参数建连；
- * Redis 不可用时返回 null，调用方退回无缓存路径，不中断业务。
+ * Redis 不可用时返回 null，各调用方按自身语义降级，不中断业务。
  */
 final class RedisFactory {
 	private const CONNECT_TIMEOUT = 0.2;

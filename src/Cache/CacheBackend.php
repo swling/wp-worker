@@ -7,8 +7,8 @@ namespace App\Cache;
  * 持久化缓存后端契约。
  *
  * ObjectCache、QueryCache、Invalidator、RateLimiter 与健康探测共用本接口：
- * 传入完整缓存键与编码后的字符串，后端自行管理连接、失败重试与异常转换。
- * 后端不可用或读写失败时抛 CacheBackendException，各调用方按自身语义降级：
+ * 传入完整缓存键与编码后的字符串，后端负责管理连接，并把读写异常转换为 CacheBackendException。
+ * 后端不可用或读写失败时，各调用方按自身语义降级：
  * ObjectCache 退化为请求内缓存，查询缓存直查库，限流放行，失效入口只记日志。
  * 日志由调用方按场景记录，后端实现只负责转换异常并清理自己的连接。
  */

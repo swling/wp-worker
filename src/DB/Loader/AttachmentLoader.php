@@ -8,9 +8,9 @@ use App\DB\Table\WndAttachments;
 /**
  * 附件表批量预取与单条读取。
  *
- * 统一复用 WndAttachments 的行级精确缓存：prime() 一条 IN 查询把整批行按身份
- * 填进 RowObjectCache，getAttachment() 按主键读命中同一组键；写库后由 Row 按
- * 身份精确删除，同一请求内写后读也不会残留旧行。
+ * 统一复用 WndAttachments 的行级精确缓存：prime() 一条 IN 查询把整批行按主键
+ * 写入缓存，getAttachment() 按主键读命中同一组键；写库后由 Row 按主键精确删除，
+ * 同一请求内写后读也不会残留旧行。
  */
 final class AttachmentLoader {
 	private readonly WndAttachments $attachments;

@@ -8,7 +8,7 @@ use App\Logging\Logger;
 use JsonException;
 
 /**
- * 查询缓存：代际键（generation key）方案，只缓存 QueryApi 的成功读结果，
+ * 查询缓存：按表代际键失效，只缓存 QueryApi 的成功读结果，
  * 且只有声明了 cacheTables() 的查询类（如列表接口）才走缓存。
  *
  * 读取流程：
@@ -19,7 +19,7 @@ use JsonException;
  *   旧正文等 TTL 到期自然回收，因此不需要扫描或删除缓存键。
  *
  * 实例由 QueryApi 按需创建，不参与 Application 装配。请求级统计用静态属性保存，
- * 由 Application 每请求 resetStats() 并从 meta() 读取。
+ * 由 Application 每请求 resetStats() 重置，buildMeta() 通过 meta() 读取。
  * 未声明依赖表或后端不可用时直接查库，查询接口保持可用；持久化读写经 CacheBackend
  * 接口，与其它缓存入口共用同一份后端实现。
  */
@@ -68,12 +68,12 @@ final class QueryCache {
 	 * $loader 抛 HttpException 时不会回填，404 等错误结果不会被缓存。
 	 * 读缓存失败只查一次库；写缓存失败时数据已拿到，直接返回，不重复查库。
 	 *
-	 * @param array<int, string>              $tables 依赖的表名（不含 wp_）；空数组表示不缓存，直接查库。
-	 * @param string                          $class  接口类名，参与缓存键计算。
-	 * @param array<string, mixed>            $queryArgs  规范化后的查询参数，参与缓存键计算。
-	 * @param ?int                            $ttl    本接口的缓存秒数；null 表示使用全局配置，非正数表示关闭。
-	 * @param callable(): array<string, mixed> $loader 未命中时执行的查询回调，即子类的 query()。
-	 * @param bool                             $recordMeta 是否把本次状态写入响应 meta；内部配置读取传 false。
+	 * @param array<int, string>                $tables     依赖的表名（不含 wp_）；空数组表示不缓存，直接查库。
+	 * @param string                            $class      接口类名，参与缓存键计算。
+	 * @param array<string, mixed>              $queryArgs  规范化后的查询参数，参与缓存键计算。
+	 * @param ?int                              $ttl        本接口的缓存秒数；null 表示使用全局配置，非正数表示关闭。
+	 * @param callable(): array<string, mixed>  $loader     未命中时执行的查询回调，即子类的 query()。
+	 * @param bool                              $recordMeta 是否把本次状态写入响应 meta；内部配置读取传 false。
 	 * @return array<string, mixed> 查询结果；本次状态写入 meta（hit / miss / skipped / off / unavailable）。
 	 */
 	public function getOrLoad( array $tables, string $class, array $queryArgs, ?int $ttl, callable $loader, bool $recordMeta = true ): array {
@@ -152,7 +152,7 @@ final class QueryCache {
 	}
 
 	/**
-	 * 一次 MGET 取出本接口依赖的全部表级代际值，避免逐键往返。
+	 * 一次批量读取本接口依赖的全部表级代际值，避免逐键往返。
 	 *
 	 * 代际键不存在时按 0 处理，保证首次查询也能算出稳定的缓存键；
 	 * 代际值非数字时返回 null，与 Invalidator::getTableGeneration() 口径一致，

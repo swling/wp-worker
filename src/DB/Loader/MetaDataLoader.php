@@ -17,7 +17,7 @@ use function maybe_unserialize;
  * 把 posts / users 共有的 meta 链路收在一处：一条 IN 查询取回整批数据，按对象 ID
  * 分组写进 ObjectCache，由 ObjectCache 统一维护请求内 L1 与持久层；写库成功后由
  * Rows 按对象 ID 精确删除对应组键。读取未命中时按 ID 单查一次并回填，
- * 避免半缓存造成重复查询。
+ * 避免部分对象已缓存、部分未缓存时反复单查。
  *
  * 本层只负责全量 meta 的存取，不做对外白名单收窄：公开哪些键由 API 出口按
  * wkr_posts_public_meta / wkr_users_public_meta 决定，前端模板自行取舍。
