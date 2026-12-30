@@ -75,9 +75,9 @@ final class ContentResolver {
 	 * 预览模式放宽状态与类型过滤：原文类型段 + revision 的 ID 命中待审副本，
 	 * 权限由调用方用 canReadPost() 对象级裁决，本方法只负责取行。
 	 *
-	 * @param string $postType 内容类型
-	 * @param array{param: string, field: string, value: int|string} $ident Permalink::resolve() 的结果
-	 * @return ?array<string, mixed> 命中的 post 行；未命中返回 null
+	 * @param string $postType URL 第一段对应的内容类型，用于限定 post_type 并核对命中行归属
+	 * @param array{param: string, field: string, value: int|string} $ident 路由解析出的定位字段与值，field 为 ID 时按主键读行以复用主键缓存
+	 * @return ?array<string, mixed> 供 PageRouter 做对象级鉴权并交给详情模板的文章行；未命中返回 null，由路由转 404
 	 */
 	public function getPost( string $postType, array $ident ): ?array {
 		if ( $ident['field'] === 'ID' ) {
@@ -105,9 +105,9 @@ final class ContentResolver {
 	/**
 	 * 核对文章是否属于当前详情页类型且处于可见状态。
 	 *
-	 * @param string $postType 内容类型
-	 * @param array<string, mixed> $post 文章行
-	 * @return bool 允许作为详情页结果返回 true
+	 * @param string $postType 当前详情页声明的内容类型，用于核对命中行的 post_type
+	 * @param array<string, mixed> $post 从 Posts 取到的文章行，用于核对类型与非预览时的公开状态
+	 * @return bool 是否允许作为详情页结果；false 时 getPost() / getPage() 返回 null 并由路由转 404
 	 */
 	private function isVisiblePost( string $postType, array $post ): bool {
 		if ( ! in_array( (string) ( $post['post_type'] ?? '' ), $this->allowedPostTypes( $postType ), true ) ) {
@@ -124,8 +124,8 @@ final class ContentResolver {
 	/**
 	 * 详情页允许的文章类型，预览时额外放行待审副本。
 	 *
-	 * @param string $postType 内容类型
-	 * @return array<int, string> 类型列表
+	 * @param string $postType 当前详情页声明的内容类型，预览时额外加入 revision 以命中待审副本
+	 * @return array<int, string> 查询 post_type 时允许的类型集合，用于限定读行条件与命中行核对
 	 */
 	private function allowedPostTypes( string $postType ): array {
 		if ( $this->preview ) {
@@ -140,8 +140,8 @@ final class ContentResolver {
 	 * 状态在取到行后核对，公开状态增减不影响缓存命中。
 	 * 预览模式额外按 revision 的 post_name 命中待审副本。
 	 *
-	 * @param string $slug URL 中的 post_name
-	 * @return ?array<string, mixed> 命中的 post 行；未命中返回 null
+	 * @param string $slug 单段路径的 post_name，与 post_type = page 组成行级缓存身份键
+	 * @return ?array<string, mixed> 供 PageRouter 做对象级鉴权并交给详情模板的页面行；未命中返回 null，由路由转 404
 	 */
 	public function getPage( string $slug ): ?array {
 		$types = $this->preview ? array( 'page', 'revision' ) : array( 'page' );

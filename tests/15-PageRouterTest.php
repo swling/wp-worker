@@ -419,8 +419,8 @@ test( 'URL 第一段可映射，旧段名不再命中详情', function (): void 
 
 		assertSame( '/archives/7', wkr_get_permalink( array( 'post_type' => 'post', 'ID' => 7 ) ) );
 		assertSame( '/about', wkr_get_permalink( array( 'post_type' => 'page', 'post_name' => 'about' ) ) );
-		assertSame( 'post', Permalink::typeForSegment( 'archives' ) );
-		assertSame( '', Permalink::segment( 'page' ) );
+		assertSame( 'post', Permalink::getPostTypeByPrefix( 'archives' ) );
+		assertSame( '', Permalink::getUrlPrefix( 'page' ) );
 		assertTrue( str_contains( frontendBody( '/archives/1', $theme ), 'MAP post 1 -' ) );
 		assertTrue( str_contains( frontendBody( '/gamma', $theme ), 'MAP page - gamma' ) );
 		assertSame( '<h1>404</h1>', frontendBody( '/post/1', $theme ) );
@@ -908,12 +908,12 @@ test( 'URL 段重复或与 taxonomy 同名时舍弃后声明者', function (): v
 		$_SERVER['WKR_THEME'] = $theme;
 
 		assertSame( array( 'post' => 'stories', 'page' => '' ), ContentSchema::getConfig()['post_type_url_prefix'] );
-		assertSame( 'post', Permalink::typeForSegment( 'stories' ) );
-		assertSame( '', Permalink::typeForSegment( 'news' ) );
+		assertSame( 'post', Permalink::getPostTypeByPrefix( 'stories' ) );
+		assertSame( '', Permalink::getPostTypeByPrefix( 'news' ) );
 		assertSame( '/stories/7', wkr_get_permalink( array( 'post_type' => 'post', 'ID' => 7 ) ) );
 		assertSame( '', wkr_get_permalink( array( 'post_type' => 'radio', 'ID' => 7 ) ) );
 		assertSame( '', wkr_get_permalink( array( 'post_type' => 'product', 'ID' => 7 ) ) );
-		assertSame( '', Permalink::segment( 'page' ) );
+		assertSame( '', Permalink::getUrlPrefix( 'page' ) );
 	} finally {
 		if ( $previous === null ) {
 			unset( $_SERVER['WKR_THEME'] );

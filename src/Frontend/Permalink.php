@@ -15,31 +15,22 @@ use App\Schema\PostTypes;
  */
 final class Permalink {
 	/**
-	 * 主题声明的详情标识形态；未声明返回空串。
+	 * 取主题声明的 URL 第一段前缀；未声明该类型返回 null，空串表示单段页面。
 	 * @param string $postType 内容类型
-	 * @return string id / post_name 或空串
+	 * @return ?string URL 前缀、空串或 null
 	 */
-	public static function identifierStyle( string $postType ): string {
-		return PostTypes::getUrlIdentifier( $postType );
-	}
-
-	/**
-	 * 主题声明的 URL 第一段；未声明该类型返回 null，空串表示根目录页面。
-	 * @param string $postType 内容类型
-	 * @return ?string URL 第一段、空串或 null
-	 */
-	public static function segment( string $postType ): ?string {
+	public static function getUrlPrefix( string $postType ): ?string {
 		return ContentSchema::getConfig()['post_type_url_prefix'][ $postType ] ?? null;
 	}
 
 	/**
-	 * 按 URL 第一段反查 post_type；重复声明取先出现者。
-	 * @param string $segment URL 第一段
+	 * 按 URL 前缀反查内容类型；重复声明取先出现者。
+	 * @param string $prefix URL 第一段前缀
 	 * @return string 内容类型，未找到返回空串
 	 */
-	public static function typeForSegment( string $segment ): string {
+	public static function getPostTypeByPrefix( string $prefix ): string {
 		foreach ( ContentSchema::getConfig()['post_type_url_prefix'] as $postType => $candidate ) {
-			if ( $candidate === $segment ) {
+			if ( $candidate === $prefix ) {
 				return $postType;
 			}
 		}
@@ -48,15 +39,15 @@ final class Permalink {
 	}
 
 	/**
-	 * 校验 URL 第二段并转成模板参数名与查询字段；形态不符返回 null。
+	 * 校验 URL 标识段并转成模板参数名与查询字段；形态不符返回 null。
 	 * id 形态只接受正整数；post_name 接受任意非空 slug，数字 slug 也能访问。
 	 *
-	 * @param string $style 主题声明的形态
-	 * @param string $value URL 第二段
+	 * @param string $urlIdentifier 主题声明的标识形态，id 或 post_name
+	 * @param string $value URL 标识段
 	 * @return ?array{param: string, field: string, value: int|string} 模板参数名、查询字段与值
 	 */
-	public static function resolve( string $style, string $value ): ?array {
-		if ( $style === 'id' ) {
+	public static function parseUrlIdentifier( string $urlIdentifier, string $value ): ?array {
+		if ( $urlIdentifier === 'id' ) {
 			if ( ! ctype_digit( $value ) || (int) $value < 1 ) {
 				return null;
 			}
@@ -64,7 +55,7 @@ final class Permalink {
 			return array( 'param' => 'id', 'field' => 'ID', 'value' => (int) $value );
 		}
 
-		if ( $style === 'post_name' ) {
+		if ( $urlIdentifier === 'post_name' ) {
 			if ( $value === '' ) {
 				return null;
 			}
@@ -76,19 +67,19 @@ final class Permalink {
 	}
 
 	/**
-	 * 从文章行取 URL 第二段；post_name 形态做 URL 编码。
-	 * @param string $style 主题声明的形态
+	 * 从文章行拼 URL 标识段；post_name 形态做 URL 编码。
+	 * @param string $urlIdentifier 主题声明的标识形态，id 或 post_name
 	 * @param array<string, mixed> $post 文章行
-	 * @return string URL 第二段，标识缺失或形态未知返回空串
+	 * @return string URL 标识段，标识缺失或形态未知返回空串
 	 */
-	public static function identifier( string $style, array $post ): string {
-		if ( $style === 'id' ) {
+	public static function buildUrlIdentifier( string $urlIdentifier, array $post ): string {
+		if ( $urlIdentifier === 'id' ) {
 			$id = (int) ( $post['ID'] ?? 0 );
 
 			return $id > 0 ? (string) $id : '';
 		}
 
-		if ( $style === 'post_name' ) {
+		if ( $urlIdentifier === 'post_name' ) {
 			$slug = (string) ( $post['post_name'] ?? '' );
 
 			return $slug !== '' ? rawurlencode( $slug ) : '';
@@ -98,24 +89,24 @@ final class Permalink {
 	}
 
 	/**
-	 * 生成详情页相对 URL：/{第一段}/{标识}，根目录类型生成 /{标识}。
+	 * 生成文章相对 URL：/{前缀}/{标识段}，单段页面类型生成 /{标识段}。
 	 * @param string $postType 内容类型
 	 * @param array<string, mixed> $post 文章行
 	 * @return string 相对 URL；类型未声明或标识缺失返回空串
 	 */
-	public static function url( string $postType, array $post ): string {
-		$segment = static::segment( $postType );
+	public static function buildPostUrl( string $postType, array $post ): string {
+		$prefix = static::getUrlPrefix( $postType );
 
-		if ( $segment === null ) {
+		if ( $prefix === null ) {
 			return '';
 		}
 
-		$identifier = static::identifier( static::identifierStyle( $postType ), $post );
+		$identifier = static::buildUrlIdentifier( PostTypes::getUrlIdentifier( $postType ), $post );
 
 		if ( $identifier === '' ) {
 			return '';
 		}
 
-		return $segment === '' ? '/' . $identifier : '/' . $segment . '/' . $identifier;
+		return $prefix === '' ? '/' . $identifier : '/' . $prefix . '/' . $identifier;
 	}
 }

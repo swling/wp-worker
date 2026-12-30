@@ -8,6 +8,7 @@ use App\Http\Request;
 use App\Http\Response;
 use App\Permission\PostQueryPermission;
 use App\Schema\ContentSchema;
+use App\Schema\PostTypes;
 use App\Schema\Taxonomies;
 
 /**
@@ -15,8 +16,8 @@ use App\Schema\Taxonomies;
  *
  * 路径只负责定位页面模板：管理面板走 ADMIN_PATH 定义的目录，全域名共用；
  * 用户前端走 themes/{主题}/，主题由启动期 WKR_THEME 决定。
- * 两段的路径第一段是 taxonomy 或主题 config.php 配的 URL 段，第二段是 slug 或 ID / post_name；
- * 一段的路径交给声明为根目录的 post_type 按 post_name 匹配。
+ * 两段的路径第一段是 taxonomy 或主题 config.php 配的 URL 前缀，第二段是 slug 或 ID / post_name；
+ * 一段的路径按 post_name 查单段页面。
  */
 final class PageRouter {
 	/** 管理面板路径：URL 前缀与站点根目录下的模板目录名共用这一处定义。 */
@@ -118,7 +119,7 @@ final class PageRouter {
 	 * @return ?Response 匹配成功返回页面响应，未匹配返回 null
 	 */
 	private function renderPage( Request $request, string $slug ): ?Response {
-		if ( Permalink::segment( 'page' ) !== '' ) {
+		if ( Permalink::getUrlPrefix( 'page' ) !== '' ) {
 			return null;
 		}
 
@@ -172,18 +173,18 @@ final class PageRouter {
 	 * 内容详情页：按主题声明的 URL 段与标识形态查文章，命中后渲染详情模板。
 	 *
 	 * @param Request $request 当前请求
-	 * @param string $segment 路径第一段，主题声明的 URL 段
+	 * @param string $segment 路径第一段，主题声明的 URL 前缀
 	 * @param string $value 路径第二段，id 或 post_name
 	 * @return ?Response 未声明、标识形态不符或文章不存在返回 null
 	 */
 	private function renderDetail( Request $request, string $segment, string $value ): ?Response {
-		$postType = Permalink::typeForSegment( $segment );
+		$postType = Permalink::getPostTypeByPrefix( $segment );
 
 		if ( $postType === '' ) {
 			return null;
 		}
 
-		$ident = Permalink::resolve( Permalink::identifierStyle( $postType ), $value );
+		$ident = Permalink::parseUrlIdentifier( PostTypes::getUrlIdentifier( $postType ), $value );
 
 		if ( $ident === null ) {
 			return null;

@@ -24,7 +24,7 @@ use App\SiteOptions;
  * @return string 详情 URL；类型未声明或标识缺失时返回空串
  */
 function wkr_get_permalink( array $post ): string {
-	$url = Permalink::url( (string) ( $post['post_type'] ?? '' ), $post );
+	$url = Permalink::buildPostUrl( (string) ( $post['post_type'] ?? '' ), $post );
 
 	return $url !== '' ? home_url( $url ) : '';
 }
@@ -39,7 +39,7 @@ function wkr_get_permalink( array $post ): string {
  */
 function wkr_get_post_preview_url( array $post, string $segmentType = '' ): string {
 	$type = $segmentType !== '' ? $segmentType : (string) ( $post['post_type'] ?? '' );
-	$url  = Permalink::url( $type, $post );
+	$url  = Permalink::buildPostUrl( $type, $post );
 
 	if ( $url === '' ) {
 		return '';

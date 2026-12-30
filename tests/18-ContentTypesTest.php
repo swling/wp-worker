@@ -111,8 +111,8 @@ test( '主题无有效配置时使用内置 post/page/category/post_tag', functi
 		assertSame( array( 'post' ), ContentSchema::getHomePostTypes() );
 		assertSame( 10, ContentSchema::getHomePerPage() );
 		assertSame( 10, ContentSchema::getArchivePerPage() );
-		assertSame( '/post/7', Permalink::url( 'post', array( 'ID' => 7 ) ) );
-		assertSame( '/about', Permalink::url( 'page', array( 'post_name' => 'about' ) ) );
+		assertSame( '/post/7', Permalink::buildPostUrl( 'post', array( 'ID' => 7 ) ) );
+		assertSame( '/about', Permalink::buildPostUrl( 'page', array( 'post_name' => 'about' ) ) );
 	} finally {
 		if ( $previous === null ) {
 			unset( $_SERVER['WKR_THEME'] );
@@ -182,7 +182,7 @@ test( 'default 主题样板：新增类型与分类法按自己的域命中主�
 } );
 
 test( 'URL 反查留在 Permalink，类型声明类不碰 URL', function (): void {
-	assertTrue( method_exists( Permalink::class, 'typeForSegment' ) );
+	assertTrue( method_exists( Permalink::class, 'getPostTypeByPrefix' ) );
 	assertFalse( method_exists( PostTypes::class, 'getPostTypeForSegment' ) );
 	assertFalse( method_exists( Taxonomies::class, 'getPostTypeForSegment' ) );
 } );
