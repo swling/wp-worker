@@ -21,7 +21,7 @@ Redis 连接参数不在配置里：默认 `127.0.0.1:6379`、空密码、0 号�
 覆盖值参与连接标识计算，因此不同参数会各持一条连接。
 
 改完配置或钩子需重启 worker 才生效。未启用或 Redis 不可用时，查询接口与前台页面照常查库，
-只是不走缓存；接口的 `meta.cache` 为 `off`（未启用或扩展缺失）或 `unavailable`（连接失败）。
+只是不走缓存；接口的 `meta.query_cache` 为 `off`（未启用或扩展缺失）或 `unavailable`（连接失败）。
 本地具体配置不写入版本库。
 
 ## 2. 缓存键规则
@@ -75,11 +75,11 @@ terms 与缩略图 / 浏览量快照的结果交给模板，未命中才执行 `
 `attachRelatedData()` 并回填。详情页单条查询不走查询缓存。
 
 只有成功返回的数组会被缓存。查不到资源时抛出的 `HttpException` 不写入缓存，
-下次请求仍会重新查库。默认不缓存的接口始终不走查询缓存，响应的 `meta.cache`
-为 `none`；进了缓存层但无可缓存表或 TTL 非正数时为 `skipped`。这两个值只反映查询缓存层，
-表开启行级精确持久缓存时仍可能出现。
+下次请求仍会重新查库。默认不缓存的接口始终不走查询缓存，响应的 `meta.query_cache`
+为 `none`；进了缓存层但无可缓存表或 TTL 非正数时为 `skipped`。`meta.query_cache` 只反映查询缓存层，
+Row / Rows 走 ObjectCache 的命中情况另见 `meta.object_cache`。
 
-`meta.cache` 用单个值说明本次请求的缓存情况，取值固定为六个：
+`meta.query_cache` 用单个值说明本次请求的查询缓存情况，取值固定为六个：
 
 - `none`：本请求未走查询缓存层（Action、Endpoint、单条查询接口、健康检查、详情页、错误响应）。
 - `skipped`：进了缓存层但本接口不缓存（`cacheTables()` 为空或 TTL 非正数）。
@@ -140,7 +140,7 @@ require '/path/to/wp-worker/bootstrap.php';
 
 - `wkr_redis_connection_params` 每请求随配置注入执行，第二参数为当前 `Config`，可按域名覆盖连接参数；参数变化会换连接。
 - `QueryCache` 由 `QueryApi` 与 `ContentResolver` 在执行列表查询时按实例懒创建，不参与 `Application` 装配；各入口经 `CacheBackendFactory::current()` 取同一后端，默认 Redis 实现共用一条连接，懒加载后不在每请求重建。
-- `Application::handle()` 每请求调用静态方法 `QueryCache::resetStats()`，只重置 `meta.cache`，不重置连接；`buildMeta()` 同样通过静态方法 `QueryCache::meta()` 读取，对外契约不变。
+- `Application::handle()` 每请求通过 `RequestState::reset()` 调 `QueryCache::resetStats()` 与 `ObjectCache::resetRuntime()`，分别重置 `meta.query_cache` 与 `meta.object_cache`，不重置连接；`buildMeta()` 通过两者的静态 `meta()` 读取，对外契约不变。
 - Redis 连接与读取超时均为 0.2 秒。异常时本次请求绕过缓存直查数据库，故障连接由后端实现丢弃供下次重建。
 - `Invalidator` 通过同一后端递增代际键，适合由本机其它 PHP 进程调用。
 - 修改配置或业务 PHP 文件后需要重启 worker 才生效。
@@ -155,7 +155,7 @@ require '/path/to/wp-worker/bootstrap.php';
 
 `ObjectCache::setRuntime()` / `getRuntime()` 只读写请求内数组，完全不访问持久化后端，供 `Invalidator` 的表代际缓存使用；生命周期与 `wp_cache_*` 的 runtime 相同。`MetaDataLoader` 按对象 ID 读写持久层，写库成功后由 `Rows` 按对象 ID 精确删除对应组键（无法定位对象 ID 时整组清空兜底）；`PostTermLoader` 的缓存组名附 `term_relationships` / `term_taxonomy` / `terms` 三表代际，任一表写入即自然失效；`AttachmentLoader` 与 `AnalysisLoader` 复用 `Row` 的行级精确缓存，批量预取经 `Row::primeRowsByIds()` 先读已缓存行、只查未命中 ID 并填充分离的行级键。四者在后端启用且 `cache.ttl` 为正时均落持久层，TTL 非正时由 `ObjectCache` 统一退化为请求内缓存。
 
-`QueryCache::$meta` 仍是静态属性：Application 不持有 QueryCache 实例，只能靠静态入口读写 `meta.cache`，由每请求 `resetStats()` 重置。当前同步 worker 下不会串请求；若改为协程 / 异步 worker，必须改成请求级实例状态。
+`QueryCache::$meta` 仍是静态属性：Application 不持有 QueryCache 实例，只能靠静态入口读写 `meta.query_cache`，由每请求 `resetStats()` 重置。当前同步 worker 下不会串请求；若改为协程 / 异步 worker，必须改成请求级实例状态。
 
 ## 7. 行级精确持久缓存
 
@@ -167,21 +167,24 @@ require '/path/to/wp-worker/bootstrap.php';
 
 代价是单行写前要读旧行（优先复用行级缓存）、批量写需 SCAN 整组清空且清空失败时旧条目留待 TTL；TTL 取 `cache.ttl`，非正时由 `ObjectCache` 退化为请求内缓存兜底。性能对比可直接看 debug 模式的 `meta.queries` 与 `meta.duration`。
 
-单次低并发下，主键或索引命中的数据库查询延迟并不输 Redis；但高并发吞吐的瓶颈在 MySQL 连接、SQL 解析与引擎竞争，热行命中精确层只需一次 Redis GET。实测单个 id 查 `posts`（`/api/query/post?id=1`）：开启精确层并发约 4w，直查数据库约 3.5w。因此读多写少的热点表建议开启精确层；该层不计入 `meta.cache`，`meta.cache` 仍为 `skipped` 或 `none`。
+单次低并发下，主键或索引命中的数据库查询延迟并不输 Redis；但高并发吞吐的瓶颈在 MySQL 连接、SQL 解析与引擎竞争，热行命中精确层只需一次 Redis GET。实测单个 id 查 `posts`（`/api/query/post?id=1`）：开启精确层并发约 4w，直查数据库约 3.5w。因此读多写少的热点表建议开启精确层；该层不计入 `meta.query_cache`（仍为 `skipped` 或 `none`），命中情况看 `meta.object_cache`。
 
 ## 8. 验证方式
 
 自动化回归：`php tests/run.php`（已加载 phpredis 扩展时用 `php -n tests/run.php`）。
 测试不需要数据库和真实 Redis，覆盖跨域名缓存隔离、代际失效、失败降级与失效方法行为。
 
-启用缓存后连续请求列表接口 `/api/query/posts`，观察 `meta.cache`：
+启用缓存后连续请求列表接口 `/api/query/posts`，观察 `meta.query_cache`：
 
 ```text
 第一次：miss
 第二次：hit
 ```
 
-单条接口 `/api/query/post?id=1` 的 `meta.cache` 始终为 `none`（`QueryCache` 未介入）；若 `posts` 开启了行级精确持久缓存，该请求仍会读写精确层。
+单条接口 `/api/query/post?id=1` 的 `meta.query_cache` 始终为 `none`（`QueryCache` 未介入）；若 `posts` 开启了行级精确持久缓存，该请求仍会读写精确层，可在 `meta.object_cache` 看到命中。
+
+`meta.object_cache` 统计本次请求所有经 ObjectCache 的读写（含 Row 的 `row:表名` / `select:表名` 与 Rows 的身份组），字段为 `status`（active / off / degraded）、`runtime`（请求内 L1 命中）、`backend`（持久层命中）、`miss`、`write`；debug 模式额外带 `groups`，按缓存组列出同样四项明细，便于定位具体哪张表或哪个组命中。
+
 前台归档 `/category/news` 与首页 `/` 的列表查询复用同一套缓存与失效机制，无需单独失效。
 
 调用失效方法后再次请求列表接口：
@@ -200,4 +203,4 @@ redis-cli --scan --pattern 'wkr:q:*'
 
 代际键每次失效递增；缓存正文键在代际变化后仍会保留到 TTL 到期，属正常现象。
 用 `wkr_redis_connection_params` 把端口改成不可达值再请求，接口应正常返回且
-`meta.cache` 为 `unavailable`。
+`meta.query_cache` 为 `unavailable`。

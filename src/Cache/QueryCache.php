@@ -28,7 +28,7 @@ use JsonException;
  */
 final class QueryCache {
 	/**
-	 * 本次请求的缓存状态，随响应 meta 输出。每个值只表达一种情形：
+	 * 本次请求的查询缓存状态，以 meta.query_cache 随响应输出，与 meta.object_cache 区分。每个值只表达一种情形：
 	 *
 	 * none：本请求未走查询缓存层（Action / Endpoint / 单条查询 / Health / 错误响应）；
 	 * skipped：进了缓存层但本接口不缓存（cacheTables() 为空或 TTL 非正数）；
@@ -43,14 +43,14 @@ final class QueryCache {
 	 *
 	 * @var array<string, string>
 	 */
-	private static array $meta = array( 'cache' => 'none' );
+	private static array $meta = array( 'query_cache' => 'none' );
 
 	/**
 	 * 每请求开始时重置命中统计；后端连接由各实现持有，不在此重建。
 	 * @return void 无返回值，清空请求级命中统计
 	 */
 	public static function resetStats(): void {
-		static::$meta = array( 'cache' => 'none' );
+		static::$meta = array( 'query_cache' => 'none' );
 	}
 
 	/**
@@ -150,7 +150,7 @@ final class QueryCache {
 	 */
 	private static function recordMeta( string $state, bool $recordMeta ): void {
 		if ( $recordMeta ) {
-			static::$meta = array( 'cache' => $state );
+			static::$meta = array( 'query_cache' => $state );
 		}
 	}
 

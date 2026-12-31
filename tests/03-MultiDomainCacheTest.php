@@ -54,15 +54,15 @@ test( '共享 Redis 时不同域名的缓存正文互不串读', function (): vo
 	$loadB  = static fn (): array => array( 'site' => 'b' );
 
 	$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loadA );
-	assertSame( 'miss', QueryCache::meta()['cache'] );
+	assertSame( 'miss', QueryCache::meta()['query_cache'] );
 
 	useConfig( cacheFixture( 'db_b' ) );
 	$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loadB );
-	assertSame( 'miss', QueryCache::meta()['cache'], '不同域名的缓存前缀不同，不应命中对方正文' );
+	assertSame( 'miss', QueryCache::meta()['query_cache'], '不同域名的缓存前缀不同，不应命中对方正文' );
 
 	useConfig( cacheFixture( 'db_a' ) );
 	$result = $cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loadA );
-	assertSame( 'hit', QueryCache::meta()['cache'], '切回原域名应命中自己的缓存' );
+	assertSame( 'hit', QueryCache::meta()['query_cache'], '切回原域名应命中自己的缓存' );
 	assertSame( 'a', $result['site'] );
 	assertSame( 2, count( Redis::$store ) );
 	assertSame( 1, callsCount( 'connect' ), '共用同一 Redis 时跨域名不重建连接' );
@@ -89,9 +89,9 @@ test( '一个域名失效不影响另一个域名', function (): void {
 
 	useConfig( $configB );
 	$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loadB );
-	assertSame( 'hit', QueryCache::meta()['cache'], 'A 域名失效不应影响 B 域名' );
+	assertSame( 'hit', QueryCache::meta()['query_cache'], 'A 域名失效不应影响 B 域名' );
 
 	useConfig( $configA );
 	$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loadA );
-	assertSame( 'miss', QueryCache::meta()['cache'] );
+	assertSame( 'miss', QueryCache::meta()['query_cache'] );
 } );

@@ -1055,7 +1055,7 @@ test( '前台归档与首页列表走查询缓存，写入后按代际失效', f
 		QueryCache::resetStats();
 		$countSql();
 		$first = $resolver->getPostsForTerm( $term, $postTypes, 10, 1 );
-		assertSame( 'miss', QueryCache::meta()['cache'] );
+		assertSame( 'miss', QueryCache::meta()['query_cache'] );
 		assertSame( array( 'getMultiple', 'get' ), array_slice( $backend->calls, 0, 2 ), '查询缓存先取代际再读正文' );
 		assertContains( 'getMultiple', array_slice( $backend->calls, 2 ), 'meta 预热读持久缓存' );
 		assertSame( 'set', $backend->calls[ count( $backend->calls ) - 1 ], '查询缓存未命中后回填正文' );
@@ -1065,7 +1065,7 @@ test( '前台归档与首页列表走查询缓存，写入后按代际失效', f
 		$countSql();
 		$backendCallsBeforeHit = $backend->calls;
 		$second = $resolver->getPostsForTerm( $term, $postTypes, 10, 1 );
-		assertSame( 'hit', QueryCache::meta()['cache'] );
+		assertSame( 'hit', QueryCache::meta()['query_cache'] );
 		assertSame( $first, $second );
 		assertSame( $sqls, $wpdb->medoo()->queryCount(), '命中缓存不应查库' );
 		assertSame( array( 'getMultiple', 'get' ), array_slice( $backend->calls, count( $backendCallsBeforeHit ) ), '命中缓存只取代际与正文，不触发预热' );
@@ -1073,14 +1073,14 @@ test( '前台归档与首页列表走查询缓存，写入后按代际失效', f
 		QueryCache::resetStats();
 		$countSql();
 		$resolver->getPostsForHome( $postTypes, 10, 1 );
-		assertSame( 'miss', QueryCache::meta()['cache'], '首页与归档按入口名隔离缓存' );
+		assertSame( 'miss', QueryCache::meta()['query_cache'], '首页与归档按入口名隔离缓存' );
 		assertTrue( $wpdb->medoo()->queryCount() > $sqls, '首页未命中应单独查库' );
 
 		Invalidator::invalidate( 'posts' );
 		QueryCache::resetStats();
 		$countSql();
 		$resolver->getPostsForTerm( $term, $postTypes, 10, 1 );
-		assertSame( 'miss', QueryCache::meta()['cache'], '依赖表代际变化后归档缓存失效' );
+		assertSame( 'miss', QueryCache::meta()['query_cache'], '依赖表代际变化后归档缓存失效' );
 		assertTrue( $wpdb->medoo()->queryCount() > $sqls, '失效后应重新查库' );
 	} finally {
 		CacheBackendFactory::setBackend( null );
@@ -1112,18 +1112,18 @@ test( 'pre_query 按 GET type 的改写进缓存键：不同 type 分键，相�
 		$_GET = array( 'type' => 'post' );
 		QueryCache::resetStats();
 		$post = $resolver->getPostsForHome( $postTypes, 10, 1 );
-		assertSame( 'miss', QueryCache::meta()['cache'] );
+		assertSame( 'miss', QueryCache::meta()['query_cache'] );
 
 		$_GET = array( 'type' => 'page' );
 		QueryCache::resetStats();
 		$page = $resolver->getPostsForHome( $postTypes, 10, 1 );
-		assertSame( 'miss', QueryCache::meta()['cache'], 'type 改写进键，不同 type 不共用缓存' );
+		assertSame( 'miss', QueryCache::meta()['query_cache'], 'type 改写进键，不同 type 不共用缓存' );
 		assertNotSame( $post, $page, '两种 type 的查询结果应不同' );
 
 		$_GET = array( 'type' => 'post' );
 		QueryCache::resetStats();
 		$postAgain = $resolver->getPostsForHome( $postTypes, 10, 1 );
-		assertSame( 'hit', QueryCache::meta()['cache'], '同一 type 再次请求应命中自己的缓存' );
+		assertSame( 'hit', QueryCache::meta()['query_cache'], '同一 type 再次请求应命中自己的缓存' );
 		assertSame( $post, $postAgain );
 	} finally {
 		$_GET = $backupGet;
@@ -1147,25 +1147,25 @@ test( '列表缓存含 meta/terms/缩略图快照，首页与归档均恒依赖�
 		// 首页行带 meta / terms / 缩略图快照，六张表任一写入都使缓存失效。
 		QueryCache::resetStats();
 		$resolver->getPostsForHome( $postTypes, 10, 1 );
-		assertSame( 'miss', QueryCache::meta()['cache'] );
+		assertSame( 'miss', QueryCache::meta()['query_cache'] );
 
 		foreach ( $tables as $table ) {
 			Invalidator::invalidate( $table );
 			QueryCache::resetStats();
 			$resolver->getPostsForHome( $postTypes, 10, 1 );
-			assertSame( 'miss', QueryCache::meta()['cache'], '首页缓存含快照，' . $table . ' 写入应失效' );
+			assertSame( 'miss', QueryCache::meta()['query_cache'], '首页缓存含快照，' . $table . ' 写入应失效' );
 		}
 
 		// 归档同理，即便带 tax_query，依赖也不收窄到 term 三表。
 		QueryCache::resetStats();
 		$resolver->getPostsForTerm( $term, $postTypes, 10, 1 );
-		assertSame( 'miss', QueryCache::meta()['cache'] );
+		assertSame( 'miss', QueryCache::meta()['query_cache'] );
 
 		foreach ( $tables as $table ) {
 			Invalidator::invalidate( $table );
 			QueryCache::resetStats();
 			$resolver->getPostsForTerm( $term, $postTypes, 10, 1 );
-			assertSame( 'miss', QueryCache::meta()['cache'], '归档缓存含快照，' . $table . ' 写入应失效' );
+			assertSame( 'miss', QueryCache::meta()['query_cache'], '归档缓存含快照，' . $table . ' 写入应失效' );
 		}
 	} finally {
 		CacheBackendFactory::setBackend( null );
@@ -1183,19 +1183,19 @@ test( '列表缓存恒依赖 postmeta：无 meta_query 时写入也失效', func
 
 		QueryCache::resetStats();
 		$first = $resolver->getPostsForHome( array( 'post' ), 10, 1 );
-		assertSame( 'miss', QueryCache::meta()['cache'] );
+		assertSame( 'miss', QueryCache::meta()['query_cache'] );
 		assertTrue( isset( $first['items'][0]['meta'] ), '列表行应附带 meta 快照' );
 
 		QueryCache::resetStats();
 		$hit = $resolver->getPostsForHome( array( 'post' ), 10, 1 );
-		assertSame( 'hit', QueryCache::meta()['cache'] );
+		assertSame( 'hit', QueryCache::meta()['query_cache'] );
 		assertSame( $first, $hit, '命中缓存应原样返回含快照的结果' );
 
 		// 列表行带 meta 快照，即使本次没有 meta_query，postmeta 写入也应失效。
 		Invalidator::invalidate( 'postmeta' );
 		QueryCache::resetStats();
 		$resolver->getPostsForHome( array( 'post' ), 10, 1 );
-		assertSame( 'miss', QueryCache::meta()['cache'], '无 meta_query 时 postmeta 写入也应失效' );
+		assertSame( 'miss', QueryCache::meta()['query_cache'], '无 meta_query 时 postmeta 写入也应失效' );
 	} finally {
 		CacheBackendFactory::setBackend( null );
 	}

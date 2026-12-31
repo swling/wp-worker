@@ -43,14 +43,21 @@ test( 'RequestState::reset() 清空语言与运行时缓存', static function ()
 	}
 } );
 
-test( 'RequestState::reset() 重置查询统计到初始值', static function (): void {
+test( 'RequestState::reset() 重置查询统计与对象缓存统计到初始值', static function (): void {
 	// 空 tables 走 skipped 分支，不依赖持久化后端即可污染统计。
 	( new QueryCache() )->getOrLoad( array(), 'probe', array(), null, static fn (): array => array() );
-	assertSame( array( 'cache' => 'skipped' ), QueryCache::meta(), '统计已被查询污染' );
+	assertSame( array( 'query_cache' => 'skipped' ), QueryCache::meta(), '统计已被查询污染' );
+
+	ObjectCache::set( 1, array( 'a' => 1 ), 'probe', 300 );
+	$found = false;
+	ObjectCache::get( 1, 'probe', $found );
+	assertSame( 1, ObjectCache::meta()['runtime'], '对象缓存统计已污染' );
 
 	RequestState::reset();
 
-	assertSame( array( 'cache' => 'none' ), QueryCache::meta(), '统计被集中清理重置' );
+	assertSame( array( 'query_cache' => 'none' ), QueryCache::meta(), '统计被集中清理重置' );
+	assertSame( 0, ObjectCache::meta()['runtime'], '对象缓存统计被集中清理重置' );
+	assertSame( array(), ObjectCache::meta( true )['groups'], '对象缓存分组明细被集中清理重置' );
 } );
 
 test( 'RequestState::reset() 清空跨请求的日志上下文', static function (): void {

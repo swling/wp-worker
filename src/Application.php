@@ -5,6 +5,7 @@ namespace App;
 
 use App\Auth\Token;
 use App\Cache\Backend\CacheBackendFactory;
+use App\Cache\ObjectCache;
 use App\Cache\QueryCache;
 use App\DB\Database;
 use App\Frontend\PageRouter;
@@ -224,7 +225,8 @@ final class Application {
 	}
 
 	/**
-	 * 汇总本次请求的耗时（毫秒）；debug 模式额外带上查询条数、具体 SQL 与每条 SQL 的执行耗时。
+	 * 汇总本次请求的耗时（毫秒）、查询缓存状态与对象缓存统计；
+	 * debug 模式额外带上对象缓存分组明细、查询条数、具体 SQL 与每条 SQL 的执行耗时。
 	 *
 	 * @param int $startedAt 请求开始时的 hrtime 纳秒
 	 * @param Database $database 当前请求的数据库连接
@@ -236,6 +238,8 @@ final class Application {
 		);
 
 		$meta = array_merge( $meta, QueryCache::meta() );
+		// 独立键输出：meta.query_cache 只反映查询缓存层，meta.object_cache 涵盖 Row / Rows 等底层缓存。
+		$meta['object_cache'] = ObjectCache::meta( $this->config->debug );
 
 		if ( $this->config->debug ) {
 			$meta['queries'] = $database->queryCount();

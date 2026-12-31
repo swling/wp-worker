@@ -223,7 +223,7 @@ test( '未声明依赖表与未启用 Redis 时不走缓存', function (): void 
 	};
 
 	$cache->getOrLoad( array(), 'App\\Api\\Query\\Posts', array(), 300, $loader );
-	assertSame( 'skipped', QueryCache::meta()['cache'] );
+	assertSame( 'skipped', QueryCache::meta()['query_cache'] );
 	assertSame( 1, $calls );
 	assertSame( array(), Redis::$calls );
 
@@ -233,7 +233,7 @@ test( '未声明依赖表与未启用 Redis 时不走缓存', function (): void 
 	RedisConnection::drop();
 
 	$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', array(), 300, $loader );
-	assertSame( 'off', QueryCache::meta()['cache'] );
+	assertSame( 'off', QueryCache::meta()['query_cache'] );
 	assertSame( 2, $calls );
 	assertSame( array(), Redis::$calls );
 } );
@@ -255,16 +255,16 @@ test( 'TTL 非正数时完全绕过查询缓存', function (): void {
 
 		// 先写一条正常缓存，确认关闭后不会读到旧值。
 		$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loader );
-		assertSame( 'miss', QueryCache::meta()['cache'] );
+		assertSame( 'miss', QueryCache::meta()['query_cache'] );
 		$before = count( $backend->calls );
 
 		$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 0, $loader );
-		assertSame( 'skipped', QueryCache::meta()['cache'] );
+		assertSame( 'skipped', QueryCache::meta()['query_cache'] );
 		assertSame( 2, $calls, 'TTL 为 0 时直接查库，不读旧缓存' );
 		assertSame( $before, count( $backend->calls ), 'TTL 为 0 时不访问后端' );
 
 		$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, -1, $loader );
-		assertSame( 'skipped', QueryCache::meta()['cache'] );
+		assertSame( 'skipped', QueryCache::meta()['query_cache'] );
 		assertSame( 3, $calls );
 
 		// 全局 TTL 为 0 同样关闭；接口显式指定正值仍能读到旧缓存。
@@ -273,11 +273,11 @@ test( 'TTL 非正数时完全绕过查询缓存', function (): void {
 		CacheBackendFactory::configure( Config::fromArray( $values ) );
 
 		$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, null, $loader );
-		assertSame( 'skipped', QueryCache::meta()['cache'] );
+		assertSame( 'skipped', QueryCache::meta()['query_cache'] );
 		assertSame( 4, $calls );
 
 		$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loader );
-		assertSame( 'hit', QueryCache::meta()['cache'], '接口级正值覆盖全局关闭值' );
+		assertSame( 'hit', QueryCache::meta()['query_cache'], '接口级正值覆盖全局关闭值' );
 		assertSame( 4, $calls );
 	} finally {
 		CacheBackendFactory::setBackend( null );
@@ -300,11 +300,11 @@ test( '首次查询回填，第二次命中，不重复查库', function (): voi
 
 	$input = array( 'page' => 1 );
 	$first = $cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loader );
-	assertSame( 'miss', QueryCache::meta()['cache'] );
+	assertSame( 'miss', QueryCache::meta()['query_cache'] );
 	assertSame( 1, $calls );
 
 	$second = $cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loader );
-	assertSame( 'hit', QueryCache::meta()['cache'] );
+	assertSame( 'hit', QueryCache::meta()['query_cache'] );
 	assertSame( 1, $calls, '命中缓存不应再次执行查询' );
 	assertSame( $first, $second );
 } );
@@ -327,12 +327,12 @@ test( '只有依赖表的代际递增会让缓存失效', function (): void {
 
 	RedisConnection::get()->incr( GenerationKeys::table( $config->cachePrefix, 'users' ) );
 	$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loader );
-	assertSame( 'hit', QueryCache::meta()['cache'], '无关表失效不应影响本接口' );
+	assertSame( 'hit', QueryCache::meta()['query_cache'], '无关表失效不应影响本接口' );
 	assertSame( 1, $calls );
 
 	RedisConnection::get()->incr( GenerationKeys::table( $config->cachePrefix, 'posts' ) );
 	$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loader );
-	assertSame( 'miss', QueryCache::meta()['cache'] );
+	assertSame( 'miss', QueryCache::meta()['query_cache'] );
 	assertSame( 2, $calls, '代际变化后应重新查库' );
 } );
 
@@ -350,7 +350,7 @@ test( 'Redis 读写失败时绕过缓存并丢弃共享连接', function (): voi
 	};
 
 	$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', array(), 300, $loader );
-	assertSame( 'unavailable', QueryCache::meta()['cache'] );
+	assertSame( 'unavailable', QueryCache::meta()['query_cache'] );
 	assertSame( 1, $calls );
 	assertSame( 1, callsCount( 'connect' ) );
 
@@ -372,7 +372,7 @@ test( 'Redis 建连失败时直接查库', function (): void {
 	};
 
 	$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', array(), 300, $loader );
-	assertSame( 'unavailable', QueryCache::meta()['cache'] );
+	assertSame( 'unavailable', QueryCache::meta()['query_cache'] );
 	assertSame( 1, $calls );
 } );
 
@@ -452,11 +452,11 @@ test( '查询缓存也走注入的后端', function (): void {
 		$input  = array( 'page' => 1 );
 
 		$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loader );
-		assertSame( 'miss', QueryCache::meta()['cache'] );
+		assertSame( 'miss', QueryCache::meta()['query_cache'] );
 		assertSame( array( 'getMultiple', 'get', 'set' ), $backend->calls );
 
 		$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loader );
-		assertSame( 'hit', QueryCache::meta()['cache'] );
+		assertSame( 'hit', QueryCache::meta()['query_cache'] );
 		assertSame( 1, $calls, '命中缓存不应再次执行查询' );
 		assertSame( array( 'getMultiple', 'get', 'set', 'getMultiple', 'get' ), $backend->calls );
 	} finally {
@@ -482,7 +482,7 @@ test( '查询缓存写入失败时不重复查库', function (): void {
 		$data = $cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', array(), 300, $loader );
 		assertSame( array( 'items' => array( 1 ) ), $data );
 		assertSame( 1, $calls, '写入失败不应重复查库' );
-		assertSame( 'unavailable', QueryCache::meta()['cache'] );
+		assertSame( 'unavailable', QueryCache::meta()['query_cache'] );
 		assertSame( array( 'getMultiple', 'get', 'set' ), $backend->calls );
 	} finally {
 		CacheBackendFactory::setBackend( null );
@@ -614,7 +614,7 @@ test( '代际值异常时查询缓存跳过读写，与行级缓存故障口径�
 		$loader = static fn (): array => array( 'items' => array( 2 ) );
 		$result = $cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', array(), 300, $loader );
 		assertSame( array( 'items' => array( 2 ) ), $result, '代际异常直接查库，不读旧正文' );
-		assertSame( 'unavailable', QueryCache::meta()['cache'] );
+		assertSame( 'unavailable', QueryCache::meta()['query_cache'] );
 		assertSame( array(), array_keys( $backend->calls, 'set', true ), '代际异常不回填缓存' );
 	} finally {
 		CacheBackendFactory::setBackend( null );

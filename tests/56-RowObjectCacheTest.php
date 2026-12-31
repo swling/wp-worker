@@ -674,3 +674,72 @@ test( '多行结果缓存按值排序条件，IN 列表顺序不同命中同一�
 		resetRowObjectCacheState();
 	}
 } );
+
+test( 'meta.object_cache 统计 Row 与 Rows 对象缓存的命中与分组明细', function (): void {
+	$probe = new RowObjectCacheProbe();
+	CacheBackendFactory::setBackend( $probe );
+	useConfig( cacheFixture( 'db_a' ) );
+	rowObjectCacheDb();
+
+	try {
+		$posts = new RowObjectCachePosts();
+		$id    = $posts->insert( array( 'post_title' => 'one', 'post_type' => 'post' ) );
+
+		$posts->get( $id );
+		$posts->get( $id );
+		ObjectCache::setMultiple( array( 7 => array( 'k' => 'v' ) ), 'wkr_post_meta', 300 );
+		ObjectCache::getMultiple( array( 7 ), 'wkr_post_meta' );
+		ObjectCache::getMultiple( array( 8 ), 'wkr_post_meta' );
+
+		$meta = ObjectCache::meta( true );
+		assertSame( 'active', $meta['status'] );
+		assertSame( 2, $meta['runtime'] );
+		assertSame( 0, $meta['backend'] );
+		assertSame( 2, $meta['miss'] );
+		assertSame( 2, $meta['write'] );
+		assertSame( array( 'runtime' => 1, 'backend' => 0, 'miss' => 1, 'write' => 1 ), $meta['groups']['row:posts'] );
+		assertSame( array( 'runtime' => 1, 'backend' => 0, 'miss' => 1, 'write' => 1 ), $meta['groups']['wkr_post_meta'] );
+		assertSame( array( 'status' => 'active', 'runtime' => 2, 'backend' => 0, 'miss' => 2, 'write' => 2 ), ObjectCache::meta() );
+
+		// 新请求统计清零后，重新累计的命中来自持久化后端。
+		resetRowObjectCacheRequest();
+		$posts->get( $id );
+		ObjectCache::getMultiple( array( 7 ), 'wkr_post_meta' );
+
+		$meta = ObjectCache::meta( true );
+		assertSame( 0, $meta['runtime'] );
+		assertSame( 2, $meta['backend'] );
+		assertSame( 0, $meta['miss'] );
+		assertSame( 1, $meta['groups']['row:posts']['backend'] );
+		assertSame( 1, $meta['groups']['wkr_post_meta']['backend'] );
+	} finally {
+		resetRowObjectCacheState();
+	}
+} );
+
+test( 'ObjectCache::meta() 区分持久层关闭与后端异常降级', function (): void {
+	$probe = new RowObjectCacheProbe();
+	$probe->fail = true;
+	CacheBackendFactory::setBackend( $probe );
+	useConfig( cacheFixture( 'db_a' ) );
+
+	try {
+		$found = false;
+		ObjectCache::get( 1, 'probe', $found );
+		assertSame( 'degraded', ObjectCache::meta()['status'] );
+	} finally {
+		resetRowObjectCacheState();
+	}
+
+	$config                    = fixtureConfig();
+	$config['cache']['enabled'] = false;
+	useConfig( Config::fromArray( $config ) );
+
+	try {
+		$found = false;
+		ObjectCache::get( 1, 'probe', $found );
+		assertSame( 'off', ObjectCache::meta()['status'] );
+	} finally {
+		resetRowObjectCacheState();
+	}
+} );

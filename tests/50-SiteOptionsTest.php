@@ -185,7 +185,7 @@ test( 'SiteOptions loadPersistent 一次批量查询并跨请求命中持久缓�
 		SiteOptions::loadPersistent();
 		assertSame( 0, $database->queryCount() );
 		assertSame( 'Radio Hub', SiteOptions::getSiteName() );
-		assertSame( array( 'cache' => 'none' ), QueryCache::meta() );
+		assertSame( array( 'query_cache' => 'none' ), QueryCache::meta() );
 
 		// options 表写后递增代际，下一请求重新批量查询并读到新值。
 		update_option( 'blogname', 'New Hub' );

@@ -21,8 +21,9 @@ use App\Logging\Logger;
  * 请求残留。$force 为 true 时绕过请求内缓存直读后端。后端未启用或 cache.ttl 非正时整个持久层
  * 关闭，对象缓存自动退化为只读写请求内缓存，写后失效由调用方精确 delete / flushGroup 完成。
  * 任一后端操作抛异常时本请求立即降级为仅请求内缓存（$degraded），避免失效失败的键在后续读中
- * 从后端回灌；该状态随 resetRuntime() 清空。
- * setRuntime() / getRuntime() 供 Invalidator 缓存表级代际使用，不碰持久化层。
+ * 从后端回灌；该状态随 resetRuntime() 清空。读写命中统计（$stats）同随 resetRuntime() 清空，
+ * 由 meta() 输出供 Application 写入 meta.object_cache。
+ * setRuntime() / getRuntime() 供 Invalidator 缓存表级代际使用，不碰持久化层，也不计入统计。
  *
  * 键格式：前缀 + obj: + group + : + key，group / key 均做 rawurlencode，避免分隔符冲突。
  * 值格式：整数直接存十进制字符串，其余存 s:serialize(任意值)；整数裸存便于后端
@@ -51,7 +52,24 @@ final class ObjectCache {
 	private static bool $degraded = false;
 
 	/**
-	 * 清空请求内缓存与降级标记；持久化后端不受影响。
+	 * 本请求对象缓存统计，供响应 meta 观察 Row / Rows 等缓存层的命中情况。
+	 *
+	 * runtime 记请求内 L1 命中，backend 记持久化后端命中，miss 记未命中，write 记写入成功次数；
+	 * groups 按缓存组名记同样四项明细，可直接看到 row:表名、select:表名与 Rows 身份组。
+	 * 请求级状态，随 resetRuntime() 清空；setRuntime / getRuntime 的代际值不计入。
+	 *
+	 * @var array<string, mixed>
+	 */
+	private static array $stats = array(
+		'runtime' => 0,
+		'backend' => 0,
+		'miss'    => 0,
+		'write'   => 0,
+		'groups'  => array(),
+	);
+
+	/**
+	 * 清空请求内缓存、降级标记与统计；持久化后端不受影响。
 	 *
 	 * 每请求开头由 Application 调用，worker 下不跨请求残留。
 	 * @return void 无返回值，清空请求级缓存
@@ -59,6 +77,70 @@ final class ObjectCache {
 	public static function resetRuntime(): void {
 		static::$runtime  = array();
 		static::$degraded = false;
+		static::$stats    = array(
+			'runtime' => 0,
+			'backend' => 0,
+			'miss'    => 0,
+			'write'   => 0,
+			'groups'  => array(),
+		);
+	}
+
+	/**
+	 * 返回本请求对象缓存统计，供 Application::buildMeta() 写入 meta.object_cache。
+	 *
+	 * status 取值 active（持久层可用）、off（未启用或 ttl 非正）、degraded（后端异常降级）；
+	 * $withGroups 为 true 时附带各组明细，供 debug 模式排查具体哪张表或哪个组命中。
+	 *
+	 * @param bool $withGroups 是否附带按缓存组拆分的明细。
+	 * @return array<string, mixed> status、runtime、backend、miss、write，以及可选的 groups。
+	 */
+	public static function meta( bool $withGroups = false ): array {
+		$status = 'active';
+
+		if ( static::$degraded ) {
+			$status = 'degraded';
+		} elseif ( static::getPersistentBackend() === null ) {
+			$status = 'off';
+		}
+
+		$meta = array(
+			'status'  => $status,
+			'runtime' => static::$stats['runtime'],
+			'backend' => static::$stats['backend'],
+			'miss'    => static::$stats['miss'],
+			'write'   => static::$stats['write'],
+		);
+
+		if ( $withGroups ) {
+			ksort( static::$stats['groups'] );
+			$meta['groups'] = static::$stats['groups'];
+		}
+
+		return $meta;
+	}
+
+	/**
+	 * 累加一项对象缓存统计，并同步记到对应缓存组。
+	 *
+	 * @param string $group 缓存组名。
+	 * @param string $kind 统计项：runtime / backend / miss / write。
+	 * @param int    $count 累加次数。
+	 * @return void 无返回值。
+	 */
+	private static function recordStat( string $group, string $kind, int $count = 1 ): void {
+		static::$stats[ $kind ] += $count;
+
+		if ( ! isset( static::$stats['groups'][ $group ] ) ) {
+			static::$stats['groups'][ $group ] = array(
+				'runtime' => 0,
+				'backend' => 0,
+				'miss'    => 0,
+				'write'   => 0,
+			);
+		}
+
+		static::$stats['groups'][ $group ][ $kind ] += $count;
 	}
 
 	/**
@@ -105,12 +187,14 @@ final class ObjectCache {
 
 		if ( ! $force && array_key_exists( $name, static::$runtime ) ) {
 			$found = true;
+			static::recordStat( $group, 'runtime' );
 			return static::$runtime[ $name ];
 		}
 
 		$backend = static::getPersistentBackend();
 
 		if ( $backend === null ) {
+			static::recordStat( $group, 'miss' );
 			return false;
 		}
 
@@ -119,16 +203,19 @@ final class ObjectCache {
 		} catch ( CacheBackendException $e ) {
 			static::$degraded = true;
 			Logger::error( 'Object cache read failed: ' . $e->getMessage() );
+			static::recordStat( $group, 'miss' );
 			return false;
 		}
 
 		if ( ! is_string( $payload ) ) {
+			static::recordStat( $group, 'miss' );
 			return false;
 		}
 
 		$value                    = static::decode( $payload );
 		static::$runtime[ $name ] = $value;
 		$found                    = true;
+		static::recordStat( $group, 'backend' );
 
 		return $value;
 	}
@@ -149,6 +236,7 @@ final class ObjectCache {
 
 			if ( array_key_exists( $name, static::$runtime ) ) {
 				$result[ $key ] = static::$runtime[ $name ];
+				static::recordStat( $group, 'runtime' );
 			} else {
 				$result[ $key ]  = false;
 				$misses[ $name ] = $key;
@@ -160,17 +248,15 @@ final class ObjectCache {
 		}
 
 		$backend = static::getPersistentBackend();
+		$values  = array();
 
-		if ( $backend === null ) {
-			return $result;
-		}
-
-		try {
-			$values = $backend->getMultiple( array_keys( $misses ) );
-		} catch ( CacheBackendException $e ) {
-			static::$degraded = true;
-			Logger::error( 'Object cache batch read failed: ' . $e->getMessage() );
-			return $result;
+		if ( $backend !== null ) {
+			try {
+				$values = $backend->getMultiple( array_keys( $misses ) );
+			} catch ( CacheBackendException $e ) {
+				static::$degraded = true;
+				Logger::error( 'Object cache batch read failed: ' . $e->getMessage() );
+			}
 		}
 
 		foreach ( $misses as $name => $key ) {
@@ -180,7 +266,11 @@ final class ObjectCache {
 				$value                    = static::decode( $payload );
 				$result[ $key ]           = $value;
 				static::$runtime[ $name ] = $value;
+				static::recordStat( $group, 'backend' );
+				continue;
 			}
+
+			static::recordStat( $group, 'miss' );
 		}
 
 		return $result;
@@ -218,6 +308,7 @@ final class ObjectCache {
 			}
 
 			static::$runtime[ $name ] = $data;
+			static::recordStat( $group, 'write' );
 			return true;
 		}
 
@@ -227,11 +318,13 @@ final class ObjectCache {
 			static::$degraded = true;
 			Logger::error( 'Object cache write failed: ' . $e->getMessage() );
 			static::$runtime[ $name ] = $data;
+			static::recordStat( $group, 'write' );
 			return true;
 		}
 
 		if ( $result ) {
 			static::$runtime[ $name ] = $data;
+			static::recordStat( $group, 'write' );
 		}
 
 		return $result;
@@ -286,6 +379,8 @@ final class ObjectCache {
 		foreach ( $data as $key => $value ) {
 			static::$runtime[ $names[ $key ] ] = $value;
 		}
+
+		static::recordStat( $group, 'write', count( $data ) );
 
 		return $result;
 	}
