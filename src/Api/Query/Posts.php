@@ -10,7 +10,7 @@ use App\DB\Query\PostsQuery;
 use App\Api\Query\PostsQueryParamsParser;
 use App\Permission\PostQueryPermission;
 use InvalidArgumentException;
-use function wkr_get_permalink;
+use function wkr_get_post_preview_url;
 
 /**
  * GET /api/query/posts
@@ -159,6 +159,7 @@ final class Posts extends QueryApi {
 
 	/**
 	 * 给 items 行补列表展示字段：link 与 term 的 id 别名。
+	 * link 对非公开状态附 ?preview=true，供作者或管理角色在面板点开预览；
 	 * thumbnail / total_views 由 wkr_decorate_post_row() 补好，这里不再改写；
 	 * terms 保持 taxonomy => term 列表的分组结构，交由模板 flatTerms 展平。
 	 *
@@ -166,7 +167,7 @@ final class Posts extends QueryApi {
 	 * @return array<string, mixed> 可直接供展示的 items 行
 	 */
 	private static function buildListRow( array $row ): array {
-		$row['link'] = wkr_get_permalink( $row );
+		$row['link'] = wkr_get_post_preview_url( $row );
 
 		$terms = array();
 

@@ -154,6 +154,23 @@ test( 'query/posts 输出 items 契约，缩略图从 wnd_meta 补齐且 link �
 	assertFalse( array_key_exists( 'post_content', $row ), 'omit_content 开启后不带正文' );
 } );
 
+test( 'query/posts 非公开状态的 link 附 ?preview=true', function (): void {
+	$database = postActionFixture( array( 7 => array( 'author' ) ) );
+	$wpdb     = postsQueryFixture();
+	$medoo    = $wpdb->medoo();
+	$medoo->exec( 'CREATE TABLE wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )' );
+	$medoo->exec( 'CREATE TABLE wp_wnd_attachments ( ID INTEGER PRIMARY KEY, post_id INTEGER, user_id INTEGER, file_path TEXT, attachment_id INTEGER, mime_type TEXT, meta_key TEXT, created_at INTEGER, status INTEGER )' );
+	$medoo->insert( 'posts', array( 'ID' => 201, 'post_author' => 7, 'post_status' => 'publish', 'post_title' => 'Published', 'post_name' => 'published', 'post_date' => '2026-01-01 00:00:00' ) );
+	$medoo->insert( 'posts', array( 'ID' => 202, 'post_author' => 7, 'post_status' => 'pending', 'post_title' => 'Pending', 'post_name' => 'pending', 'post_date' => '2026-01-02 00:00:00' ) );
+
+	$body = queryAction( $database, '/api/query/posts', 7, array( 'context' => 'admin', 'omit_content' => 'true' ) );
+
+	assertSame( 200, $body['status'] );
+	$links = array_column( $body['data']['items'], 'link', 'ID' );
+	assertSame( '/post/201', $links[201], '公开状态用普通详情链接' );
+	assertSame( '/post/202?preview=true', $links[202], '非公开状态用预览链接' );
+} );
+
 test( 'query/posts 缩略图缺 wnd_meta 或附件记录时留空串，不误用其他文章的图', function (): void {
 	$database = postActionFixture( array( 7 => array( 'author' ) ) );
 	$wpdb     = postsQueryFixture();
