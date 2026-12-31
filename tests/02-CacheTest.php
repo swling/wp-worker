@@ -267,18 +267,21 @@ test( 'TTL 非正数时完全绕过查询缓存', function (): void {
 		assertSame( 'skipped', QueryCache::meta()['query_cache'] );
 		assertSame( 3, $calls );
 
-		// 全局 TTL 为 0 同样关闭；接口显式指定正值仍能读到旧缓存。
+		// 全局 TTL 为 0 关闭整个持久层，与 ObjectCache::status 同为 off；接口级正值也不再回灌或读旧缓存。
 		$values                 = fixtureConfig();
 		$values['cache']['ttl'] = 0;
 		CacheBackendFactory::configure( Config::fromArray( $values ) );
 
 		$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, null, $loader );
-		assertSame( 'skipped', QueryCache::meta()['query_cache'] );
+		assertSame( 'off', QueryCache::meta()['query_cache'] );
 		assertSame( 4, $calls );
+		assertSame( 'off', ObjectCache::meta()['status'], '全局 TTL 非正时两个缓存层口径一致' );
+		$before = count( $backend->calls );
 
 		$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', $input, 300, $loader );
-		assertSame( 'hit', QueryCache::meta()['query_cache'], '接口级正值覆盖全局关闭值' );
-		assertSame( 4, $calls );
+		assertSame( 'off', QueryCache::meta()['query_cache'], '全局关闭优先于接口级 TTL' );
+		assertSame( 5, $calls );
+		assertSame( $before, count( $backend->calls ) );
 	} finally {
 		CacheBackendFactory::setBackend( null );
 		useConfig( cacheFixture() );
@@ -350,7 +353,7 @@ test( 'Redis 读写失败时绕过缓存并丢弃共享连接', function (): voi
 	};
 
 	$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', array(), 300, $loader );
-	assertSame( 'unavailable', QueryCache::meta()['query_cache'] );
+	assertSame( 'degraded', QueryCache::meta()['query_cache'] );
 	assertSame( 1, $calls );
 	assertSame( 1, callsCount( 'connect' ) );
 
@@ -372,7 +375,7 @@ test( 'Redis 建连失败时直接查库', function (): void {
 	};
 
 	$cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', array(), 300, $loader );
-	assertSame( 'unavailable', QueryCache::meta()['query_cache'] );
+	assertSame( 'degraded', QueryCache::meta()['query_cache'] );
 	assertSame( 1, $calls );
 } );
 
@@ -482,7 +485,7 @@ test( '查询缓存写入失败时不重复查库', function (): void {
 		$data = $cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', array(), 300, $loader );
 		assertSame( array( 'items' => array( 1 ) ), $data );
 		assertSame( 1, $calls, '写入失败不应重复查库' );
-		assertSame( 'unavailable', QueryCache::meta()['query_cache'] );
+		assertSame( 'degraded', QueryCache::meta()['query_cache'] );
 		assertSame( array( 'getMultiple', 'get', 'set' ), $backend->calls );
 	} finally {
 		CacheBackendFactory::setBackend( null );
@@ -614,7 +617,7 @@ test( '代际值异常时查询缓存跳过读写，与行级缓存故障口径�
 		$loader = static fn (): array => array( 'items' => array( 2 ) );
 		$result = $cache->getOrLoad( array( 'posts' ), 'App\\Api\\Query\\Posts', array(), 300, $loader );
 		assertSame( array( 'items' => array( 2 ) ), $result, '代际异常直接查库，不读旧正文' );
-		assertSame( 'unavailable', QueryCache::meta()['query_cache'] );
+		assertSame( 'degraded', QueryCache::meta()['query_cache'] );
 		assertSame( array(), array_keys( $backend->calls, 'set', true ), '代际异常不回填缓存' );
 	} finally {
 		CacheBackendFactory::setBackend( null );

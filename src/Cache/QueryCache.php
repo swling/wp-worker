@@ -28,12 +28,12 @@ use JsonException;
  */
 final class QueryCache {
 	/**
-	 * 本次请求的查询缓存状态，以 meta.query_cache 随响应输出，与 meta.object_cache 区分。每个值只表达一种情形：
+	 * 本次请求的查询缓存状态，以 meta.query_cache 随响应输出。层状态与 ObjectCache::meta() 的 status 共用同一套口径：
 	 *
+	 * off：持久层关闭（cache.enabled 为 false、扩展缺失或全局 cache.ttl 非正数）；
+	 * degraded：后端已启用但连不上或读写失败，会记错误日志；
+	 * skipped：持久层可用但本接口不缓存（cacheTables() 为空或接口级 cacheTtl() 非正数）；
 	 * none：本请求未走查询缓存层（Action / Endpoint / 单条查询 / Health / 错误响应）；
-	 * skipped：进了缓存层但本接口不缓存（cacheTables() 为空或 TTL 非正数）；
-	 * off：持久化后端未启用；
-	 * unavailable：后端已启用但连不上或读写失败，会记错误日志；
 	 * hit：命中缓存；miss：未命中并已回填。
 	 *
 	 * 请求级状态放在静态属性上，是因为 Application 不持有 QueryCache 实例、却要在
@@ -77,9 +77,17 @@ final class QueryCache {
 	 * @param ?int                              $ttl        本接口的缓存秒数；null 表示使用全局配置，非正数表示关闭。
 	 * @param callable(): array<string, mixed>  $loader     未命中时执行的查询回调，即子类的 query()。
 	 * @param bool                              $recordMeta 是否把本次状态写入响应 meta；内部配置读取传 false。
-	 * @return array<string, mixed> 查询结果；本次状态写入 meta（hit / miss / skipped / off / unavailable）。
+	 * @return array<string, mixed> 查询结果；本次状态写入 meta（hit / miss / skipped / off / degraded）。
 	 */
 	public function getOrLoad( array $tables, string $class, array $queryArgs, ?int $ttl, callable $loader, bool $recordMeta = true ): array {
+		// 与 ObjectCache::getPersistentBackend() 同口径：全局 TTL 非正或后端未启用，持久层整体关闭。
+		$backend = CacheBackendFactory::current();
+
+		if ( CacheBackendFactory::defaultTtl() <= 0 || $backend === null ) {
+			static::recordMeta( 'off', $recordMeta );
+			return $loader();
+		}
+
 		if ( $tables === array() ) {
 			static::recordMeta( 'skipped', $recordMeta );
 			return $loader();
@@ -87,16 +95,9 @@ final class QueryCache {
 
 		$baseTtl = $ttl ?? CacheBackendFactory::defaultTtl();
 
+		// 接口级 TTL 非正数只关闭本接口，持久层仍可用，区别于全局关闭的 off。
 		if ( $baseTtl <= 0 ) {
 			static::recordMeta( 'skipped', $recordMeta );
-			return $loader();
-		}
-
-		// 工厂返回 null 表示未启用；抛 CacheBackendException 表示启用但不可用，两者运维含义不同。
-		$backend = CacheBackendFactory::current();
-
-		if ( $backend === null ) {
-			static::recordMeta( 'off', $recordMeta );
 			return $loader();
 		}
 
@@ -105,7 +106,7 @@ final class QueryCache {
 			$resolved    = array();
 			foreach ( $generations as $name => $value ) {
 				if ( $value === null ) {
-					static::recordMeta( 'unavailable', $recordMeta );
+					static::recordMeta( 'degraded', $recordMeta );
 					return $loader();
 				}
 				$resolved[ $name ] = $value;
@@ -122,7 +123,7 @@ final class QueryCache {
 				}
 			}
 		} catch ( CacheBackendException | JsonException $e ) {
-			static::recordMeta( 'unavailable', $recordMeta );
+			static::recordMeta( 'degraded', $recordMeta );
 			Logger::error( 'Query cache read failed: ' . $e->getMessage() );
 			return $loader();
 		}
@@ -135,7 +136,7 @@ final class QueryCache {
 			$payload = json_encode( $data, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR );
 			$backend->set( $key, $payload, ObjectCache::getTtlWithJitter( $baseTtl ), null );
 		} catch ( CacheBackendException | JsonException $e ) {
-			static::recordMeta( 'unavailable', $recordMeta );
+			static::recordMeta( 'degraded', $recordMeta );
 			Logger::error( 'Query cache write failed: ' . $e->getMessage() );
 		}
 

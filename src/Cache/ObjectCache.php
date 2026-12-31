@@ -89,7 +89,8 @@ final class ObjectCache {
 	/**
 	 * 返回本请求对象缓存统计，供 Application::buildMeta() 写入 meta.object_cache。
 	 *
-	 * status 取值 active（持久层可用）、off（未启用或 ttl 非正）、degraded（后端异常降级）；
+	 * status 与 QueryCache 共用同一套层状态口径：active（持久层可用，QueryCache 进一步用 hit / miss 表达结果）、
+	 * off（未启用或全局 cache.ttl 非正）、degraded（后端异常降级）；
 	 * $withGroups 为 true 时附带各组明细，供 debug 模式排查具体哪张表或哪个组命中。
 	 *
 	 * @param bool $withGroups 是否附带按缓存组拆分的明细。

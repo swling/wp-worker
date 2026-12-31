@@ -12,7 +12,7 @@
 
 - `enabled`：是否启用持久化缓存，本地设为 `true`，模板默认 `false`。
 - `prefix`：键前缀，默认 `wkr:`；实际键名还会追加数据库标识派生的盐。
-- `ttl`：基础生存时间（秒），默认 `300`；设为 `0` 或负数时关闭查询缓存（不读不写，直接查库）。
+- `ttl`：基础生存时间（秒），默认 `300`；设为 `0` 或负数时关闭持久化缓存（查询缓存与对象缓存的持久层都不读写，直接查库）。
 
 Redis 连接参数不在配置里：默认 `127.0.0.1:6379`、空密码、0 号库，写在
 `src/Cache/Backend/RedisConnection.php` 的 `DEFAULT_PARAMS` 中。少数环境需要非默认值时，
@@ -20,8 +20,9 @@ Redis 连接参数不在配置里：默认 `127.0.0.1:6379`、空密码、0 号�
 第二参数是当前 `Config`（`acceptedArgs=2`），返回最终参数；返回非数组时沿用默认值。
 覆盖值参与连接标识计算，因此不同参数会各持一条连接。
 
-改完配置或钩子需重启 worker 才生效。未启用或 Redis 不可用时，查询接口与前台页面照常查库，
-只是不走缓存；接口的 `meta.query_cache` 为 `off`（未启用或扩展缺失）或 `unavailable`（连接失败）。
+改完配置或钩子需重启 worker 才生效。未启用、TTL 非正或 Redis 不可用时，查询接口与前台页面照常查库，
+只是不走缓存；接口的 `meta.query_cache` 与 `meta.object_cache.status` 共用 `off`（未启用、扩展缺失或 TTL 非正）
+或 `degraded`（连接失败）。
 本地具体配置不写入版本库。
 
 ## 2. 缓存键规则
@@ -75,18 +76,17 @@ terms 与缩略图 / 浏览量快照的结果交给模板，未命中才执行 `
 `attachRelatedData()` 并回填。详情页单条查询不走查询缓存。
 
 只有成功返回的数组会被缓存。查不到资源时抛出的 `HttpException` 不写入缓存，
-下次请求仍会重新查库。默认不缓存的接口始终不走查询缓存，响应的 `meta.query_cache`
-为 `none`；进了缓存层但无可缓存表或 TTL 非正数时为 `skipped`。`meta.query_cache` 只反映查询缓存层，
+下次请求仍会重新查库。`meta.query_cache` 与 `meta.object_cache.status` 共用同一套层状态口径，
+`meta.query_cache` 再以请求级结果补充 `none` / `skipped` / `hit` / `miss`：
+
+- `off`：持久层关闭（`cache.enabled` 为 `false`、phpredis 扩展缺失或全局 `cache.ttl` 非正数），两个缓存层一致。
+- `degraded`：Redis 已启用但连不上或读写失败，会记错误日志，两个缓存层一致。
+- `skipped`：持久层可用但本接口不缓存（`cacheTables()` 为空或接口级 `cacheTtl()` 非正数），仅查询缓存有。
+- `none`：本请求未走查询缓存层（Action、Endpoint、单条查询接口、健康检查、详情页、错误响应），仅查询缓存有。
+- `hit`：命中缓存，直接返回正文；`miss`：未命中，查库并回填。仅查询缓存有。
+
+`meta.object_cache.status` 的 `active` 表示持久层可用，对应查询缓存的 `hit` / `miss` 结果；
 Row / Rows 走 ObjectCache 的命中情况另见 `meta.object_cache`。
-
-`meta.query_cache` 用单个值说明本次请求的查询缓存情况，取值固定为六个：
-
-- `none`：本请求未走查询缓存层（Action、Endpoint、单条查询接口、健康检查、详情页、错误响应）。
-- `skipped`：进了缓存层但本接口不缓存（`cacheTables()` 为空或 TTL 非正数）。
-- `off`：Redis 未启用或 phpredis 扩展缺失，配置层面就不走缓存。
-- `unavailable`：Redis 已启用但连不上或读写失败，会记错误日志。
-- `hit`：命中缓存，直接返回正文。
-- `miss`：未命中，查库并回填。
 
 TTL 为基础值加 ±10% 随机抖动，避免大量键同时过期。旧缓存键不主动删除，
 等 TTL 到期自然回收。
@@ -102,7 +102,8 @@ protected function cacheTtl(): ?int {
 ```
 
 返回 `null`（基类默认）表示使用全局值，返回 `0` 或负数则关闭该接口的缓存，
-即使它声明了 `cacheTables()` 也直接查库，不会读到之前写入的旧值。
+即使它声明了 `cacheTables()` 也直接查库，不会读到之前写入的旧值；此时 `meta.query_cache` 为 `skipped`
+（仅本接口关闭），区别于全局 `cache.ttl` 非正时的 `off`（整个持久层关闭，接口级正值也不能覆盖）。
 TTL 不参与缓存键计算，因此调整后旧缓存按原值自然过期、新写入用新值，
 不会让该类缓存整体失效；不需要缓存的单条查询无需覆盖 `cacheTtl()`。
 
@@ -167,7 +168,7 @@ require '/path/to/wp-worker/bootstrap.php';
 
 代价是单行写前要读旧行（优先复用行级缓存）、批量写需 SCAN 整组清空且清空失败时旧条目留待 TTL；TTL 取 `cache.ttl`，非正时由 `ObjectCache` 退化为请求内缓存兜底。性能对比可直接看 debug 模式的 `meta.queries` 与 `meta.duration`。
 
-单次低并发下，主键或索引命中的数据库查询延迟并不输 Redis；但高并发吞吐的瓶颈在 MySQL 连接、SQL 解析与引擎竞争，热行命中精确层只需一次 Redis GET。实测单个 id 查 `posts`（`/api/query/post?id=1`）：开启精确层并发约 4w，直查数据库约 3.5w。因此读多写少的热点表建议开启精确层；该层不计入 `meta.query_cache`（仍为 `skipped` 或 `none`），命中情况看 `meta.object_cache`。
+单次低并发下，主键或索引命中的数据库查询延迟并不输 Redis；但高并发吞吐的瓶颈在 MySQL 连接、SQL 解析与引擎竞争，热行命中精确层只需一次 Redis GET。实测单个 id 查 `posts`（`/api/query/post?id=1`）：开启精确层并发约 4w，直查数据库约 3.5w。因此读多写少的热点表建议开启精确层；该层不计入 `meta.query_cache`（仍为 `skipped` / `none` / `off`），命中情况看 `meta.object_cache`。
 
 ## 8. 验证方式
 
@@ -183,7 +184,7 @@ require '/path/to/wp-worker/bootstrap.php';
 
 单条接口 `/api/query/post?id=1` 的 `meta.query_cache` 始终为 `none`（`QueryCache` 未介入）；若 `posts` 开启了行级精确持久缓存，该请求仍会读写精确层，可在 `meta.object_cache` 看到命中。
 
-`meta.object_cache` 统计本次请求所有经 ObjectCache 的读写（含 Row 的 `row:表名` / `select:表名` 与 Rows 的身份组），字段为 `status`（active / off / degraded）、`runtime`（请求内 L1 命中）、`backend`（持久层命中）、`miss`、`write`；debug 模式额外带 `groups`，按缓存组列出同样四项明细，便于定位具体哪张表或哪个组命中。
+`meta.object_cache` 统计本次请求所有经 ObjectCache 的读写（含 Row 的 `row:表名` / `select:表名` 与 Rows 的身份组），字段为 `status`（active / off / degraded，层状态与 `meta.query_cache` 同口径）、`runtime`（请求内 L1 命中）、`backend`（持久层命中）、`miss`、`write`；debug 模式额外带 `groups`，按缓存组列出同样四项明细，便于定位具体哪张表或哪个组命中。
 
 前台归档 `/category/news` 与首页 `/` 的列表查询复用同一套缓存与失效机制，无需单独失效。
 
@@ -203,4 +204,4 @@ redis-cli --scan --pattern 'wkr:q:*'
 
 代际键每次失效递增；缓存正文键在代际变化后仍会保留到 TTL 到期，属正常现象。
 用 `wkr_redis_connection_params` 把端口改成不可达值再请求，接口应正常返回且
-`meta.query_cache` 为 `unavailable`。
+`meta.query_cache` 为 `degraded`。

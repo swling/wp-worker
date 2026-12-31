@@ -302,7 +302,7 @@ Redis 连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 
 
 `Application::handle()` 每请求开头调 `RequestState::reset()`，其中 `QueryCache::resetStats()` 与 `ObjectCache::resetRuntime()` 分别重置 `meta.query_cache` 与 `meta.object_cache`，不重建连接。缓存命中状态因此不会跨请求残留。
 
-`RedisFactory` 使用 0.2 秒连接与读取超时。`QueryCache::getOrLoad()` 捕获 `RedisException` / `JsonException` 后把 `meta.query_cache` 记为 `unavailable`，`ObjectCache` 捕获 `RedisException` 后返回未命中；两者都调用 `RedisConnection::drop()` 丢弃共享连接，下次使用任一方时重建。Redis 短暂不可用只会让接口退化为无缓存，不会产生 500。
+`RedisFactory` 使用 0.2 秒连接与读取超时。`QueryCache::getOrLoad()` 捕获 `RedisException` / `JsonException` 后把 `meta.query_cache` 记为 `degraded`，`ObjectCache` 捕获 `RedisException` 后标记 `meta.object_cache.status` 为 `degraded` 并返回未命中；两者都调用 `RedisConnection::drop()` 丢弃共享连接，下次使用任一方时重建。Redis 短暂不可用只会让接口退化为无缓存，不会产生 500。
 
 `Invalidator::invalidate()` 面向本机调用方，每次调用建立短连接并在 `finally` 中关闭；它不依赖 `Application` 实例，include `bootstrap.php` 后即可调用。
 
@@ -330,7 +330,7 @@ Redis 连接由 `RedisConnection` 统一持有，`QueryCache` 与 `ObjectCache` 
 - **内存增长与请求上限**：PHP 及第三方库可能泄漏内存。通过 worker 的 `env` 传入 `MAX_REQUESTS`（如 500），脚本达到上限后正常退出，由 FrankenPHP 拉起新 worker。也可使用 Caddyfile 的 `max_requests` 选项，但它是实验性配置。
 - **引擎状态遗留**：FrankenPHP 会重置 `$_GET` / `$_POST` / `$_SERVER` 等超全局变量，但 `$_ENV` 与随机数生成器跨请求保留。每轮结束已清除最近错误、libxml 错误、上次 HTTP 响应头并重新播种。新增代码生成安全敏感值应使用 `random_int()` / `random_bytes()`，不要用 `mt_rand()` / `rand()` / `lcg_value()`。
 - **配置与代码热更新**：worker 模式下 `config.php` 每请求重读，改完立即生效；业务 PHP 文件的修改需要重启 worker 才生效。FPM 模式下每次请求都会重新加载文件，不存在此问题。
-- **Redis 不可用**：worker 侧不会因此 500，查询直接走数据库，`meta.query_cache` 为 `off`（未启用或扩展缺失）或 `unavailable`（连不上 / 读写失败）；缓存未命中期间数据库负载会上升，需监控 Redis 可用性。失效方法写入失败时只记错误日志，旧缓存靠 TTL 自然过期。
+- **Redis 不可用**：worker 侧不会因此 500，查询直接走数据库，`meta.query_cache` 与 `meta.object_cache.status` 共用 `off`（未启用、扩展缺失或全局 `cache.ttl` 非正）与 `degraded`（连不上 / 读写失败）；缓存未命中期间数据库负载会上升，需监控 Redis 可用性。失效方法写入失败时只记错误日志，旧缓存靠 TTL 自然过期。
 - **debug 信息的敏感性**：`config.php` 的 `app.debug` 为 `true` 时响应会带异常消息、SQL 语句和查询条数，生产环境务必保持 `false`。
 
 ## 6. Worker 启动配置
