@@ -8,8 +8,8 @@
  *
  * 与插件的关键差异：
  * - 数据接口改为 wkr_query('post/edit')，返回的是已拆壳的数据对象（无 res.status 层）；
- * - 提交改为结构化分区 { post, meta, term }，不再用 _post_ / _wpmeta_ / _term_ 前缀；
- * - meta / term 的键直接用项目 Schema 声明的 taxonomy 名；层级分类法提交 term_taxonomy_id，
+ * - 提交改为结构化分区 { post, meta, wnd_meta, term }，不再用 _post_ / _wpmeta_ / _meta_ / _term_ 前缀；
+ * - term 的键直接用项目 Schema 声明的 taxonomy 名；层级分类法提交 term_taxonomy_id，
  *   非层级分类法提交 slug（对齐插件原版），与后端按 hierarchical 分流的值格式契约一致。
  *
  * 文件上传：thumbnail-card / file-uploader 调用 wkr_upload_attachment，先从

@@ -163,3 +163,43 @@ test( '恢复副本时副本期间上传的附件迁到原文，原文被顶替�
 	assertSame( array(), ( new WndAttachments() )->select( array( 'post_id' => $revisionId ) ), '副本名下不再留附件' );
 	assertSame( null, ( new Posts() )->get( $revisionId ) );
 } );
+
+test( '恢复副本时不误删 wnd_meta 数字业务子键同值的无关附件', function (): void {
+	$database    = postActionFixture(
+		array( 7 => array( 'author' ), 8 => array( 'editor' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Live', 'post_content' => 'Body', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
+	);
+	$attachments = new AttachmentService();
+	$coverId     = $attachments->createAttachment( 'cover.jpg', 'image/jpeg', 'cover', 101, 7 );
+	$unrelatedId = $attachments->createAttachment( 'unrelated.png', 'image/png', 'other', 202, 7 );
+	update_post_meta( 101, 'wnd_meta', array( 'cover' => $coverId, 'likes' => $unrelatedId ) );
+
+	$created    = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array( 'post' => array( 'ID' => '101', 'post_title' => 'Changed' ) )
+	);
+	$revisionId = (int) $created['data']['ID'];
+
+	$deletedAttachments = array();
+	$cb                 = static function ( array $where ) use ( &$deletedAttachments ): void {
+		$deletedAttachments[] = (int) ( $where['ID'] ?? 0 );
+	};
+	add_action( 'wkr_before_attachment_delete', $cb, 10, 1 );
+	try {
+		$review = postAction(
+			$database,
+			'/api/action/post/update-status',
+			8,
+			array( 'post' => array( 'ID' => (string) $revisionId, 'post_status' => 'publish' ) )
+		);
+	} finally {
+		remove_action( 'wkr_before_attachment_delete', $cb, 10 );
+	}
+
+	assertSame( 200, $review['status'] );
+	assertSame( array( $coverId ), $deletedAttachments, '只删登记在原文名下的被顶替封面' );
+	assertSame( null, ( new WndAttachments() )->get( $coverId ) );
+	assertSame( 202, (int) ( new WndAttachments() )->get( $unrelatedId )['post_id'], '数字业务子键同值的无关附件保留' );
+} );

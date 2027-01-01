@@ -27,7 +27,7 @@ final class PostAttachmentMigrator {
 		$sourceWndMeta   = get_post_meta( $sourcePostId, 'wnd_meta' );
 		$revisionWndMeta = is_array( $revisionMeta['wnd_meta'] ?? null ) ? $revisionMeta['wnd_meta'] : array();
 		if ( is_array( $sourceWndMeta ) ) {
-			static::deleteReplacedCovers( $sourceWndMeta, $revisionWndMeta );
+			static::deleteReplacedCovers( $sourcePostId, $sourceWndMeta, $revisionWndMeta );
 		}
 
 		static::moveRevisionAttachments( $sourcePostId, $revisionId );
@@ -35,27 +35,41 @@ final class PostAttachmentMigrator {
 
 	/**
 	 * 删除原文上已被副本 wnd_meta 顶替或改动的封面附件。
+	 * 只按 WndAttachments 已登记的 post_id + meta_key 判定归属，与公开写接口的附件键保护同口径，
+	 * 避免 wnd_meta 里的数字业务子键碰巧等于某个附件 ID 时误删无关附件。
 	 * 经 AttachmentService 删除，让 wkr_before_attachment_delete 通知存储驱动清远端文件，
 	 * 并对称清理原文 wnd_meta 子键。
 	 *
-	 * @param array<string, mixed> $sourceWndMeta   原文 wnd_meta 子键映射，提供被顶替的旧附件 ID
+	 * @param int                  $sourcePostId    原文 ID，用于查出登记在原文名下的附件归属键
+	 * @param array<string, mixed> $sourceWndMeta   原文 wnd_meta 子键映射，用于核对归属键仍指向登记的附件
 	 * @param array<string, mixed> $revisionWndMeta 副本 wnd_meta 子键映射，用于判定哪些键已被顶替
 	 * @return void 直接写库，供 migrate() 在整组替换 meta 前清理旧附件
 	 */
-	private static function deleteReplacedCovers( array $sourceWndMeta, array $revisionWndMeta ): void {
+	private static function deleteReplacedCovers( int $sourcePostId, array $sourceWndMeta, array $revisionWndMeta ): void {
+		$rows    = ( new WndAttachments() )->select( array( 'post_id' => $sourcePostId ), array( 'ID', 'meta_key' ) );
 		$service = new AttachmentService();
-		foreach ( $sourceWndMeta as $key => $attachmentId ) {
-			if ( ! is_string( $key ) ) {
-				continue;
-			}
-			if ( ! is_numeric( $attachmentId ) || (int) $attachmentId <= 0 ) {
-				continue;
-			}
-			if ( array_key_exists( $key, $revisionWndMeta ) && (string) $revisionWndMeta[ $key ] === (string) $attachmentId ) {
+		foreach ( $rows as $row ) {
+			$key = (string) ( $row['meta_key'] ?? '' );
+			if ( $key === '' ) {
 				continue;
 			}
 
-			$service->deleteAttachment( (int) $attachmentId );
+			$attachmentId = (int) ( $row['ID'] ?? 0 );
+			if ( $attachmentId <= 0 ) {
+				continue;
+			}
+
+			$sourceValue = $sourceWndMeta[ $key ] ?? null;
+			if ( ! is_scalar( $sourceValue ) || (string) $sourceValue !== (string) $attachmentId ) {
+				continue;
+			}
+
+			$revisionValue = $revisionWndMeta[ $key ] ?? null;
+			if ( is_scalar( $revisionValue ) && (string) $revisionValue === (string) $attachmentId ) {
+				continue;
+			}
+
+			$service->deleteAttachment( $attachmentId );
 		}
 	}
 

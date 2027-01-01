@@ -19,7 +19,7 @@ use RuntimeException;
 use function __;
 
 /**
- * 文章写入服务：编排主表、postmeta 与 term 关联的事务写入，以及草稿、修订流程。
+ * 文章写入服务：编排主表、独立 meta、wnd_meta 与 term 关联的事务写入，以及草稿、修订流程。
  *
  * 只接收 PostWriteData 值对象，不判权限、不做流程控制（status / 发布判定在动作层）、
  * 不组 HTTP 响应；实体不存在抛 ServiceException（预期业务裁决），写入失败抛 RuntimeException，
@@ -42,13 +42,13 @@ final class PostService extends AbstractService {
 	);
 
 	/**
-	 * 新建文章及其 meta、term 关联。
+	 * 新建文章及其独立 meta、wnd_meta 与 term 关联。
 	 *
-	 * @param PostWriteData $data post 字段，meta 与 term_ids / terms 为可选属性
+	 * @param PostWriteData $data post 字段，meta / wnd_meta 与 term_ids / terms 为可选属性
 	 * @return int 新文章 ID
 	 */
 	public function create( PostWriteData $data ): int {
-		// 主表、meta 与 term 在同一事务里写，附属数据失败时一并回滚主表。
+		// 主表与全部附属分区在同一事务里写，附属数据失败时一并回滚主表。
 		return $this->runInTransaction( function () use ( $data ): int {
 			// 补默认值后校验必填项，标题为空直接拒绝。
 			$postData = $this->normalizePostData( $data, true );
@@ -171,7 +171,7 @@ final class PostService extends AbstractService {
 	}
 
 	/**
-	 * 更新文章核心列；meta 与 term 只在传入对应键时改写。
+	 * 更新文章核心列；附属分区只在传入对应键时改写。
 	 *
 	 * @param int           $postId   文章 ID
 	 * @param PostWriteData $data     待更新字段
@@ -180,7 +180,7 @@ final class PostService extends AbstractService {
 	 * @return int posts 表受影响行数
 	 */
 	public function update( int $postId, PostWriteData $data, ?array $existing = null ): int {
-		// 主表与 meta / term 在同一事务里写，附属数据失败时一并回滚主表。
+		// 主表与全部附属分区在同一事务里写，附属数据失败时一并回滚主表。
 		return $this->runInTransaction( function () use ( $postId, $data, $existing ): int {
 			// 原文可由调用方带入复用，缺省时自查，避免同一请求重复查询。
 			$posts    = new Posts();
@@ -280,7 +280,7 @@ final class PostService extends AbstractService {
 	 * 副本的作者沿用原文，保证对象级 edit_post 判断与原文一致。
 	 *
 	 * @param int           $sourcePostId 原文 ID
-	 * @param PostWriteData $data         待写入的正文与 meta / term
+	 * @param PostWriteData $data         待写入的正文与附属分区
 	 * @param ?array        $existing     调用方已读出的原文行，避免重复查询
 	 * @return int revision ID
 	 */

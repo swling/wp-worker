@@ -14,7 +14,7 @@ use function __;
  *
  * 删除文章：权限在框架的 checkAccess 阶段交 PPC 裁决，execute 只做写入。
  * 请求体带 post.ID：无效 ID 400、他人内容 403；缺 ID 由 validate 抛 422。
- * 实际删除及其 meta、term 关联清理由 PostService 完成。
+ * 实际删除及其全部归属数据清理由 PostService 完成。
  */
 final class Delete extends ActionApiPost {
 	// 删除动作按 IP 限流防刷；部署可用 wkr_rate_limit_params 按类名调整。

@@ -14,7 +14,7 @@ use function __;
  * post 写动作基类：只承载三个动作共用的身份、目标文章与请求分区。
  *
  * 共用能力：
- * - 解析请求体的结构化分区（post / meta / term），Service 只接收已解析的输入；
+ * - 解析请求体的结构化分区（post / meta / wnd_meta / term），Service 只接收已解析的输入；
  * - 读取目标文章记为属性，权限判断与 Service 更新共用同一份行，不重复查库。
  *
  * 权限策略统一由 App\Permission\PostPermissionController 裁决：新建、编辑、更新、

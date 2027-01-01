@@ -10,7 +10,7 @@ use InvalidArgumentException;
 use function __;
 
 /**
- * 文章写入数据：post 核心列、meta 与 term 分区的强类型载体。
+ * 文章写入数据：post 核心列、独立 meta、wnd_meta 与 term 分区的强类型载体。
  *
  * 替代过去在动作层与 Service 之间传递的扁平混合数组。列名与分区键在此各自成为
  * 带类型的 readonly 属性，构造时按白名单校验，拼错键立即抛 InvalidArgumentException，

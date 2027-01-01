@@ -19,7 +19,7 @@ use function wkr_get_post_preview_url;
  *
  * 新增或更新文章的统一写动作（对齐 Wnd_Insert_Post）：请求体带 post.ID 即更新，否则新建。
  * checkAccess 阶段经 PPC 裁决权限并装载原文；validate 只校验字段、算出写入状态与待审策略；
- * execute 只按结果转交 PostService 写入正文、meta 与 term，不再判断权限。
+ * execute 只按结果转交 PostService 写入正文与 meta / wnd_meta / term 分区，不再判断权限。
  */
 final class Insert extends ActionApiPost {
 	/** 允许请求写入的 post 核心列；作者、密码、排序等管理列由服务端决定。 */

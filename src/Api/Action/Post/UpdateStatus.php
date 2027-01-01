@@ -14,7 +14,7 @@ use function __;
 /**
  * POST /api/action/post/update-status
  *
- * 只改 post_status 的单点动作，作为审核流转的入口：不触碰正文、meta 与 term。
+ * 只改 post_status 的单点动作，作为审核流转的入口：不触碰正文与附属分区。
  * 请求体沿用 post 分区 { post: { ID, post_status } }；权限在 checkAccess 阶段由 PPC 按
  * 内容类型裁决，execute 只转交 PostService 改状态。删除仍走 post/delete。
  */
