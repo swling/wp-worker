@@ -29,7 +29,7 @@
 					<span>{{ i18n.ban }}</span>
 				</label>
 				<label class="status-option">
-					<input type="radio" name="user_status" value="ok" v-model="selected">
+					<input type="radio" name="user_status" value="active" v-model="selected">
 					<span>{{ i18n.unban }}</span>
 				</label>
 			</div>
@@ -56,7 +56,7 @@
 		data() {
 			return {
 				userId: seed.user_id || 0,
-				selected: seed.current_status || 'ok',
+				selected: seed.current_status || 'active',
 				i18n: seed.i18n || {},
 				busy: false,
 				error: '',

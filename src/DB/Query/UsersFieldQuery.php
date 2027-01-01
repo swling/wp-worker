@@ -63,6 +63,10 @@ final class UsersFieldQuery {
 			}
 		}
 
+		if ( isset( $args['user_status'] ) ) {
+			$where[] = $this->intCondition( 'user_status', $args['user_status'] );
+		}
+
 		$search = $args['s'] ?? '';
 
 		if ( $search !== '' ) {

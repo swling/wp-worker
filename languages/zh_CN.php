@@ -16,6 +16,7 @@ return array(
 	'All Attachments'                  => '全部附件',
 	'All Posts'                        => '全部文章',
 	'Account'                          => '账号',
+	'Account is banned'                => '账号已被封禁，请联系管理员',
 	'Attachments'                      => '附件',
 	'Audio'                            => '音频',
 	'Auto-draft'                       => '自动草稿',

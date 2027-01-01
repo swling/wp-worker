@@ -69,7 +69,8 @@ test( '未声明状态列的表不触发状态迁移', function (): void {
 
 	add_action( 'wkr_user_status_changed', $cb );
 	try {
-		$users = new Users();
+		// Users 已声明 user_status 为状态列，这里显式清空以覆盖声明，验证未声明时的行为。
+		$users = new Users( array( 'statusColumn' => '' ) );
 		$id    = $users->insert( array( 'user_login' => 'alice' ) );
 		$users->update( array( 'user_status' => 1 ), array( 'ID' => $id ) );
 

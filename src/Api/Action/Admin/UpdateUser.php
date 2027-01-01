@@ -18,7 +18,7 @@ use App\Service\UserService;
  */
 final class UpdateUser extends ActionApiUserAdmin {
 	/** @var array<int, string> 可更新的用户列，登录名不在其中 */
-	private const WRITABLE_FIELDS = array( 'user_url', 'display_name', 'user_nicename', 'user_status', 'password', 'meta' );
+	private const WRITABLE_FIELDS = array( 'user_url', 'display_name', 'user_nicename', 'password', 'meta' );
 
 	/** @var int 目标用户 ID */
 	private int $id = 0;

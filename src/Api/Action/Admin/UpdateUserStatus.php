@@ -11,7 +11,7 @@ use App\Service\UserService;
 /**
  * POST /api/action/admin/update-user-status
  *
- * 封禁 / 解封用户：请求体 { user: { ID, status } }，status 取 banned / ok。
+ * 封禁 / 解封用户：请求体 { user: { ID, status } }，status 取 banned / active。
  * 权限由管理员动作基类裁决，业务规则由 UserService 裁决，execute 只转交并转换错误码。
  */
 final class UpdateUserStatus extends ActionApiUserAdmin {
@@ -35,8 +35,8 @@ final class UpdateUserStatus extends ActionApiUserAdmin {
 		}
 
 		$status = $this->getTextField( $fields, 'status' );
-		if ( $status !== 'banned' && $status !== 'ok' ) {
-			throw HttpException::validationError( array( 'status' => 'status must be banned or ok' ) );
+		if ( $status !== 'banned' && $status !== 'active' ) {
+			throw HttpException::validationError( array( 'status' => 'status must be banned or active' ) );
 		}
 
 		$this->id     = $id;

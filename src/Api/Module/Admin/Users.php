@@ -91,17 +91,17 @@ final class Users extends ModuleApiVue {
 	}
 
 	/**
-	 * 状态筛选组：全部不传参，已封禁传 _meta_status=banned。
+	 * 状态筛选组：全部不传参，已封禁传 status=banned。
 	 * @return array<string, mixed>
 	 */
 	private static function buildStatusTab(): array {
 		return array(
 			'label'   => __( 'Status', 'wkr' ),
-			'key'     => '_meta_status',
+			'key'     => 'status',
 			'options' => array(
 				__( 'All', 'wkr' )     => '',
 				__( 'Banned', 'wkr' )  => 'banned',
-				__( 'Active', 'wkr' )  => 'ok',
+				__( 'Active', 'wkr' )  => 'active',
 			),
 		);
 	}

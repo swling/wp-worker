@@ -17,7 +17,7 @@ use App\Service\UserService;
  */
 final class InsertUser extends ActionApiUserAdmin {
 	/** @var array<int, string> 可选核心列与凭据字段，登录名与角色单独处理 */
-	private const WRITABLE_FIELDS = array( 'user_email', 'user_url', 'display_name', 'user_nicename', 'user_status', 'password', 'meta' );
+	private const WRITABLE_FIELDS = array( 'user_email', 'user_url', 'display_name', 'user_nicename', 'password', 'meta' );
 
 	/** @var array<string, mixed> 待创建用户字段，交 UserService */
 	private array $data = array();

@@ -7,6 +7,7 @@ use App\Api\Query\UsersQueryParamsParser;
 use App\Api\QueryApi;
 use App\Auth\CapabilityMap;
 use App\DB\Query\UsersQuery;
+use App\DB\Table\Users as UsersTable;
 use App\DB\Table\WndUsers;
 use App\Http\HttpException;
 use App\Http\Request;
@@ -23,7 +24,7 @@ use function is_user_logged_in;
  *
  * 排序扩展：post_count / login_count / last_login 走解析器白名单，
  * 排序表达式与 JOIN 由 UsersQuery 按逻辑名处理。
- * 筛选扩展：role 走 {prefix}capabilities 的 LIKE 条款，status 走 status meta。
+ * 筛选扩展：role 走 {prefix}capabilities 的 LIKE 条款，status 走 users.user_status 列。
  */
 final class Users extends QueryApi {
 	/** 多行列表查询，显式开启查询缓存。 */
@@ -61,7 +62,7 @@ final class Users extends QueryApi {
 
 	/**
 	 * 参数解析：公开参数交给 UsersQueryParamsParser（带管理端排序映射），
-	 * 再追加 role / status 两个 meta_query 条款。
+	 * 再追加 role 的 meta_query 与 status 的 user_status 列条件。
 	 *
 	 * @param Request $request 当前请求
 	 * @return void 无返回值，参数非法抛 400
@@ -77,7 +78,7 @@ final class Users extends QueryApi {
 		}
 
 		$role   = $request->getQueryString( 'role' );
-		$status = $request->getQueryString( '_meta_status' );
+		$status = $request->getQueryString( 'status' );
 
 		if ( $role !== null && $role !== '' ) {
 			if ( ! CapabilityMap::hasRole( $role ) ) {
@@ -93,7 +94,11 @@ final class Users extends QueryApi {
 		}
 
 		if ( $status !== null && $status !== '' ) {
-			$args['meta_query'][] = array( 'key' => 'status', 'value' => $status, 'compare' => '=' );
+			if ( ! in_array( $status, array( 'banned', 'active' ), true ) ) {
+				throw HttpException::badRequest( 'invalid_query', 'status is not allowed' );
+			}
+
+			$args['user_status'] = UsersTable::statusCodeFromName( $status );
 		}
 
 		$this->queryArgs = array(
@@ -181,7 +186,8 @@ final class Users extends QueryApi {
 
 		foreach ( $rows as &$row ) {
 			$row['roles']  = $this->rolesFromMeta( $row['meta'] ?? array(), $capKey );
-			$row['status'] = $this->statusFromMeta( $row['meta'] ?? array() );
+			$row['status'] = UsersTable::statusNameFromCode( (int) ( $row['user_status'] ?? UsersTable::STATUS_ACTIVE ) );
+			unset( $row['user_status'] );
 
 			$id            = (int) $row['ID'];
 			$row['wnd_user'] = $byUser[ $id ] ?? array(
@@ -219,17 +225,5 @@ final class Users extends QueryApi {
 		}
 
 		return $roles;
-	}
-
-	/**
-	 * 从 status meta 读取封禁状态，未设置视为 ok。
-	 *
-	 * @param array<string, mixed> $meta user meta 映射
-	 * @return string 状态值
-	 */
-	private function statusFromMeta( array $meta ): string {
-		$status = $meta['status'] ?? 'ok';
-
-		return is_string( $status ) && $status !== '' ? $status : 'ok';
 	}
 }

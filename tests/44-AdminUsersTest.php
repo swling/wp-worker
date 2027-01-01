@@ -47,7 +47,8 @@ function adminUsersFixture(): array {
 	$medoo->exec( 'CREATE TABLE wp_users (
 		ID INTEGER PRIMARY KEY, user_login TEXT DEFAULT "", user_nicename TEXT DEFAULT "",
 		user_email TEXT DEFAULT "", user_url TEXT DEFAULT "", user_registered TEXT DEFAULT "",
-		user_pass TEXT DEFAULT "", user_activation_key TEXT DEFAULT "", display_name TEXT DEFAULT ""
+		user_pass TEXT DEFAULT "", user_activation_key TEXT DEFAULT "", user_status INTEGER DEFAULT 0,
+		display_name TEXT DEFAULT ""
 	)' );
 	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
 	$medoo->exec( 'CREATE TABLE wp_wnd_users (
@@ -61,7 +62,7 @@ function adminUsersFixture(): array {
 	$users = array(
 		array( 'ID' => 90, 'user_login' => 'root', 'user_email' => 'root@example.com', 'user_registered' => '2026-01-01 00:00:00', 'display_name' => 'Root' ),
 		array( 'ID' => 7, 'user_login' => 'alice', 'user_email' => 'alice@example.com', 'user_registered' => '2026-03-01 00:00:00', 'display_name' => 'Alice' ),
-		array( 'ID' => 8, 'user_login' => 'bob', 'user_email' => 'bob@example.com', 'user_registered' => '2026-02-02 00:00:00', 'display_name' => 'Bob' ),
+		array( 'ID' => 8, 'user_login' => 'bob', 'user_email' => 'bob@example.com', 'user_registered' => '2026-02-02 00:00:00', 'user_status' => 1, 'display_name' => 'Bob' ),
 		array( 'ID' => 9, 'user_login' => 'carol', 'user_email' => 'carol@example.com', 'user_registered' => '2026-04-01 00:00:00', 'display_name' => 'Carol' ),
 	);
 	foreach ( $users as $user ) {
@@ -72,7 +73,6 @@ function adminUsersFixture(): array {
 		array( 90, 'wp_capabilities', array( 'administrator' => true ) ),
 		array( 7, 'wp_capabilities', array( 'author' => true ) ),
 		array( 8, 'wp_capabilities', array( 'editor' => true ) ),
-		array( 8, 'status', 'banned' ),
 		array( 9, 'wp_capabilities', array( 'author' => true ) ),
 	);
 	foreach ( $metas as $meta ) {
@@ -205,7 +205,7 @@ test( 'admin/users 查询：管理员拿到角色、状态与统计，meta 不�
 	}
 	assertTrue( is_array( $alice ) );
 	assertSame( array( 'author' ), $alice['roles'] );
-	assertSame( 'ok', $alice['status'] );
+	assertSame( 'active', $alice['status'] );
 	assertSame( '88.50', $alice['wnd_user']['balance'] );
 	assertSame( 12, $alice['wnd_user']['login_count'] );
 	assertSame( 1700000000, $alice['wnd_user']['last_login'] );
@@ -244,11 +244,17 @@ test( 'admin/users 查询：role 与状态筛选', static function (): void {
 	$authors = adminUsersQuery( $fixture, array( 'role' => 'author' ) );
 	assertSame( array( 9, 7 ), array_map( static fn ( array $r ): int => (int) $r['ID'], $authors['data']['items'] ) );
 
-	$banned = adminUsersQuery( $fixture, array( '_meta_status' => 'banned' ) );
+	$banned = adminUsersQuery( $fixture, array( 'status' => 'banned' ) );
 	assertSame( array( 8 ), array_map( static fn ( array $r ): int => (int) $r['ID'], $banned['data']['items'] ) );
+
+	$active = adminUsersQuery( $fixture, array( 'status' => 'active' ) );
+	assertSame( array( 90, 9, 7 ), array_map( static fn ( array $r ): int => (int) $r['ID'], $active['data']['items'] ) );
 
 	$badRole = adminUsersQuery( $fixture, array( 'role' => 'unknown' ) );
 	assertSame( 400, $badRole['status'] );
+
+	$badStatus = adminUsersQuery( $fixture, array( 'status' => 'weird' ) );
+	assertSame( 400, $badStatus['status'] );
 } );
 
 test( 'admin/users 查询：按文章数/登录次数/最近登录排序', static function (): void {
@@ -291,6 +297,7 @@ test( 'Users 模块：多级路径、模板、菜单与鉴权', static function 
 	assertTrue( str_contains( $body, '"status":200' ) );
 	assertTrue( str_contains( $body, 'vue-users-app' ) );
 	assertTrue( str_contains( $body, "wkr_query('admin/users'" ) );
+	assertTrue( str_contains( $body, '\\"key\\":\\"status\\"' ), '状态筛选键需与查询参数的 status 一致' );
 	assertTrue( str_contains( $body, "ajax_modal('admin/user-status-form'" ) );
 
 	$statusBody = adminUsersApiBody( $fixture, '/api/module/admin/user-status-form', array( 'user_id' => 8 ) );
@@ -300,7 +307,7 @@ test( 'Users 模块：多级路径、模板、菜单与鉴权', static function 
 	assertTrue( str_contains( $statusEnvelope['data']['structure'], '"current_status":"banned"' ) );
 } );
 
-test( 'action/admin/update-user-status：封禁/解封写 status meta 并拒绝封禁管理员', static function (): void {
+test( 'action/admin/update-user-status：封禁/解封写 users.user_status 列并拒绝封禁管理员', static function (): void {
 	$fixture = adminUsersFixture();
 
 	$post = static function ( array $fixture, int $asUserId, array $user ): array {
@@ -339,11 +346,12 @@ test( 'action/admin/update-user-status：封禁/解封写 status meta 并拒绝�
 
 	$ban = $post( $fixture, 90, array( 'user' => array( 'ID' => 7, 'status' => 'banned' ) ) );
 	assertSame( 200, $ban['status'] );
-	assertSame( 'banned', $fixture[2]->medoo()->get( 'usermeta', 'meta_value', array( 'user_id' => 7, 'meta_key' => 'status' ) ) );
+	assertSame( 1, (int) $fixture[2]->medoo()->get( 'users', 'user_status', array( 'ID' => 7 ) ) );
+	assertSame( null, $fixture[2]->medoo()->get( 'usermeta', 'umeta_id', array( 'user_id' => 7, 'meta_key' => 'status' ) ) );
 
-	$unban = $post( $fixture, 90, array( 'user' => array( 'ID' => 7, 'status' => 'ok' ) ) );
+	$unban = $post( $fixture, 90, array( 'user' => array( 'ID' => 7, 'status' => 'active' ) ) );
 	assertSame( 200, $unban['status'] );
-	assertSame( 'ok', $fixture[2]->medoo()->get( 'usermeta', 'meta_value', array( 'user_id' => 7, 'meta_key' => 'status' ) ) );
+	assertSame( 0, (int) $fixture[2]->medoo()->get( 'users', 'user_status', array( 'ID' => 7 ) ) );
 
 	$self = $post( $fixture, 90, array( 'user' => array( 'ID' => 90, 'status' => 'banned' ) ) );
 	assertSame( 400, $self['status'] );

@@ -597,6 +597,9 @@ test( 'attachment/delete 权限：匿名 401、他人附件 403、管理者（�
 		'meta_key'  => 'file',
 	) );
 	$editorFileId = (int) $medoo->id();
+	foreach ( array( 8, 9, 10 ) as $userId ) {
+		$medoo->insert( 'users', array( 'ID' => $userId ) );
+	}
 	$medoo->insert( 'usermeta', array( 'user_id' => 8, 'meta_key' => 'wp_capabilities', 'meta_value' => serialize( array( 'author' => true ) ) ) );
 	$medoo->insert( 'usermeta', array( 'user_id' => 9, 'meta_key' => 'wp_capabilities', 'meta_value' => serialize( array( 'administrator' => true ) ) ) );
 	$medoo->insert( 'usermeta', array( 'user_id' => 10, 'meta_key' => 'wp_capabilities', 'meta_value' => serialize( array( 'editor' => true ) ) ) );

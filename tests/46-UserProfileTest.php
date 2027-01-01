@@ -227,7 +227,7 @@ test( '资料更新：夹带特权字段与任意 meta 键一律忽略', functio
 				'user_email'      => 'hijack@example.com',
 				'user_pass'       => 'hacked',
 				'wp_capabilities' => array( 'administrator' => true ),
-				'status'          => 'ok',
+				'status'          => 'active',
 				'avatar'          => 999,
 			),
 		)

@@ -13,6 +13,7 @@ use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
 use App\DB\Table\WndAuths;
 use App\DB\Table\Wpdb;
+use App\Http\HttpException;
 use App\SiteOptions;
 use App\Service\PostService;
 use App\Service\PostWriteData;
@@ -647,6 +648,21 @@ test( 'SocialLogin 经 UserService 建用户并写齐角色与头像', function 
 
 	assertSame( $userId, SocialLogin::login( 'google', array( 'open_id' => 'g-123' ) ) );
 	assertSame( 1, ( new Users() )->count() );
+} );
+
+test( 'SocialLogin 拒绝已封禁绑定用户登录，避免第三方入口绕过封禁', function (): void {
+	serviceFixture();
+
+	$userId = SocialLogin::login( 'google', array( 'open_id' => 'g-ban' ) );
+	( new Users() )->update( array( 'user_status' => 1 ), array( 'ID' => $userId ) );
+
+	try {
+		SocialLogin::login( 'google', array( 'open_id' => 'g-ban' ) );
+		assertTrue( false, '封禁用户应抛 403' );
+	} catch ( HttpException $e ) {
+		assertSame( 403, $e->status );
+		assertSame( 'user_banned', $e->errorCode );
+	}
 } );
 
 test( 'SocialLogin 按 default_role 设定新建用户角色与等级', function (): void {

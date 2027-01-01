@@ -50,6 +50,7 @@ final class UsersQuery extends AbstractQuery {
 		'user_email',
 		'user_url',
 		'user_registered',
+		'user_status',
 		'display_name',
 	);
 

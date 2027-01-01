@@ -67,11 +67,12 @@ function postActionFixture( array $rolesByUser, array $seedPosts = array() ): Da
 	$medoo->exec( 'CREATE TABLE wp_terms ( term_id INTEGER PRIMARY KEY, name TEXT, slug TEXT )' );
 	$medoo->exec( 'CREATE TABLE wp_term_taxonomy ( term_taxonomy_id INTEGER PRIMARY KEY, term_id INTEGER, taxonomy TEXT, description TEXT DEFAULT "", parent INTEGER DEFAULT 0, count INTEGER DEFAULT 0 )' );
 	$medoo->exec( 'CREATE TABLE wp_term_relationships ( object_id INTEGER, term_taxonomy_id INTEGER, PRIMARY KEY ( object_id, term_taxonomy_id ) )' );
-	$medoo->exec( 'CREATE TABLE wp_users ( ID INTEGER PRIMARY KEY, user_login TEXT, user_pass TEXT DEFAULT "", user_email TEXT DEFAULT "" )' );
+	$medoo->exec( 'CREATE TABLE wp_users ( ID INTEGER PRIMARY KEY, user_login TEXT, user_pass TEXT DEFAULT "", user_email TEXT DEFAULT "", user_status INTEGER DEFAULT 0 )' );
 	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
 	$medoo->exec( 'CREATE TABLE IF NOT EXISTS wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )' );
 
 	foreach ( $rolesByUser as $userId => $roles ) {
+		$medoo->insert( 'users', array( 'ID' => $userId ) );
 		$caps = array();
 		foreach ( $roles as $role ) {
 			$caps[ $role ] = true;

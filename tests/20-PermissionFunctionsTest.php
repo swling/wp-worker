@@ -29,9 +29,11 @@ function permissionFunctionFixture( array $roles ): array {
 
 	$database = new Database( $config );
 	$medoo    = $database->connection();
+	$medoo->exec( 'CREATE TABLE wp_users ( ID INTEGER PRIMARY KEY, user_status INTEGER DEFAULT 0 )' );
 	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
 	$medoo->exec( 'CREATE TABLE wp_options ( option_id INTEGER PRIMARY KEY AUTOINCREMENT, option_name TEXT, option_value TEXT, autoload TEXT )' );
 	$GLOBALS['wpdb'] = new Wpdb( $medoo, 'wp_', 'utf8mb4' );
+	$medoo->insert( 'users', array( 'ID' => 7 ) );
 	resetCacheState();
 
 	$caps = array();
@@ -193,9 +195,11 @@ function permissionUsersFixture( array $rolesByUser ): Database {
 
 	$database = new Database( $config );
 	$medoo    = $database->connection();
+	$medoo->exec( 'CREATE TABLE wp_users ( ID INTEGER PRIMARY KEY, user_status INTEGER DEFAULT 0 )' );
 	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
 
 	foreach ( $rolesByUser as $userId => $roles ) {
+		$medoo->insert( 'users', array( 'ID' => $userId ) );
 		$caps = array();
 		foreach ( $roles as $role ) {
 			$caps[ $role ] = true;

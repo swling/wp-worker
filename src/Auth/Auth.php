@@ -15,10 +15,10 @@ use function get_user_meta;
 /**
  * 登录与 WP 用户鉴权。
  *
- * 只做与 WordPress 用户表相关的事：按用户名/邮箱/手机号查用户校验密码、按 ID 读
- * usermeta 的 capabilities 得到角色，以及鉴权失败的 401 / 403。手机号经 wnd_auths
- * 的 phone 绑定反查 user_id，口径与 wnd-frontend 一致；令牌的签发、校验与续签
- * 全部交给 Token，本类只从它拿到用户 ID。
+ * 只做与 WordPress 用户表相关的事：按用户名/邮箱/手机号查用户、判 user_status 封禁并
+ * 校验密码、按 ID 读 usermeta 的 capabilities 得到角色，以及鉴权失败的 401 / 403。
+ * 手机号经 wnd_auths 的 phone 绑定反查 user_id，口径与 wnd-frontend 一致；令牌的签发、
+ * 校验与续签全部交给 Token，本类只从它拿到用户 ID。
  */
 final class Auth {
 	private static string $capabilitiesKey = 'wp_capabilities';
@@ -54,14 +54,20 @@ final class Auth {
 
 	/**
 	 * 按 ID 取指定用户的身份，供权限函数判断非当前用户。
-	 * 走 get_user_meta 读 capabilities；当前用户直接复用请求级缓存，不重复查库。
+	 * 先读 users 行排除封禁，再走 get_user_meta 读 capabilities；
+	 * 当前用户直接复用请求级缓存，不重复查库。
 	 *
 	 * @param int $userId 用户 ID
-	 * @return ?AuthUser 指定用户的身份，不存在或无有效角色返回 null
+	 * @return ?AuthUser 指定用户的身份，不存在、封禁或无有效角色返回 null
 	 */
 	public static function getUserById( int $userId ): ?AuthUser {
 		if ( static::$current !== null && static::$current->id === $userId ) {
 			return static::$current;
+		}
+
+		$user = ( new Users() )->get( $userId );
+		if ( ! is_array( $user ) || (int) ( $user['user_status'] ?? Users::STATUS_ACTIVE ) === Users::STATUS_BANNED ) {
+			return null;
 		}
 
 		$caps = get_user_meta( $userId, static::$capabilitiesKey );
@@ -108,7 +114,7 @@ final class Auth {
 	 * 查询全部走表类：本方法在 dispatch() 内执行，全局 $wpdb 已由 Application 设好。
 	 * @param string $login 登录名、邮箱或手机号
 	 * @param string $password 明文密码
-	 * @return ?string 登录成功签发的令牌，凭据错误返回 null
+	 * @return ?string 登录成功签发的令牌，凭据错误返回 null；密码正确但账号封禁抛 403
 	 */
 	public static function login( string $login, string $password ): ?string {
 		$user = ( new Users() )->getByLoginOrEmail( $login );
@@ -134,8 +140,21 @@ final class Auth {
 		if ( ! static::verifyPassword( $password, (string) ( $user['user_pass'] ?? '' ) ) ) {
 			return null;
 		}
+		// 密码通过后才告知封禁，避免不掌握密码的人借登录接口探测账号状态。
+		static::assertActiveUser( $user );
 
 		return Token::signToken( (int) $user['ID'] );
+	}
+
+	/**
+	 * 账号封禁时拒绝签发令牌；供密码登录与第三方登录共用同一提示口径。
+	 * @param array<string, mixed> $user users 行
+	 * @return void 无返回值，正常返回；封禁抛 403
+	 */
+	public static function assertActiveUser( array $user ): void {
+		if ( (int) ( $user['user_status'] ?? Users::STATUS_ACTIVE ) === Users::STATUS_BANNED ) {
+			throw HttpException::forbidden( 'user_banned', __( 'Account is banned', 'wkr' ) );
+		}
 	}
 
 	/**

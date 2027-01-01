@@ -7,7 +7,6 @@ use App\Api\ModuleApiVue;
 use App\DB\Table\Users;
 use App\Http\HttpException;
 use App\Http\Request;
-use function get_user_meta;
 
 /**
  * 用户封禁状态表单模块：GET /api/module/admin/user-status-form?user_id=12。
@@ -21,7 +20,7 @@ final class UserStatusForm extends ModuleApiVue {
 	private int $editingUserId = 0;
 
 	/** @var string 当前状态 */
-	private string $currentStatus = 'ok';
+	private string $currentStatus = 'active';
 
 	/**
 	 * 鉴权：匿名先挡，再按管理员门槛，最后按 URL 的 user_id 定位用户。
@@ -43,12 +42,12 @@ final class UserStatusForm extends ModuleApiVue {
 			throw HttpException::validationError( array( 'user_id' => 'user_id is required' ) );
 		}
 
-		if ( ( new Users() )->get( $userId ) === null ) {
+		$user = ( new Users() )->get( $userId );
+		if ( $user === null ) {
 			throw HttpException::notFound( 'not_found', 'User not found' );
 		}
 
-		$status = get_user_meta( $userId, 'status' );
-		$this->currentStatus = is_string( $status ) && $status !== '' ? $status : 'ok';
+		$this->currentStatus = Users::statusNameFromCode( (int) ( $user['user_status'] ?? Users::STATUS_ACTIVE ) );
 		$this->editingUserId = $userId;
 	}
 

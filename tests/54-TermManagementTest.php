@@ -50,7 +50,7 @@ function termMgmtFixture(): array {
 	$medoo->exec( 'CREATE TABLE wp_users (
 		ID INTEGER PRIMARY KEY, user_login TEXT DEFAULT "", user_nicename TEXT DEFAULT "",
 		user_email TEXT DEFAULT "", user_url TEXT DEFAULT "", user_registered TEXT DEFAULT "",
-		user_pass TEXT DEFAULT "", user_activation_key TEXT DEFAULT "", display_name TEXT DEFAULT ""
+		user_pass TEXT DEFAULT "", user_activation_key TEXT DEFAULT "", user_status INTEGER DEFAULT 0, display_name TEXT DEFAULT ""
 	)' );
 	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
 	$medoo->exec( 'CREATE TABLE wp_terms ( term_id INTEGER PRIMARY KEY, name TEXT, slug TEXT )' );

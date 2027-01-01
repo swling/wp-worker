@@ -26,7 +26,9 @@ test( 'Auth::resolveUser 从 usermeta 读出角色，再按角色判断能力', 
 	$database = new Database( $config );
 	$medoo    = $database->connection();
 	$GLOBALS['wpdb'] = $database->wpdb();
+	$medoo->exec( 'CREATE TABLE wp_users ( ID INTEGER PRIMARY KEY, user_status INTEGER DEFAULT 0 )' );
 	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
+	$medoo->insert( 'users', array( 'ID' => 7 ) );
 	$medoo->insert(
 		'usermeta',
 		array(

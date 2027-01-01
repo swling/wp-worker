@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Auth;
 
+use App\Auth\Auth;
 use App\DB\Table\Users;
 use App\DB\Table\WndAuths;
 use App\Service\UserService;
@@ -39,6 +40,7 @@ final class SocialLogin {
 	 * @throws LogicException 关键参数为空时抛出
 	 * @throws RuntimeException 用户创建或绑定失败时抛出
 	 * @throws ServiceException 第三方邮箱非法或已占用时抛出
+	 * @throws \App\Http\HttpException 绑定用户已封禁时抛 403
 	 */
 	public static function login( string $type, array $options ): int {
 		$options = array_merge( static::DEFAULT_OPTIONS, $options );
@@ -62,7 +64,9 @@ final class SocialLogin {
 		if ( $record !== null ) {
 			$userId = (int) ( $record['user_id'] ?? 0 );
 			$users  = new Users();
-			if ( $users->get( $userId ) !== null ) {
+			$user   = $users->get( $userId );
+			if ( $user !== null ) {
+				Auth::assertActiveUser( $user );
 				static::syncAvatar( $userId, (string) ( $options['avatar_url'] ?? '' ) );
 				return $userId;
 			}

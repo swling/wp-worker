@@ -172,17 +172,17 @@ final class UserService extends AbstractService {
 	}
 
 	/**
-	 * 更新用户封禁状态：写 status usermeta，对齐插件的 banned / ok 语义。
+	 * 更新用户封禁状态：写 users.user_status 整数列，对外使用 banned / active。
 	 *
-	 * 目标必须存在，管理员不可被封禁；状态值只允许 banned / ok，未发生变化时
-	 * 不写库。状态写走 update_user_meta，由 Row 写方法统一失效 usermeta 代际。
+	 * 目标必须存在，管理员不可被封禁；状态值只允许 banned / active。状态列声明在
+	 * Users 上，Row 写库时统一失效行缓存并发出状态迁移钩子。
 	 *
-	 * @param int    $userId 用户 ID
-	 * @param string $status 目标状态，banned 或 ok
-	 * @return int 写入的 meta 行数，未变化返回 0
+	 * @param int    $userId 目标用户 ID，用于定位行
+	 * @param string $status 目标状态名，映射为 user_status 的 0 / 1
+	 * @return int 实际改动行数，0 表示值未变化；目标不存在抛异常
 	 */
 	public function updateStatus( int $userId, string $status ): int {
-		if ( ! in_array( $status, array( 'banned', 'ok' ), true ) ) {
+		if ( ! in_array( $status, array( 'banned', 'active' ), true ) ) {
 			throw new ServiceException( 'unknown_status', __( 'Unknown status', 'wkr' ) );
 		}
 
@@ -196,7 +196,10 @@ final class UserService extends AbstractService {
 			throw new ServiceException( 'cannot_ban_administrator', __( 'Cannot ban an administrator', 'wkr' ) );
 		}
 
-		return update_user_meta( $userId, 'status', $status );
+		return $users->update(
+			array( 'user_status' => Users::statusCodeFromName( $status ) ),
+			array( 'ID' => $userId )
+		);
 	}
 
 	/**

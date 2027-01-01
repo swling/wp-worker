@@ -35,9 +35,11 @@ function dashboardPermissionResponse( ?string $role, bool $withToken ): Response
 	$database = new Database( $config );
 	$medoo    = $database->connection();
 	$GLOBALS['wpdb'] = $database->wpdb();
+	$medoo->exec( 'CREATE TABLE wp_users ( ID INTEGER PRIMARY KEY, user_status INTEGER DEFAULT 0 )' );
 	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
 
 	if ( $role !== null ) {
+		$medoo->insert( 'users', array( 'ID' => 7 ) );
 		$medoo->insert(
 			'usermeta',
 			array(

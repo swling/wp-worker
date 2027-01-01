@@ -40,6 +40,7 @@ function usersQueryFixture(): Wpdb {
 		user_registered TEXT DEFAULT "",
 		user_pass TEXT DEFAULT "secret_hash",
 		user_activation_key TEXT DEFAULT "activation_key",
+		user_status INTEGER DEFAULT 0,
 		display_name TEXT DEFAULT ""
 	)' );
 	$medoo->exec( 'CREATE TABLE wp_usermeta (
