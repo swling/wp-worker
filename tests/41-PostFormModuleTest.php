@@ -369,9 +369,11 @@ test( '付费文件删除按钮调 attachment/delete，成功后清空本地 fil
 	assertFalse( str_contains( $js, "update:fileUrl" ) );
 } );
 
-test( '未覆写的 term 分区返回 null，避免空数组被后端当成显式清空', function (): void {
+test( '未覆写的 meta / wnd_meta / term 分区返回 null，避免空分区被后端误判', function (): void {
 	$js = (string) file_get_contents( dirname( __DIR__ ) . '/assets/post-form.js' );
 
+	assertTrue( str_contains( $js, 'get_meta_data() {' ) );
+	assertTrue( str_contains( $js, 'get_wnd_meta_data() {' ) );
 	assertTrue( str_contains( $js, 'get_term_data() {' ) );
 	assertTrue( str_contains( $js, "\t\treturn null;" ) );
 } );

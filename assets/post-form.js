@@ -910,6 +910,7 @@ class PostFormComponent extends VueClass {
 		const payload = {
 			post: post,
 			meta: this.get_meta_data(),
+			wnd_meta: this.get_wnd_meta_data(),
 			term: this.get_term_data(),
 			// 正文引用的附件 ID，供后端后期清理「已上传但正文未使用」的附件。
 			attachments: this.extractImageDataIds( post.post_content ),
@@ -948,9 +949,16 @@ class PostFormComponent extends VueClass {
 		return dataIds;
 	}
 
-	// 子类按表单字段返回 meta 分区。
+	// 子类按表单字段返回独立 meta 分区（对齐插件 _wpmeta_）；基类返回 null：
+	// 未管理 meta 的表单不提交该分区，避免空对象与 term 分区的「空数组＝清空」语义混淆。
 	get_meta_data() {
-		return {};
+		return null;
+	}
+
+	// 子类按表单字段返回 wnd_meta 子键字典（对齐插件 _meta_），不接受整个 wnd_meta 容器；
+	// 基类返回 null：未管理 wnd_meta 子键的表单不提交该分区。
+	get_wnd_meta_data() {
+		return null;
 	}
 
 	// 子类按表单字段返回 term 分区，键为 taxonomy 名、值为 term_taxonomy_id 列表。

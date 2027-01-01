@@ -1230,6 +1230,42 @@ test( '提交空 meta 分区不误删既有 meta', function (): void {
 	assertSame( '5', ( new PostMeta() )->getValue( $postId, 'views' ) );
 } );
 
+test( 'meta 键值为 null 删除指定独立键，不影响其余键与 wnd_meta 容器', function (): void {
+	$database = postActionFixture( array( 7 => array( 'editor' ) ) );
+
+	$created = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post' => array( 'post_title' => 'With Meta' ),
+			'meta' => array( 'views' => 5, 'rating' => 4 ),
+		)
+	);
+	$postId = (int) $created['data']['ID'];
+	update_post_meta( $postId, 'wnd_meta', array( '_thumbnail_id' => 55 ) );
+
+	$updated = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array(
+			'post' => array( 'ID' => $postId, 'post_title' => 'Removed View' ),
+			'meta' => array(
+				'views'              => null,
+				'_wp_page_template'  => 'page-custom.php',
+				'wnd_meta'           => null,
+			),
+		)
+	);
+	assertSame( 200, $updated['status'] );
+	assertSame( null, ( new PostMeta() )->getValue( $postId, 'views' ) );
+	assertSame( 0, ( new PostMeta() )->row->count( array( 'post_id' => $postId, 'meta_key' => 'views' ) ) );
+	assertSame( '4', ( new PostMeta() )->getValue( $postId, 'rating' ) );
+	assertSame( 'page-custom.php', ( new PostMeta() )->getValue( $postId, '_wp_page_template' ) );
+	assertSame( array( '_thumbnail_id' => 55 ), ( new PostMeta() )->getValue( $postId, 'wnd_meta' ) );
+} );
+
 test( '待审副本提交空分类，审核通过后原文分类被清空', function (): void {
 	$database = postActionFixture(
 		array( 7 => array( 'author' ), 8 => array( 'editor' ) ),

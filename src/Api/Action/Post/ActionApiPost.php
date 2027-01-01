@@ -74,28 +74,32 @@ abstract class ActionApiPost extends ActionApi {
 	}
 
 	/**
-	 * 把请求体按语义切成三个分区：post 主表字段、meta、term。
+	 * 把请求体按语义切成四个分区：post 主表字段、meta、wnd_meta、term。
 	 *
-	 * wnd 用字段名前缀（_post_ / _meta_ / _term_）切分，wp-worker 前端是自家人，
-	 * 改用结构化 JSON 分区，语义一致。原生 meta 与自定义 meta 在本项目都落 wp_postmeta，
-	 * 故暂不区分，统一并入 meta。
+	 * 对齐 wnd 的字段名前缀（_post_ / _wpmeta_ / _meta_ / _term_）：wp-worker 前端是自家人，
+	 * 改用结构化 JSON 分区，语义一一对应。meta 对应独立 wp_postmeta 行（_wpmeta_），
+	 * wnd_meta 对应 wnd_meta 数组的扁平子键字典（_meta_），两者都落 wp_postmeta 但入口分开，
+	 * 不接受在 meta 分区里提交嵌套的 wnd_meta 容器。
 	 *
-	 * meta / term 未提交记为 null，与「提交了空分区」区分：前者保持现有数据，后者代表清空。
+	 * meta 与 wnd_meta 均为增量写入，分区为 null 或空数组都保持现有数据、键值为 null 表示删该键；
+	 * term 整组替换，未提交记为 null 保持不动，提交了空数组才代表清空关联。
 	 * attachments 是正文引用的附件 ID 列表，原样保留供后期清理未使用附件，不参与文章写入。
 	 *
-	 * @return array{post: array<string, mixed>, meta: ?array<string, mixed>, term: ?array<string, mixed>, attachments: array<int, mixed>}
+	 * @return array{post: array<string, mixed>, meta: ?array<string, mixed>, wnd_meta: ?array<string, mixed>, term: ?array<string, mixed>, attachments: array<int, mixed>}
 	 */
 	protected function parsePartitions( Request $request ): array {
 		if ( $this->partitions === null ) {
 			$body = $request->getBodyData();
 
 			$meta        = array_key_exists( 'meta', $body ) && is_array( $body['meta'] ) ? $body['meta'] : null;
+			$wndMeta     = array_key_exists( 'wnd_meta', $body ) && is_array( $body['wnd_meta'] ) ? $body['wnd_meta'] : null;
 			$term        = array_key_exists( 'term', $body ) && is_array( $body['term'] ) ? $body['term'] : null;
 			$attachments = array_key_exists( 'attachments', $body ) && is_array( $body['attachments'] ) ? $body['attachments'] : array();
 
 			$this->partitions = array(
 				'post'        => isset( $body['post'] ) && is_array( $body['post'] ) ? $body['post'] : array(),
 				'meta'        => $meta,
+				'wnd_meta'    => $wndMeta,
 				'term'        => $term,
 				'attachments' => $attachments,
 			);

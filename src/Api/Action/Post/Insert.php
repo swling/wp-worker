@@ -43,8 +43,11 @@ final class Insert extends ActionApiPost {
 	/** @var array<string, mixed> 已裁决的可写 post 字段 */
 	private array $postData = array();
 
-	/** @var ?array<string, mixed> meta 分区：null 表示未提交、空数组表示清空 */
+	/** @var ?array<string, mixed> meta 分区：独立 meta 行增量写入，分区 null / 空数组不改，键值 null 删该键 */
 	private ?array $meta = null;
+
+	/** @var ?array<string, mixed> wnd_meta 分区：扁平子键增量合并，分区 null / 空数组不改，子键 null 删该子键 */
+	private ?array $wndMeta = null;
 
 	/** @var ?array<string, mixed> term 分区：null 表示未提交、空数组表示清空 */
 	private ?array $term = null;
@@ -109,6 +112,7 @@ final class Insert extends ActionApiPost {
 		$this->id             = $id;
 		$this->postData       = (array) $result['post'];
 		$this->meta           = $partitions['meta'];
+		$this->wndMeta        = $partitions['wnd_meta'];
 		$this->term           = $partitions['term'];
 		$this->attachments    = $partitions['attachments'];
 		$this->deferRevision  = $id > 0 && $ppc->shouldDeferRevision( $this->post, $this->postData );
@@ -271,7 +275,8 @@ final class Insert extends ActionApiPost {
 
 	/**
 	 * 校验 term 分区的分类法是否绑定当前内容类型。
-	 * 匿名投稿与登录用户同样支持 term / meta 分区；内部受保护 meta 键由 Service 静默忽略。
+	 * 匿名投稿与登录用户同样支持 term / meta / wnd_meta 分区；空键与 wnd_meta 容器键
+	 * 由 Service 静默忽略，附件归属子键按附件表登记保护。
 	 *
 	 * @param string $postType 归属判断所用的内容类型
 	 * @return void 无返回值，分类法不归属抛 422
@@ -306,15 +311,18 @@ final class Insert extends ActionApiPost {
 	}
 
 	/**
-	 * 把属性中的分区拼成 Service 的值对象：post 字段平铺，meta 原样、term 改名为 terms。
+	 * 把属性中的分区拼成 Service 的值对象：post 字段平铺，meta 原样，wnd_meta 原样，term 改名为 terms。
 	 * @return PostWriteData
 	 */
 	private function toServiceInput(): PostWriteData {
 		$data = $this->postData;
 
-		// 分区为 null 表示请求未提交、保持不动；空数组表示显式清空，需透传给 Service。
+		// null 表示请求未提交；meta / wnd_meta 空数组不改既有键值，term 空数组由 Service 清空关联。
 		if ( is_array( $this->meta ) ) {
 			$data['meta'] = $this->meta;
+		}
+		if ( is_array( $this->wndMeta ) ) {
+			$data['wnd_meta'] = $this->wndMeta;
 		}
 		if ( is_array( $this->term ) ) {
 			$data['terms'] = $this->term;

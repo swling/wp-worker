@@ -25,7 +25,7 @@ use function __;
  * 不组 HTTP 响应；实体不存在抛 ServiceException（预期业务裁决），写入失败抛 RuntimeException，
  * 必填字段缺失抛 InvalidArgumentException。
  * 字段清洗在值对象完成，日期口径由 PostDateResolver 负责，slug 唯一化由 PostSlugGenerator 负责，
- * meta / term 分区读写由 PostPartitionWriter 负责；本类只做流程编排与并发守卫。
+ * meta / wnd_meta / term 分区读写由 PostPartitionWriter 负责；本类只做流程编排与并发守卫。
  */
 final class PostService extends AbstractService {
 	/**
@@ -73,9 +73,10 @@ final class PostService extends AbstractService {
 				throw new RuntimeException( 'Failed to insert post' );
 			}
 
-			// 主表成功后再写附属数据；null 分区跳过、term 分区按名称或 ID 解析。
+			// 主表成功后再写附属数据；meta / wnd_meta 按增量写入，term 分区按名称或 ID 解析。
 			$partitions = new PostPartitionWriter();
 			$partitions->writeMeta( $postId, $data->meta );
+			$partitions->writeWndMeta( $postId, $data->wndMeta );
 			$partitions->writeTerms( $postId, $data );
 
 			return $postId;
@@ -238,11 +239,15 @@ final class PostService extends AbstractService {
 			}
 
 			// 附属数据按分区独立处理，null 表示本次不动。
+			$partitions = new PostPartitionWriter();
 			if ( $data->meta !== null ) {
-				( new PostPartitionWriter() )->writeMeta( $postId, $data->meta );
+				$partitions->writeMeta( $postId, $data->meta );
+			}
+			if ( $data->wndMeta !== null ) {
+				$partitions->writeWndMeta( $postId, $data->wndMeta );
 			}
 			if ( $data->termIds !== null || $data->terms !== null ) {
-				( new PostPartitionWriter() )->writeTerms( $postId, $data );
+				$partitions->writeTerms( $postId, $data );
 			}
 
 			return $affected;
@@ -313,6 +318,9 @@ final class PostService extends AbstractService {
 			// 只有调用方确实带了分区才透传，避免 null 被 update() 当成清空指令。
 			if ( $data->meta !== null ) {
 				$revisionFields['meta'] = $data->meta;
+			}
+			if ( $data->wndMeta !== null ) {
+				$revisionFields['wnd_meta'] = $data->wndMeta;
 			}
 			if ( $data->terms !== null ) {
 				$revisionFields['terms'] = $data->terms;

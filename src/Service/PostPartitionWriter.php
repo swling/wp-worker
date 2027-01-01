@@ -6,37 +6,101 @@ namespace App\Service;
 use App\DB\Table\PostMeta;
 use App\DB\Table\TermRelationships;
 use App\DB\Table\TermTaxonomy;
+use App\DB\Table\WndAttachments;
 use App\Service\AbstractService;
 use App\Service\PostWriteData;
 use App\Service\TermService;
 use function delete_post_meta;
 use function maybe_unserialize;
 use function update_post_meta;
+use function wkr_delete_post_meta;
+use function wkr_update_post_meta;
 
 /**
- * 文章附属分区读写：meta 的写入与整组替换、term 关联替换与 term 计数刷新。
+ * 文章附属分区读写：独立 meta 与 wnd_meta 子键的写入及整组替换、term 关联替换与 term 计数刷新。
  * 由 PostService 在事务内调用，不自行开启事务。
  */
 final class PostPartitionWriter extends AbstractService {
 	/**
-	 * 写入文章 meta：其值由 Meta 表类负责序列化，跳过内部受保护键。
-	 * 编辑表单会原样回传读到的 wnd_meta 等内部行，这里忽略而非报错，
-	 * 避免覆盖由附件与缩略图服务维护的数据。
+	 * 写入独立 meta 行：增量写入本次提供的键，值为 null 删除该键；
+	 * 分区为 null 或空数组不改，跳过空键、wnd_meta 容器键与已登记的附件归属键。
 	 *
 	 * @param int                  $postId 目标文章 ID，用于定位 meta 归属行
-	 * @param ?array<string, mixed> $meta   提交的键到值映射，null 表示未提交 meta 分区而跳过写入
+	 * @param ?array<string, mixed> $meta   提交的独立键到值映射，null 表示未提交 meta 分区而跳过写入
 	 * @return void 直接写库，供调用方在事务内完成附属数据落库
 	 */
 	public function writeMeta( int $postId, ?array $meta ): void {
-		if ( $meta === null ) {
+		if ( $meta === null || $meta === array() ) {
 			return;
 		}
 
+		$attachmentKeys = $this->getAttachmentKeys( $postId );
 		foreach ( $meta as $key => $value ) {
-			if ( is_string( $key ) && ! PostWriteData::isProtectedMetaKey( $key ) ) {
-				update_post_meta( $postId, $key, $value );
+			if ( ! is_string( $key ) || PostWriteData::isProtectedMetaKey( $key ) ) {
+				continue;
+			}
+			if ( in_array( $key, $attachmentKeys, true ) ) {
+				continue;
+			}
+			if ( $value === null ) {
+				delete_post_meta( $postId, $key );
+				continue;
+			}
+			update_post_meta( $postId, $key, $value );
+		}
+	}
+
+	/**
+	 * 增量合并 wnd_meta 数组的扁平业务子键，保留未提交的其他子键；
+	 * 子键值为 null 表示删除该子键，分区为 null 或空数组不改。
+	 *
+	 * 只接受扁平子键字典，不接收整个 wnd_meta 容器。附件归属子键按附件表实际登记的
+	 * post_id + meta_key 保护：上传接口的 meta_key 允许任意非空串，凡已登记的键都不可经
+	 * 公开写接口改动或删除，避免覆盖封面或让原文留下指向已删附件的悬空引用。
+	 *
+	 * @param int                  $postId  目标文章 ID，用于定位附件归属与 wnd_meta 行
+	 * @param ?array<string, mixed> $wndMeta 提交的扁平子键到值映射，null 表示未提交 wnd_meta 分区
+	 * @return void 直接写库，供调用方在事务内完成附属数据落库
+	 */
+	public function writeWndMeta( int $postId, ?array $wndMeta ): void {
+		if ( $wndMeta === null || $wndMeta === array() ) {
+			return;
+		}
+
+		$attachmentKeys = $this->getAttachmentKeys( $postId );
+		foreach ( $wndMeta as $subKey => $subValue ) {
+			if ( ! is_string( $subKey ) || $subKey === '' ) {
+				continue;
+			}
+			if ( in_array( $subKey, $attachmentKeys, true ) ) {
+				continue;
+			}
+			if ( $subValue === null ) {
+				wkr_delete_post_meta( $postId, $subKey );
+				continue;
+			}
+			wkr_update_post_meta( $postId, $subKey, $subValue );
+		}
+	}
+
+	/**
+	 * 取文章已登记的附件归属键：上传接口允许指定任意非空 meta_key，
+	 * 两个 meta 分区据此保护归属键，不硬编码键名也不按下划线前缀猜测。
+	 *
+	 * @param int $postId 文章 ID，用于按 post_id 读取附件归属键
+	 * @return array<int, string> 非空的归属键列表
+	 */
+	private function getAttachmentKeys( int $postId ): array {
+		$keys = array();
+		$rows = ( new WndAttachments() )->select( array( 'post_id' => $postId ), array( 'meta_key' ) );
+		foreach ( $rows as $row ) {
+			$key = (string) ( $row['meta_key'] ?? '' );
+			if ( $key !== '' ) {
+				$keys[] = $key;
 			}
 		}
+
+		return $keys;
 	}
 
 	/**
