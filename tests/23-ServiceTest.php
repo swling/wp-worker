@@ -449,11 +449,11 @@ test( 'UserService 非法角色在写库前拒绝，create 不留裸用户、upd
 
 	assertThrows(
 		ServiceException::class,
-		static fn () => $service->create( array( 'user_login' => 'ghost', 'role' => 'subscriber' ) )
+		static fn () => $service->create( array( 'user_login' => 'ghost', 'password' => 'pass12345', 'role' => 'subscriber' ) )
 	);
 	assertSame( null, $users->getByLogin( 'ghost' ) );
 
-	$userId = $service->create( array( 'user_login' => 'member', 'role' => 'editor' ) );
+	$userId = $service->create( array( 'user_login' => 'member', 'password' => 'pass12345', 'role' => 'editor' ) );
 	assertSame( array( 'editor' => true ), $meta->getValue( $userId, 'wp_capabilities' ) );
 	assertSame( '7', $meta->getValue( $userId, 'wp_user_level' ) );
 
@@ -482,7 +482,7 @@ test( 'UserService 未传 role 时按 default_role 写入默认角色，update �
 		}
 
 		$service = new UserService();
-		$userId  = $service->create( array( 'user_login' => 'new-' . $index ) );
+		$userId  = $service->create( array( 'user_login' => 'new-' . $index, 'password' => 'pass12345' ) );
 		$meta    = new UserMeta();
 		assertSame( array( $case[1] => true ), $meta->getValue( $userId, 'wp_capabilities' ) );
 		assertSame( (string) $case[2], $meta->getValue( $userId, 'wp_user_level' ) );
@@ -533,7 +533,7 @@ test( 'UserService 新建用户校验登录名、哈希密码并写入 meta', fu
 
 	assertThrows(
 		ServiceException::class,
-		static fn () => $service->create( array( 'user_login' => 'alice' ) )
+		static fn () => $service->create( array( 'user_login' => 'alice', 'password' => 'pass12345' ) )
 	);
 } );
 
@@ -544,19 +544,19 @@ test( 'UserService 新建用户时校验邮箱：空放行，非法与已占用�
 
 	$users->insert( array( 'ID' => 20, 'user_login' => 'owner', 'user_email' => 'taken@example.com' ) );
 
-	$emptyId = $service->create( array( 'user_login' => 'empty', 'user_email' => '' ) );
+	$emptyId = $service->create( array( 'user_login' => 'empty', 'password' => 'pass12345', 'user_email' => '' ) );
 	assertSame( '', $users->get( $emptyId )['user_email'] );
 
-	$validId = $service->create( array( 'user_login' => 'fresh', 'user_email' => 'fresh@example.com' ) );
+	$validId = $service->create( array( 'user_login' => 'fresh', 'password' => 'pass12345', 'user_email' => 'fresh@example.com' ) );
 	assertSame( 'fresh@example.com', $users->get( $validId )['user_email'] );
 
 	assertThrows(
 		ServiceException::class,
-		static fn () => $service->create( array( 'user_login' => 'invalid', 'user_email' => 'not-an-email' ) )
+		static fn () => $service->create( array( 'user_login' => 'invalid', 'password' => 'pass12345', 'user_email' => 'not-an-email' ) )
 	);
 	assertThrows(
 		ServiceException::class,
-		static fn () => $service->create( array( 'user_login' => 'occupied', 'user_email' => 'taken@example.com' ) )
+		static fn () => $service->create( array( 'user_login' => 'occupied', 'password' => 'pass12345', 'user_email' => 'taken@example.com' ) )
 	);
 } );
 

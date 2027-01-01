@@ -34,9 +34,9 @@ final class UserService extends AbstractService {
 	);
 
 	/**
-	 * 新建用户及其 meta，登录名必填且唯一，密码哈希后写入。
+	 * 新建用户及其 meta，登录名必填且唯一，密码必填且哈希后写入。
 	 *
-	 * @param array<string, mixed> $data user_login 必填，password 可选明文，role 可选（不传则按站点 default_role），meta 为可选键
+	 * @param array<string, mixed> $data user_login 与 password 必填（密码至少 6 字节、不超过 4096 字节），role 可选（不传则按站点 default_role），meta 为可选键
 	 * @return int 新用户 ID
 	 */
 	public function create( array $data ): int {
@@ -78,11 +78,10 @@ final class UserService extends AbstractService {
 			$userData['user_email']      = $this->validateEmail( $userData['user_email'] ?? '' );
 			$userData                    = UserFields::sanitizeCoreColumns( $userData );
 
-			// 明文密码哈希后写入，主表落库失败即终止。
+			// 禁止空密码建号：没有后续激活或重置闭环时，空哈希会造出永不可登录的账号。
 			$password = $this->normalizeText( $data['password'] ?? '' );
-			if ( $password !== '' ) {
-				$userData['user_pass'] = PasswordHash::hashPassword( $password );
-			}
+			static::checkPasswordLength( $password );
+			$userData['user_pass'] = PasswordHash::hashPassword( $password );
 
 			$userId = $users->insert( $userData );
 			if ( $userId <= 0 ) {
@@ -106,14 +105,23 @@ final class UserService extends AbstractService {
 	public static function checkNewPassword( string $password, string $confirmation ): void {
 		$password     = PasswordHash::normalizePassword( $password );
 		$confirmation = PasswordHash::normalizePassword( $confirmation );
+		static::checkPasswordLength( $password );
+		if ( $password !== $confirmation ) {
+			throw new ServiceException( 'validation_failed', __( 'Data validation failed', 'wkr' ), 422, array( 'password_confirmation' => __( 'Passwords do not match', 'wkr' ) ) );
+		}
+	}
+
+	/**
+	 * 校验密码字节长度，建号与注册/改密共用同一口径。
+	 * @param string $password 已归一化首尾空白的密码明文，空串按过短处理
+	 * @return void 过短或超长抛 422
+	 */
+	private static function checkPasswordLength( string $password ): void {
 		if ( strlen( $password ) < 6 ) {
 			throw new ServiceException( 'validation_failed', __( 'Data validation failed', 'wkr' ), 422, array( 'password' => __( 'Password must be at least 6 characters', 'wkr' ) ) );
 		}
 		if ( strlen( $password ) > PasswordHash::MAX_PASSWORD_BYTES ) {
 			throw new ServiceException( 'validation_failed', __( 'Data validation failed', 'wkr' ), 422, array( 'password' => __( 'Password is too long', 'wkr' ) ) );
-		}
-		if ( $password !== $confirmation ) {
-			throw new ServiceException( 'validation_failed', __( 'Data validation failed', 'wkr' ), 422, array( 'password_confirmation' => __( 'Passwords do not match', 'wkr' ) ) );
 		}
 	}
 

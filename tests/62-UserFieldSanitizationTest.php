@@ -18,7 +18,7 @@ test( '登录名清洗去标签、脚本、百分号编码、实体与非法字�
 	assertSame( 'A B', UserFields::sanitizeLogin( "  <script>bad</script><b>A  B</b>%20&amp;!中  " ) );
 
 	$medoo  = accountRecoveryFixture()[1];
-	$userId = ( new UserService() )->create( array( 'user_login' => '<i>Alice</i>  Smith' ) );
+	$userId = ( new UserService() )->create( array( 'user_login' => '<i>Alice</i>  Smith', 'password' => 'pass12345' ) );
 	$user   = ( new Users() )->get( $userId );
 	assertSame( 'Alice Smith', $user['user_login'] );
 	assertSame( 'alice-smith', $user['user_nicename'] );
@@ -44,17 +44,17 @@ test( '别名派生按 50 字符截断，显式别名做 URL-safe 清洗与限�
 	$service = new UserService();
 	$users   = new Users();
 
-	$longId = $service->create( array( 'user_login' => str_repeat( 'a', 60 ) ) );
+	$longId = $service->create( array( 'user_login' => str_repeat( 'a', 60 ), 'password' => 'pass12345' ) );
 	assertSame( 60, strlen( $users->get( $longId )['user_login'] ) );
 	assertSame( 50, strlen( $users->get( $longId )['user_nicename'] ) );
 
-	$aliasId = $service->create( array( 'user_login' => 'aliasuser', 'user_nicename' => ' 中文 <b>My  Name</b>  ' ) );
+	$aliasId = $service->create( array( 'user_login' => 'aliasuser', 'user_nicename' => ' 中文 <b>My  Name</b>  ', 'password' => 'pass12345' ) );
 	assertSame( 'my-name', $users->get( $aliasId )['user_nicename'] );
 
 	assertThrows(
 		ServiceException::class,
 		static function () use ( $service ): void {
-			$service->create( array( 'user_login' => 'longalias', 'user_nicename' => str_repeat( 'x', 51 ) ) );
+			$service->create( array( 'user_login' => 'longalias', 'user_nicename' => str_repeat( 'x', 51 ), 'password' => 'pass12345' ) );
 		}
 	);
 } );
@@ -67,7 +67,7 @@ test( '邮箱小写与 100 字符上限在各写入口一致', function (): void
 
 	$longEmail = str_repeat( 'a', 90 ) . '@example.com';
 	assertThrows( ServiceException::class, static function () use ( $service, $longEmail ): void {
-		$service->create( array( 'user_login' => 'longmail', 'user_email' => $longEmail ) );
+		$service->create( array( 'user_login' => 'longmail', 'user_email' => $longEmail, 'password' => 'pass12345' ) );
 	} );
 	assertThrows( ServiceException::class, static function () use ( $longEmail ): void {
 		AuthCodePolicy::normalizeDevice( 'email', $longEmail );
