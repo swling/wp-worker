@@ -178,7 +178,9 @@ final class UserService extends AbstractService {
 			}
 			if ( array_key_exists( 'password', $data ) ) {
 				$password = $this->normalizeText( $data['password'] );
+				// 空串沿用「不改密码」语义，只有确要改密才走与建号/注册/改密一致的长度校验。
 				if ( $password !== '' ) {
+					static::checkPasswordLength( $password );
 					$userData['user_pass'] = PasswordHash::hashPassword( $password );
 				}
 			}

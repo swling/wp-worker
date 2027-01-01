@@ -135,3 +135,26 @@ test( '密码下限按 UTF-8 字符计，上限仍按字节计', function (): vo
 	assertSame( 'validation_failed', $response['error']['code'] );
 	assertTrue( isset( $response['error']['errors']['password'] ) );
 } );
+
+test( '更新用户的改密路径复用统一密码长度校验', function (): void {
+	$fixture = accountRecoveryFixture();
+	$medoo   = $fixture[1];
+	$service = new UserService();
+	$before  = $medoo->get( 'users', 'user_pass', array( 'ID' => 7 ) );
+
+	foreach ( array( 'a', '中文一二三', str_repeat( 'a', 4097 ) ) as $password ) {
+		try {
+			$service->update( 7, array( 'password' => $password ) );
+			assertTrue( false, '非法新密码应抛 422' );
+		} catch ( ServiceException $e ) {
+			assertSame( 422, $e->status );
+			assertSame( 'validation_failed', $e->errorCode );
+			assertTrue( isset( $e->errors['password'] ) );
+		}
+		assertSame( $before, $medoo->get( 'users', 'user_pass', array( 'ID' => 7 ) ) );
+	}
+
+	assertSame( 0, $service->update( 7, array( 'password' => '' ) ) );
+	assertSame( $before, $medoo->get( 'users', 'user_pass', array( 'ID' => 7 ) ) );
+	assertSame( 1, $service->update( 7, array( 'password' => '中文一二三四' ) ) );
+} );
