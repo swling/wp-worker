@@ -213,6 +213,11 @@ final class Insert extends ActionApiPost {
 	 * @return array<string, mixed>
 	 */
 	private function validateUpdate( array $post, int $id, PostPermissionController $ppc ): array {
+		// 与新建对齐：只要提交了标题就不能为空，避免把已发布内容更新成空白标题。
+		if ( array_key_exists( 'post_title', $post ) && $this->getTextField( $post, 'post_title' ) === '' ) {
+			throw HttpException::validationError( array( 'post_title' => __( 'post_title is required', 'wkr' ) ) );
+		}
+
 		$postData = $this->filterWritableFields( $post );
 
 		// 编辑 revision 只改正文，状态固定 pending：发布须走 update-status 审核并恢复到原文，

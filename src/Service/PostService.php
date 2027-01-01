@@ -10,6 +10,7 @@ use App\DB\Table\TermTaxonomy;
 use App\Service\ServiceException;
 use Closure;
 use InvalidArgumentException;
+use Medoo\Medoo;
 use RuntimeException;
 use function __;
 use function delete_post_meta;
@@ -25,6 +26,18 @@ use function update_post_meta;
  * 字段清洗（trim / 整数强转 / 白名单）已在值对象构造时完成，本类只读属性并落库。
  */
 final class PostService extends AbstractService {
+	/**
+	 * 乐观并发比对的快照列：作者、状态、类型是权限与待审裁决依据；
+	 * 修改时间随每次核心列更新刷新，充当秒级版本号拦住跨秒的其它改动。
+	 * 标题、正文、slug 等非权限列不入守卫，避免他人改标题让自己的局部更新误报冲突。
+	 */
+	private const SNAPSHOT_COLUMNS = array(
+		'post_author',
+		'post_status',
+		'post_type',
+		'post_modified',
+		'post_modified_gmt',
+	);
 
 	/**
 	 * 新建文章及其 meta、term 关联。
@@ -82,7 +95,7 @@ final class PostService extends AbstractService {
 		return $this->runInTransaction( function () use ( $userId, $postType ): int {
 			$posts = new Posts();
 
-			// 策略一：复用当前用户最早的 auto-draft，只重置标题。
+			// 策略一：复用当前用户最早的 auto-draft，只重置标题；同用户并发复用同一篇是预期行为。
 			$own = $posts->select(
 				array(
 					'post_status' => 'auto-draft',
@@ -101,9 +114,10 @@ final class PostService extends AbstractService {
 				return $postId;
 			}
 
-			// 策略二：接管他人超过一天未编辑的草稿，改归属并清空其全部 meta。
+			// 策略二：接管他人超过一天未编辑的草稿。按读到的旧归属做原子条件更新，
+			// 归属由他人改为自己必然改动行，抢不到说明已被别人接管，直接走策略三新建。
 			$cutoff = date( 'Y-m-d H:i:s', time() - 86400 );
-			$stale = $posts->select(
+			$stale  = $posts->select(
 				array(
 					'post_status'      => 'auto-draft',
 					'post_type'        => $postType,
@@ -111,17 +125,22 @@ final class PostService extends AbstractService {
 					'ORDER'            => array( 'ID' => 'ASC' ),
 					'LIMIT'            => 1,
 				),
-				array( 'ID' )
+				array( 'ID', 'post_author' )
 			);
 
 			if ( $stale !== array() ) {
-				$postId = (int) $stale[0]['ID'];
-				$posts->update( array( 'post_title' => 'Auto-draft', 'post_author' => $userId ), array( 'ID' => $postId ) );
+				$postId  = (int) $stale[0]['ID'];
+				$claimed = $posts->update(
+					array( 'post_title' => 'Auto-draft', 'post_author' => $userId ),
+					array( 'ID' => $postId ),
+					array( 'post_status' => 'auto-draft', 'post_author' => $stale[0]['post_author'] )
+				);
+				if ( $claimed > 0 ) {
+					// 接管成功后清掉它的全部 meta，一次按 post_id 批量删除。
+					( new PostMeta() )->delete( array( 'post_id' => $postId ) );
 
-				// 复用这篇 auto-draft 前清掉它的全部 meta，一次按 post_id 批量删除。
-				( new PostMeta() )->delete( array( 'post_id' => $postId ) );
-
-				return $postId;
+					return $postId;
+				}
 			}
 
 			// 策略三：全站无可用草稿，新建一篇 auto-draft。
@@ -188,8 +207,23 @@ final class PostService extends AbstractService {
 				}
 			}
 
-			// 核心列落库，无列变更时不碰主表。
-			$affected = $postData === array() ? 0 : $posts->update( $postData, array( 'ID' => $postId ) );
+			// 核心列落库带上读取时的快照列做守卫，避免 checkAccess 与 execute 之间
+			// 作者、状态或类型被他人改动后仍按旧权限覆盖；守卫不并入身份条件，保留行级精确缓存失效。
+			$guard = array();
+			foreach ( static::SNAPSHOT_COLUMNS as $column ) {
+				if ( array_key_exists( $column, $existing ) ) {
+					$guard[ $column ] = $existing[ $column ];
+				}
+			}
+			$affected = $postData === array() ? 0 : $posts->update( $postData, array( 'ID' => $postId ), $guard );
+
+			// MySQL 值未变化时受影响行数为 0，需复核当前行是否仍等于快照，避免误报冲突。
+			if ( $affected === 0 && $postData !== array() ) {
+				$current = $posts->get( $postId );
+				if ( $current === null || static::snapshotChanged( $current, $existing ) ) {
+					throw new ServiceException( 'post_changed', __( 'Post has been changed by another request', 'wkr' ), 409 );
+				}
+			}
 
 			// 附属数据按分区独立处理，null 表示本次不动。
 			if ( $data->meta !== null ) {
@@ -242,6 +276,16 @@ final class PostService extends AbstractService {
 	public function saveRevision( int $sourcePostId, PostWriteData $data, ?array $existing = null ): int {
 		// 查副本与写入在同一事务里，避免查到副本后写入失败留下半更新状态。
 		return $this->runInTransaction( function () use ( $sourcePostId, $data, $existing ): int {
+			// 先对原文行写原值以获取 InnoDB 行锁，直到事务提交才释放，使并发派生副本串行执行；
+			// 放在读取之前，让 REPEATABLE READ 下后续一致性读能看到前一事务提交的副本。
+			// 无数据变化，直接走 Medoo 而不经 Row：既不需要缓存失效，也不应发文章 update 钩子。
+			$medoo = $GLOBALS['wpdb']->medoo();
+			$medoo->update(
+				'posts',
+				array( 'post_modified' => Medoo::raw( '<post_modified>' ) ),
+				array( 'ID' => $sourcePostId )
+			);
+
 			// 原文可由调用方带入复用，副本作者沿用原文以保持对象级权限判断一致。
 			$source = $existing ?? ( new Posts() )->get( $sourcePostId );
 			if ( $source === null ) {
@@ -388,6 +432,26 @@ final class PostService extends AbstractService {
 				update_post_meta( $postId, $key, $value );
 			}
 		}
+	}
+
+	/**
+	 * 判断当前行与条件更新所依据的旧行在快照列上是否发生变化。
+	 *
+	 * @param array<string, mixed> $current  当前文章行
+	 * @param array<string, mixed> $snapshot 条件更新依据的旧行
+	 * @return bool 有变化返回 true
+	 */
+	private static function snapshotChanged( array $current, array $snapshot ): bool {
+		foreach ( static::SNAPSHOT_COLUMNS as $column ) {
+			if ( ! array_key_exists( $column, $snapshot ) ) {
+				continue;
+			}
+			if ( (string) ( $current[ $column ] ?? '' ) !== (string) ( $snapshot[ $column ] ?? '' ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

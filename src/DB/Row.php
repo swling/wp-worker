@@ -359,12 +359,13 @@ class Row {
 	 * 按条件更新，返回受影响行数。where 为空时拒绝执行，避免误改全表。
 	 *
 	 * @param array<string, mixed> $data
-	 * @param array<string, mixed> $where
+	 * @param array<string, mixed> $where 身份定位条件，参与旧行读取、缓存精确失效与钩子参数
+	 * @param array<string, mixed> $guard 额外的原子守卫条件，只并入 SQL 的 WHERE，不参与身份判定
 	 * @return int 实际改动的行数。0 表示没有行被改动，来源包括条件未命中、MySQL 值未变、
 	 *             过滤器改写后数据为空、where 为空；执行失败（statement 为 null）也返回 0。
 	 *             因此 0 不能判为失败，是否执行成功需另查数据确认。
 	 */
-	public function update( array $data, array $where ): int {
+	public function update( array $data, array $where, array $guard = array() ): int {
 		$data = apply_filters( "wkr_{$this->object}_update_data", $data, $where );
 		if ( ! is_array( $data ) || $data === array() || $where === array() ) {
 			return 0;
@@ -378,7 +379,9 @@ class Row {
 		$newRow = static::mergeRow( $oldRow, $data );
 
 		do_action( "wkr_before_{$this->object}_update", $data, $where, $oldRow );
-		$statement = $this->db->update( $this->table, $data, $where );
+		// $guard 只参与 SQL 的原子条件比对，不并入身份条件，避免行级精确缓存退化为整组 flush。
+		$sqlWhere  = $guard === array() ? $where : array_merge( $where, $guard );
+		$statement = $this->db->update( $this->table, $data, $sqlWhere );
 		if ( $statement === null ) {
 			return 0;
 		}
