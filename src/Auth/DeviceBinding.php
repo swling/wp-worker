@@ -116,48 +116,51 @@ final class DeviceBinding {
 	 * @return void 设备被他人占用或写入失败抛 ServiceException
 	 */
 	public static function bind( int $userId, string $channel, string $device ): void {
-		$owner = static::findUserByDevice( $channel, $device );
-		if ( $owner !== null && (int) $owner['ID'] !== $userId ) {
-			throw new ServiceException( 'device_bound', __( 'Device is already bound to another account', 'wkr' ) );
-		}
+		// 新绑定写入与旧绑定清理放在同一事务，避免写新成功、删旧失败留下双设备归属。
+		$GLOBALS['wpdb']->medoo()->transaction( function () use ( $userId, $channel, $device ): void {
+			$owner = static::findUserByDevice( $channel, $device );
+			if ( $owner !== null && (int) $owner['ID'] !== $userId ) {
+				throw new ServiceException( 'device_bound', __( 'Device is already bound to another account', 'wkr' ) );
+			}
 
-		$oldDevice = static::getBoundDevice( $userId, $channel );
-		if ( $oldDevice === $device ) {
-			return;
-		}
+			$oldDevice = static::getBoundDevice( $userId, $channel );
+			if ( $oldDevice === $device ) {
+				return;
+			}
 
-		if ( $channel === AuthCodePolicy::EMAIL ) {
-			( new UserService() )->update( $userId, array( 'user_email' => $device ) );
-			static::updateEmailBinding( $userId, $oldDevice, $device );
-			// 邮箱绑定已由 updateEmailBinding 收口；直接返回，避开下方手机通道按 identifier 覆写的分支。
-			return;
-		}
+			if ( $channel === AuthCodePolicy::EMAIL ) {
+				( new UserService() )->update( $userId, array( 'user_email' => $device ) );
+				static::updateEmailBinding( $userId, $oldDevice, $device );
+				// 邮箱绑定已由 updateEmailBinding 收口；直接返回，避开下方手机通道按 identifier 覆写的分支。
+				return;
+			}
 
-		$auths  = new WndAuths();
-		$record = $auths->find( array( 'type' => $channel, 'identifier' => $device ) );
-		if ( is_array( $record ) ) {
-			$auths->update( array( 'user_id' => $userId ), array( 'ID' => (int) $record['ID'] ) );
-		} else {
-			$auths->insert(
-				array(
-					'user_id'    => $userId,
-					'identifier' => $device,
-					'type'       => $channel,
-					'credential' => '',
-					'time'       => time(),
-				)
-			);
-		}
+			$auths  = new WndAuths();
+			$record = $auths->find( array( 'type' => $channel, 'identifier' => $device ) );
+			if ( is_array( $record ) ) {
+				$auths->update( array( 'user_id' => $userId ), array( 'ID' => (int) $record['ID'] ) );
+			} else {
+				$auths->insert(
+					array(
+						'user_id'    => $userId,
+						'identifier' => $device,
+						'type'       => $channel,
+						'credential' => '',
+						'time'       => time(),
+					)
+				);
+			}
 
-		if ( $oldDevice !== '' ) {
-			$auths->delete(
-				array(
-					'type'       => $channel,
-					'identifier' => $oldDevice,
-					'user_id'    => $userId,
-				)
-			);
-		}
+			if ( $oldDevice !== '' ) {
+				$auths->delete(
+					array(
+						'type'       => $channel,
+						'identifier' => $oldDevice,
+						'user_id'    => $userId,
+					)
+				);
+			}
+		} );
 	}
 
 	/**

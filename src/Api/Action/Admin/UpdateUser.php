@@ -70,11 +70,14 @@ final class UpdateUser extends ActionApiUserAdmin {
 		// 旧邮箱须在 UserService 写主表前读取，写后 users.user_email 已是新值；供下方删除旧绑定行使用。
 		$oldEmail = $hasEmail ? DeviceBinding::getBoundDevice( $this->id, AuthCodePolicy::EMAIL ) : '';
 
-		( new UserService() )->update( $this->id, $this->data );
-		// 仅提交邮箱时同步绑定；只改其它字段不触碰 wnd_auths 现有行，避免误触发解绑。
-		if ( $hasEmail ) {
-			DeviceBinding::updateEmailBinding( $this->id, $oldEmail, (string) $this->data['user_email'] );
-		}
+		// 主表更新与邮箱绑定同步在同一事务里，任一步失败都不留两表漂移的绑定状态。
+		$GLOBALS['wpdb']->medoo()->transaction( function () use ( $hasEmail, $oldEmail ): void {
+			( new UserService() )->update( $this->id, $this->data );
+			// 仅提交邮箱时同步绑定；只改其它字段不触碰 wnd_auths 现有行，避免误触发解绑。
+			if ( $hasEmail ) {
+				DeviceBinding::updateEmailBinding( $this->id, $oldEmail, (string) $this->data['user_email'] );
+			}
+		} );
 
 		return array( 'ID' => $this->id );
 	}

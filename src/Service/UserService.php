@@ -8,6 +8,7 @@ use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
 use App\SiteOptions;
 use App\Service\ServiceException;
+use Closure;
 use InvalidArgumentException;
 use RuntimeException;
 use function __;
@@ -38,56 +39,59 @@ final class UserService extends AbstractService {
 	 * @return int 新用户 ID
 	 */
 	public function create( array $data ): int {
-		// 登录名必填且唯一，重复直接拒绝。
-		$login = $this->normalizeText( $data['user_login'] ?? '' );
-		if ( $login === '' ) {
-			throw new InvalidArgumentException( 'user_login is required' );
-		}
-
-		static::checkLoginAvailable( $login );
-		if ( array_key_exists( 'role', $data ) ) {
-			$role = $this->normalizeText( $data['role'] );
-			static::checkRole( $role );
-		} else {
-			$role = static::getDefaultRole();
-		}
-		$users = new Users();
-
-		// 收集核心列：校验邮箱，补显示名与别名的缺省值及注册时间。
-		$userData = array( 'user_login' => $login );
-		foreach ( self::USER_COLUMNS as $column ) {
-			if ( ! array_key_exists( $column, $data ) ) {
-				continue;
+		// 主表、角色与 meta 在同一事务里写，附属数据失败时一并回滚主表，不留空壳用户。
+		return $this->runInTransaction( function () use ( $data ): int {
+			// 登录名必填且唯一，重复直接拒绝。
+			$login = $this->normalizeText( $data['user_login'] ?? '' );
+			if ( $login === '' ) {
+				throw new InvalidArgumentException( 'user_login is required' );
 			}
-			$userData[ $column ] = in_array( $column, self::INTEGER_COLUMNS, true )
-				? $this->normalizeInteger( $data[ $column ] )
-				: $this->normalizeText( $data[ $column ] );
-		}
-		$userData['user_email'] = $this->validateEmail( $userData['user_email'] ?? '' );
-		if ( ( $userData['display_name'] ?? '' ) === '' ) {
-			$userData['display_name'] = $login;
-		}
-		if ( ( $userData['user_nicename'] ?? '' ) === '' ) {
-			$userData['user_nicename'] = $login;
-		}
-		$userData['user_registered'] = gmdate( 'Y-m-d H:i:s' );
 
-		// 明文密码哈希后写入，主表落库失败即终止。
-		$password = $this->normalizeText( $data['password'] ?? '' );
-		if ( $password !== '' ) {
-			$userData['user_pass'] = password_hash( $password, PASSWORD_BCRYPT );
-		}
+			static::checkLoginAvailable( $login );
+			if ( array_key_exists( 'role', $data ) ) {
+				$role = $this->normalizeText( $data['role'] );
+				static::checkRole( $role );
+			} else {
+				$role = static::getDefaultRole();
+			}
+			$users = new Users();
 
-		$userId = $users->insert( $userData );
-		if ( $userId <= 0 ) {
-			throw new RuntimeException( 'Failed to insert user' );
-		}
+			// 收集核心列：校验邮箱，补显示名与别名的缺省值及注册时间。
+			$userData = array( 'user_login' => $login );
+			foreach ( self::USER_COLUMNS as $column ) {
+				if ( ! array_key_exists( $column, $data ) ) {
+					continue;
+				}
+				$userData[ $column ] = in_array( $column, self::INTEGER_COLUMNS, true )
+					? $this->normalizeInteger( $data[ $column ] )
+					: $this->normalizeText( $data[ $column ] );
+			}
+			$userData['user_email'] = $this->validateEmail( $userData['user_email'] ?? '' );
+			if ( ( $userData['display_name'] ?? '' ) === '' ) {
+				$userData['display_name'] = $login;
+			}
+			if ( ( $userData['user_nicename'] ?? '' ) === '' ) {
+				$userData['user_nicename'] = $login;
+			}
+			$userData['user_registered'] = gmdate( 'Y-m-d H:i:s' );
 
-		// 主表成功后再写角色与 meta。
-		$this->writeRole( $userId, $role );
-		$this->writeMeta( $userId, $data['meta'] ?? null );
+			// 明文密码哈希后写入，主表落库失败即终止。
+			$password = $this->normalizeText( $data['password'] ?? '' );
+			if ( $password !== '' ) {
+				$userData['user_pass'] = password_hash( $password, PASSWORD_BCRYPT );
+			}
 
-		return $userId;
+			$userId = $users->insert( $userData );
+			if ( $userId <= 0 ) {
+				throw new RuntimeException( 'Failed to insert user' );
+			}
+
+			// 主表成功后再写角色与 meta。
+			$this->writeRole( $userId, $role );
+			$this->writeMeta( $userId, $data['meta'] ?? null );
+
+			return $userId;
+		} );
 	}
 
 	/**
@@ -125,55 +129,58 @@ final class UserService extends AbstractService {
 	 * @return int users 表受影响行数
 	 */
 	public function update( int $userId, array $data ): int {
-		// 目标用户必须存在。
-		$users = new Users();
-		if ( $users->get( $userId ) === null ) {
-			throw new ServiceException( 'user_not_found', __( 'User not found', 'wkr' ) );
-		}
-
-		$role = '';
-		if ( array_key_exists( 'role', $data ) ) {
-			$role = $this->normalizeText( $data['role'] );
-			static::checkRole( $role );
-		}
-
-		// 收集核心列：传了邮箱才判重（排除自身），传了密码才改哈希。
-		$userData = array();
-		foreach ( self::USER_COLUMNS as $column ) {
-			if ( ! array_key_exists( $column, $data ) ) {
-				continue;
+		// 主表、会话代际、角色与 meta 在同一事务里写，任一步失败都不留半更新状态。
+		return $this->runInTransaction( function () use ( $userId, $data ): int {
+			// 目标用户必须存在。
+			$users = new Users();
+			if ( $users->get( $userId ) === null ) {
+				throw new ServiceException( 'user_not_found', __( 'User not found', 'wkr' ) );
 			}
-			$userData[ $column ] = in_array( $column, self::INTEGER_COLUMNS, true )
-				? $this->normalizeInteger( $data[ $column ] )
-				: $this->normalizeText( $data[ $column ] );
-		}
-		if ( array_key_exists( 'user_email', $userData ) ) {
-			$userData['user_email'] = $this->validateEmail( $userData['user_email'], $userId );
-		}
-		if ( array_key_exists( 'password', $data ) ) {
-			$password = $this->normalizeText( $data['password'] );
-			if ( $password !== '' ) {
-				$userData['user_pass'] = password_hash( $password, PASSWORD_BCRYPT );
+
+			$role = '';
+			if ( array_key_exists( 'role', $data ) ) {
+				$role = $this->normalizeText( $data['role'] );
+				static::checkRole( $role );
 			}
-		}
 
-		// 核心列落库，无列变更时不碰主表。
-		$affected = $userData === array() ? 0 : $users->update( $userData, array( 'ID' => $userId ) );
-		// 密码变更后轮换代际，使此前签发的令牌在所有设备上失效。
-		if ( isset( $userData['user_pass'] ) ) {
-			SessionVersion::rotateVersion( $userId );
-		}
+			// 收集核心列：传了邮箱才判重（排除自身），传了密码才改哈希。
+			$userData = array();
+			foreach ( self::USER_COLUMNS as $column ) {
+				if ( ! array_key_exists( $column, $data ) ) {
+					continue;
+				}
+				$userData[ $column ] = in_array( $column, self::INTEGER_COLUMNS, true )
+					? $this->normalizeInteger( $data[ $column ] )
+					: $this->normalizeText( $data[ $column ] );
+			}
+			if ( array_key_exists( 'user_email', $userData ) ) {
+				$userData['user_email'] = $this->validateEmail( $userData['user_email'], $userId );
+			}
+			if ( array_key_exists( 'password', $data ) ) {
+				$password = $this->normalizeText( $data['password'] );
+				if ( $password !== '' ) {
+					$userData['user_pass'] = password_hash( $password, PASSWORD_BCRYPT );
+				}
+			}
 
-		// 角色与 meta 按是否传入独立处理，本次未传则不动。
-		if ( array_key_exists( 'role', $data ) ) {
-			$this->writeRole( $userId, $role );
-		}
+			// 核心列落库，无列变更时不碰主表。
+			$affected = $userData === array() ? 0 : $users->update( $userData, array( 'ID' => $userId ) );
+			// 密码变更后轮换代际，使此前签发的令牌在所有设备上失效。
+			if ( isset( $userData['user_pass'] ) ) {
+				SessionVersion::rotateVersion( $userId );
+			}
 
-		if ( array_key_exists( 'meta', $data ) ) {
-			$this->writeMeta( $userId, $data['meta'] );
-		}
+			// 角色与 meta 按是否传入独立处理，本次未传则不动。
+			if ( array_key_exists( 'role', $data ) ) {
+				$this->writeRole( $userId, $role );
+			}
 
-		return $affected;
+			if ( array_key_exists( 'meta', $data ) ) {
+				$this->writeMeta( $userId, $data['meta'] );
+			}
+
+			return $affected;
+		} );
 	}
 
 	/**
@@ -214,14 +221,17 @@ final class UserService extends AbstractService {
 	 * @return int 删除的用户行数
 	 */
 	public function delete( int $userId ): int {
-		$users = new Users();
-		if ( $users->get( $userId ) === null ) {
-			throw new ServiceException( 'user_not_found', __( 'User not found', 'wkr' ) );
-		}
+		// 先删 meta 再删主表放在同一事务，避免 meta 已删、主表删除失败后留下无角色与 meta 的空壳用户。
+		return $this->runInTransaction( function () use ( $userId ): int {
+			$users = new Users();
+			if ( $users->get( $userId ) === null ) {
+				throw new ServiceException( 'user_not_found', __( 'User not found', 'wkr' ) );
+			}
 
-		( new UserMeta() )->delete( array( 'user_id' => $userId ) );
+			( new UserMeta() )->delete( array( 'user_id' => $userId ) );
 
-		return $users->delete( array( 'ID' => $userId ) );
+			return $users->delete( array( 'ID' => $userId ) );
+		} );
 	}
 
 	/**
@@ -331,5 +341,15 @@ final class UserService extends AbstractService {
 		);
 
 		return ! in_array( $key, $protected, true );
+	}
+
+	/**
+	 * 经当前数据库连接执行事务，使主表、角色与 meta 写入具备原子性；嵌套调用加入外层事务。
+	 *
+	 * @param Closure $action 原子执行的写操作
+	 * @return mixed 闭包返回值
+	 */
+	private function runInTransaction( Closure $action ): mixed {
+		return $GLOBALS['wpdb']->medoo()->transaction( $action );
 	}
 }
