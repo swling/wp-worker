@@ -3,14 +3,13 @@ declare( strict_types=1 );
 
 namespace App\Service;
 
-use App\Auth\DeviceBinding;
 use App\Auth\PasswordHash;
 use App\Auth\SessionVersion;
-use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
 use App\DB\Table\WndUsers;
 use App\SiteOptions;
 use App\Service\ServiceException;
+use App\Service\UserDeleteCleanup;
 use App\Service\UserFields;
 use Closure;
 use InvalidArgumentException;
@@ -239,38 +238,27 @@ final class UserService extends AbstractService {
 	}
 
 	/**
-	 * 删除用户及其 usermeta 与 wnd_users 账户行，余额非零时拒绝删除。
+	 * 删除用户及其归属数据，余额非零时拒绝删除。
 	 *
 	 * @param int $userId 用户 ID
 	 * @return int 删除的用户行数
 	 * @throws ServiceException 用户不存在或账户余额未结清时抛出
 	 */
 	public function delete( int $userId ): int {
-		// 先删关联再删主表放在同一事务，避免主表删除失败后留下孤儿账户行或无角色与 meta 的空壳用户。
+		// 准入守卫与归属清理在同一事务：任一步失败都不留孤儿账户行或僵尸设备绑定。
 		return $this->runInTransaction( function () use ( $userId ): int {
-			$users = new Users();
-			if ( $users->get( $userId ) === null ) {
+			if ( ( new Users() )->get( $userId ) === null ) {
 				throw new ServiceException( 'user_not_found', __( 'User not found', 'wkr' ) );
 			}
 
-			$wndUsers = new WndUsers();
-			$account  = $wndUsers->find( array( 'user_id' => $userId ) );
+			$account = ( new WndUsers() )->find( array( 'user_id' => $userId ) );
 			// 对齐插件 wnd_can_delete_user 的余额检测：须由管理员先手动结清余额，
 			// 交易记录得以保留，避免余额随账号消失后无从追溯。
 			if ( is_array( $account ) && (float) ( $account['balance'] ?? 0 ) !== 0.0 ) {
 				throw new ServiceException( 'balance_not_zero', __( 'Account balance must be cleared before deletion', 'wkr' ) );
 			}
-			if ( is_array( $account ) ) {
-				$wndUsers->delete( array( 'user_id' => $userId ) );
-			}
 
-			( new UserMeta() )->delete( array( 'user_id' => $userId ) );
-			$deleted = $users->delete( array( 'ID' => $userId ) );
-			// 绑定表写库收口在 DeviceBinding，这里只做编排：删除与解绑同事务，
-			// 避免任何 UserService::delete() 调用方漏清绑定，留下阻止设备重注册的僵尸行。
-			DeviceBinding::deleteUserBindings( $userId );
-
-			return $deleted;
+			return ( new UserDeleteCleanup() )->cleanup( $userId );
 		} );
 	}
 
