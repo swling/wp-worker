@@ -28,6 +28,9 @@ test( 'PostStatuses 内置状态带完整属性，读取方法按声明返回', 
 	);
 	assertSame( array( 'publish', 'pending', 'draft', 'wnd-closed' ), PostStatuses::getEditorNames() );
 	assertSame( array( 'publish', 'future', 'private', 'pending', 'draft', 'wnd-closed' ), PostStatuses::getWritableNames() );
+	assertTrue( PostStatuses::isWritable( 'draft' ) );
+	assertFalse( PostStatuses::isWritable( 'trash' ) );
+	assertFalse( PostStatuses::isWritable( 'bogus' ) );
 	assertSame( array( 'publish', 'future' ), PostStatuses::getPublicationNames() );
 	assertSame(
 		array(
@@ -46,6 +49,7 @@ test( 'PostStatuses 的 internal 状态不进编辑器与可写列表', static f
 	foreach ( $internal as $name ) {
 		assertTrue( (bool) PostStatuses::get( $name )['internal'] );
 		assertFalse( in_array( $name, PostStatuses::getWritableNames(), true ) );
+		assertFalse( PostStatuses::isWritable( $name ) );
 		assertFalse( in_array( $name, PostStatuses::getEditorNames(), true ) );
 	}
 } );
@@ -76,6 +80,7 @@ test( 'wkr_post_statuses 可覆盖内置属性、新增状态与删除状态', s
 		assertSame( array(), PostStatuses::get( 'trash' ) );
 		assertSame( array( 'closed' ), PostStatuses::getPublicNames() );
 		assertTrue( in_array( 'closed', PostStatuses::getWritableNames(), true ) );
+		assertTrue( PostStatuses::isWritable( 'closed' ) );
 		assertSame( array( 'publish', 'future', 'closed' ), PostStatuses::getPublicationNames(), 'closed 自动成为发布态' );
 
 		// 缺省属性补全：新增状态未声明的键取 false、label 取空串。
@@ -89,6 +94,7 @@ test( 'wkr_post_statuses 可覆盖内置属性、新增状态与删除状态', s
 	}
 
 	assertFalse( PostStatuses::has( 'closed' ) );
+	assertFalse( PostStatuses::isWritable( 'closed' ) );
 	assertTrue( PostStatuses::has( 'trash' ) );
 	assertSame( array( 'publish' ), PostStatuses::getPublicNames() );
 } );

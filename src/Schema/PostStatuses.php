@@ -281,6 +281,15 @@ final class PostStatuses {
 		return static::filterNamesBy( 'writable' );
 	}
 
+	/**
+	 * 判断状态能否作为写入目标，供 post/insert 与 post/update-status 校验请求状态。
+	 * @param string $name 待校验状态名
+	 * @return bool 已声明且 writable 为真返回 true；内部态与未声明状态返回 false
+	 */
+	public static function isWritable( string $name ): bool {
+		return ! empty( static::get( $name )['writable'] );
+	}
+
 	/** @return array<int, string> 需要 publish_posts 的发布态状态名 */
 	public static function getPublicationNames(): array {
 		return static::filterNamesBy( 'publication' );

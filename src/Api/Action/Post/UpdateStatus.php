@@ -74,7 +74,7 @@ final class UpdateStatus extends ActionApiPost {
 		}
 
 		$status = $this->getTextField( $postFields, 'post_status' );
-		if ( ! PostStatuses::has( $status ) || ! in_array( $status, PostStatuses::getWritableNames(), true ) ) {
+		if ( ! PostStatuses::isWritable( $status ) ) {
 			throw HttpException::validationError( array( 'post_status' => __( 'Invalid post status', 'wkr' ) ) );
 		}
 

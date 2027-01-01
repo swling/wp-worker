@@ -7,6 +7,7 @@ use App\DB\Table\Posts;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Permission\PostPermissionController;
+use App\Schema\PostStatuses;
 use App\Schema\PostTypes;
 use App\Service\PostService;
 use App\Service\PostWriteData;
@@ -95,7 +96,15 @@ final class Insert extends ActionApiPost {
 		$type       = $id > 0 ? (string) $this->post['post_type'] : $this->getTextField( $post, 'post_type' );
 		$ppc        = $this->getPermissionController( $type );
 
+		// 请求提交的状态先按可写白名单校验：resolveStatus 会按角色降级或忽略请求值，
+		// 不先拦住会让匿名或普通用户提交的内部态被静默吞掉，与 update-status 口径不一致。
+		if ( array_key_exists( 'post_status', $post ) ) {
+			$this->guardStatus( $this->getTextField( $post, 'post_status' ) );
+		}
+
 		$result = $id <= 0 ? $this->validateCreate( $post, $ppc ) : $this->validateUpdate( $post, $id, $ppc );
+		// 裁决后复核：主题可通过 wkr_insert_post_status 或 PPC 子类改写终态，落库前仍须是可写状态。
+		$this->guardStatus( (string) $result['post']['post_status'] );
 
 		$this->id             = $id;
 		$this->postData       = (array) $result['post'];
@@ -245,6 +254,19 @@ final class Insert extends ActionApiPost {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * 校验状态为可写目标，拦下 trash / inherit / auto-draft 等内部态与任意字符串，
+	 * 避免文章落库后前后台都查不到。
+	 *
+	 * @param string $status 请求提交态或 PPC 裁决后的终态
+	 * @return void 无返回值，非法状态抛 422
+	 */
+	private function guardStatus( string $status ): void {
+		if ( ! PostStatuses::isWritable( $status ) ) {
+			throw HttpException::validationError( array( 'post_status' => __( 'Invalid post status', 'wkr' ) ) );
+		}
 	}
 
 	/**

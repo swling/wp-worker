@@ -407,6 +407,59 @@ test( '作者可存草稿，落库为 draft', function (): void {
 	assertSame( 'draft', ( new Posts() )->get( (int) $body['data']['ID'] )['post_status'] );
 } );
 
+test( 'post/insert 拒绝内部态与任意状态字符串，与 update-status 同口径', function (): void {
+	$database = postActionFixture( array( 8 => array( 'editor' ) ) );
+
+	foreach ( array( 'trash', 'inherit', 'auto-draft', 'unknown-status', '' ) as $status ) {
+		$body = postAction(
+			$database,
+			'/api/action/post/insert',
+			8,
+			array( 'post' => array( 'post_title' => 'Bad Status', 'post_status' => $status ) )
+		);
+
+		assertSame( 422, $body['status'], '状态 ' . $status . ' 应被拒绝' );
+		assertSame( 'validation_failed', $body['error']['code'] );
+		assertTrue( isset( $body['error']['errors']['post_status'] ) );
+		assertSame( null, $body['data'] );
+	}
+
+	assertSame( 0, ( new Posts() )->count() );
+} );
+
+test( '匿名投稿与更新文章提交非法状态同样返回 422 且不落库', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Mine', 'post_author' => 7, 'post_status' => 'pending' ) )
+	);
+
+	$anonymous = postAction( $database, '/api/action/post/insert', null, array( 'post' => array( 'post_title' => 'Guest', 'post_status' => 'trash' ) ) );
+	assertSame( 422, $anonymous['status'] );
+	assertTrue( isset( $anonymous['error']['errors']['post_status'] ) );
+
+	$update = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'ID' => '101', 'post_title' => 'Changed', 'post_status' => 'inherit' ) ) );
+	assertSame( 422, $update['status'] );
+	assertTrue( isset( $update['error']['errors']['post_status'] ) );
+	assertSame( 'Mine', ( new Posts() )->get( 101 )['post_title'] );
+	assertSame( 1, ( new Posts() )->count() );
+} );
+
+test( '状态过滤器改写为非可写状态时在落库前拦下', function (): void {
+	$database = postActionFixture( array( 8 => array( 'editor' ) ) );
+	$force    = static fn (): string => 'trash';
+	add_filter( 'wkr_insert_post_status', $force );
+
+	try {
+		$body = postAction( $database, '/api/action/post/insert', 8, array( 'post' => array( 'post_title' => 'Filtered' ) ) );
+	} finally {
+		remove_filter( 'wkr_insert_post_status', $force );
+	}
+
+	assertSame( 422, $body['status'] );
+	assertTrue( isset( $body['error']['errors']['post_status'] ) );
+	assertSame( 0, ( new Posts() )->count() );
+} );
+
 test( '缺少 post_title 返回 422 且定位到字段', function (): void {
 	$database = postActionFixture( array( 7 => array( 'author' ) ) );
 	$body     = postAction( $database, '/api/action/post/insert', 7, array( 'post' => array( 'post_content' => 'no title' ) ) );
