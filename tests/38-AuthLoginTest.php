@@ -29,6 +29,7 @@ function authLoginFixture(): Database {
 	resetCacheState();
 	$medoo = $database->connection();
 	$medoo->exec( 'CREATE TABLE wp_users ( ID INTEGER PRIMARY KEY, user_login TEXT, user_email TEXT, user_pass TEXT DEFAULT "", user_status INTEGER DEFAULT 0 )' );
+	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
 	$medoo->exec( 'CREATE TABLE wp_wnd_auths ( ID INTEGER PRIMARY KEY, user_id INTEGER, identifier TEXT, type TEXT, credential TEXT DEFAULT "", time INTEGER )' );
 
 	$medoo->insert(

@@ -4,6 +4,7 @@ declare( strict_types=1 );
 use App\Api\Action\Auth\Logout;
 use App\Api\ActionApi;
 use App\Auth\Token;
+use App\Auth\TokenClaims;
 use App\DB\Database;
 use App\Http\Cookie;
 use App\Http\HttpException;
@@ -46,10 +47,10 @@ function withCookie( ?string $token, Closure $callback ): mixed {
 	}
 }
 
-function cookieClaims( ?string $token ): ?array {
+function cookieClaims( ?string $token ): ?TokenClaims {
 	return withCookie(
 		$token,
-		static fn ( Request $request ): ?array => Token::claimsFromRequest( $request )
+		static fn ( Request $request ): ?TokenClaims => Token::getRequestClaims( $request )
 	);
 }
 
@@ -127,22 +128,22 @@ test( 'cookie 中的令牌可解析，Bearer 仍兼容', function (): void {
 	$token = Token::signToken( 42 );
 
 	$claims = cookieClaims( $token );
-	assertSame( 42, $claims['id'] ?? null );
+	assertSame( 42, $claims?->userId );
 
 	// 无 cookie 时仍从 Authorization 读取，兼容非浏览器客户端。
 	$bearer = withCookie(
 		null,
-		static function ( Request $request ) use ( $token ): ?array {
+		static function ( Request $request ) use ( $token ): ?TokenClaims {
 			$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $token;
 
 			try {
-				return Token::claimsFromRequest( $request );
+				return Token::getRequestClaims( $request );
 			} finally {
 				unset( $_SERVER['HTTP_AUTHORIZATION'] );
 			}
 		}
 	);
-	assertSame( 42, $bearer['id'] ?? null );
+	assertSame( 42, $bearer?->userId );
 } );
 
 test( 'cookie 优先于 Bearer，登录签发与续签登记到同一待写槽位', function (): void {
@@ -154,17 +155,17 @@ test( 'cookie 优先于 Bearer，登录签发与续签登记到同一待写槽�
 
 	$claims = withCookie(
 		$cookieToken,
-		static function ( Request $request ) use ( $bearerToken ): ?array {
+		static function ( Request $request ) use ( $bearerToken ): ?TokenClaims {
 			$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $bearerToken;
 
 			try {
-				return Token::claimsFromRequest( $request );
+				return Token::getRequestClaims( $request );
 			} finally {
 				unset( $_SERVER['HTTP_AUTHORIZATION'] );
 			}
 		}
 	);
-	assertSame( 1, $claims['id'] ?? null );
+	assertSame( 1, $claims?->userId );
 
 	Token::configure( $config );
 	assertSame( null, Token::getCookieToken() );

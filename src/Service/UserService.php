@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Service;
 
+use App\Auth\SessionVersion;
 use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
 use App\SiteOptions;
@@ -158,6 +159,10 @@ final class UserService extends AbstractService {
 
 		// 核心列落库，无列变更时不碰主表。
 		$affected = $userData === array() ? 0 : $users->update( $userData, array( 'ID' => $userId ) );
+		// 密码变更后轮换代际，使此前签发的令牌在所有设备上失效。
+		if ( isset( $userData['user_pass'] ) ) {
+			SessionVersion::rotateVersion( $userId );
+		}
 
 		// 角色与 meta 按是否传入独立处理，本次未传则不动。
 		if ( array_key_exists( 'role', $data ) ) {
@@ -311,7 +316,7 @@ final class UserService extends AbstractService {
 	}
 
 	/**
-	 * 判断 meta key 是否允许经通用更新写入：角色与等级只能由鉴权链路写。
+	 * 判断 meta key 是否允许经通用更新写入：角色、等级与令牌代际只能由鉴权链路写。
 	 *
 	 * @param string $key meta 键
 	 * @return bool 允许写入返回 true
@@ -319,7 +324,11 @@ final class UserService extends AbstractService {
 	private function isWritableMetaKey( string $key ): bool {
 		global $wpdb;
 
-		$protected = array( $wpdb->prefix . 'capabilities', $wpdb->prefix . 'user_level' );
+		$protected = array(
+			$wpdb->prefix . 'capabilities',
+			$wpdb->prefix . 'user_level',
+			SessionVersion::META_KEY,
+		);
 
 		return ! in_array( $key, $protected, true );
 	}

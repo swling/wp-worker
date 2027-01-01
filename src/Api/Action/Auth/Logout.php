@@ -22,7 +22,7 @@ final class Logout extends ActionApi {
 	 */
 	#[\Override]
 	protected function checkAccess( Request $request ): void {
-		$claims = Token::claimsFromRequest( $request );
+		$claims = Token::getRequestClaims( $request );
 		if ( $claims === null ) {
 			throw HttpException::unauthorized( 'unauthorized', '请先登录' );
 		}

@@ -3,6 +3,8 @@ declare( strict_types=1 );
 
 namespace App\Auth;
 
+use App\Auth\AuthUser;
+use App\Auth\SessionVersion;
 use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
@@ -17,8 +19,8 @@ use function get_user_meta;
  *
  * 只做与 WordPress 用户表相关的事：按用户名/邮箱/手机号查用户、判 user_status 封禁并
  * 校验密码、按 ID 读 usermeta 的 capabilities 得到角色，以及鉴权失败的 401 / 403。
- * 手机号经 wnd_auths 的 phone 绑定反查 user_id，口径与 wnd-frontend 一致；令牌的签发、
- * 校验与续签全部交给 Token，本类只从它拿到用户 ID。
+ * 手机号经 wnd_auths 的 phone 绑定反查 user_id，口径与 wnd-frontend 一致；令牌格式、
+ * 校验与续签交给 Token，代际数据交给 SessionVersion，本类编排签发与身份解析。
  */
 final class Auth {
 	private static string $capabilitiesKey = 'wp_capabilities';
@@ -143,7 +145,16 @@ final class Auth {
 		// 密码通过后才告知封禁，避免不掌握密码的人借登录接口探测账号状态。
 		static::assertActiveUser( $user );
 
-		return Token::signToken( (int) $user['ID'] );
+		return static::issueToken( (int) $user['ID'] );
+	}
+
+	/**
+	 * 按用户当前会话代际签发令牌，供登录、注册与第三方登录共用。
+	 * @param int $userId 用户 ID，用于读取其当前会话代际
+	 * @return string 含当前代际的令牌，改密轮换代际后失效
+	 */
+	public static function issueToken( int $userId ): string {
+		return Token::signToken( $userId, SessionVersion::getCurrentVersion( $userId ) );
 	}
 
 	/**
@@ -177,12 +188,16 @@ final class Auth {
 			return static::$current;
 		}
 
-		$claims = Token::claimsFromRequest( $request );
+		$claims = Token::getRequestClaims( $request );
 		if ( $claims === null ) {
 			return null;
 		}
+		// 令牌代际落后于用户当前代际说明密码已变更，旧设备会话一并失效。
+		if ( ! $claims->matchesVersion( SessionVersion::getCurrentVersion( $claims->userId ) ) ) {
+			return null;
+		}
 
-		$user = static::getUserById( $claims['id'] );
+		$user = static::getUserById( $claims->userId );
 		if ( $user === null ) {
 			return null;
 		}

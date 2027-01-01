@@ -4,7 +4,7 @@ declare( strict_types=1 );
 namespace App\Api\Endpoint\Social;
 
 use App\Api\EndpointApi;
-use App\Auth\Token;
+use App\Auth\Auth;
 use App\Http\Request;
 use App\Auth\SocialLogin;
 
@@ -77,7 +77,7 @@ abstract class SocialTokenApi extends EndpointApi {
 		return json_encode(
 			array(
 				'status' => 200,
-				'data'   => array( 'token' => Token::signToken( $userId ) ),
+				'data'   => array( 'token' => Auth::issueToken( $userId ) ),
 				'msg'    => 'success',
 			),
 			JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR

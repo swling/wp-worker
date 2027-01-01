@@ -2,6 +2,7 @@
 declare( strict_types=1 );
 
 use App\Auth\Auth;
+use App\Auth\SessionVersion;
 use App\Auth\Token;
 use App\Cloud\Client\CloudClientAliyun;
 use App\Cloud\Client\CloudClientAliyunROA;
@@ -572,6 +573,7 @@ test( '邮箱重置密码：验码后写入新哈希，旧密码失效并消费�
 	$fixture  = accountRecoveryFixture();
 	$database = $fixture[0];
 	$medoo    = $fixture[1];
+	$oldToken = Token::signToken( 7 );
 	seedDeviceCode( $medoo, 'email', 'alice@example.com', '246810', null, 7 );
 
 	$body = accountRecoveryDispatch( $database, '/api/action/auth/reset-password', 'POST', null, array(
@@ -588,6 +590,22 @@ test( '邮箱重置密码：验码后写入新哈希，旧密码失效并消费�
 	assertTrue( Auth::verifyPassword( 'brandnew456', $hash ) );
 	assertFalse( Auth::verifyPassword( 'oldpass123', $hash ) );
 	assertSame( '', $medoo->get( 'wnd_auths', 'credential', array( 'identifier' => 'alice@example.com', 'type' => 'email' ) ) );
+	assertTrue( SessionVersion::getCurrentVersion( 7 ) !== SessionVersion::DEFAULT_VERSION );
+
+	$backupServer = $_SERVER;
+	$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $oldToken;
+	try {
+		Auth::clearCurrentUser();
+		assertTrue( Auth::resolveUser( Request::fromGlobals(), $database ) === null, '重置密码后旧令牌应失效' );
+
+		$newToken = Auth::login( 'alice', 'brandnew456' );
+		assertTrue( is_string( $newToken ) );
+		$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $newToken;
+		Auth::clearCurrentUser();
+		assertTrue( Auth::resolveUser( Request::fromGlobals(), $database ) !== null );
+	} finally {
+		$_SERVER = $backupServer;
+	}
 } );
 
 test( '验证码未校验不得绑定用户，校验通过后原子消费不可重放', function (): void {

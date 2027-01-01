@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Api\Action\Auth;
 
 use App\Api\ActionApi;
+use App\Auth\Auth;
 use App\Auth\RegistrationPolicy;
 use App\Auth\Token;
 use App\Http\Request;
@@ -92,7 +93,7 @@ final class Register extends ActionApi {
 
 		$authCode = $this->verifyRegistrationCode( $device );
 		$userId   = $this->createUser( $login, $authCode->getDevice(), $authCode );
-		Token::setCookieToken( Token::signToken( $userId ) );
+		Token::setCookieToken( Auth::issueToken( $userId ) );
 
 		return array( 'ID' => $userId );
 	}

@@ -3,20 +3,28 @@ declare( strict_types=1 );
 
 namespace App\Auth;
 
+use App\Auth\TokenClaims;
 use App\Config;
 use App\Http\Cookie;
 use App\Http\Request;
 
 /**
- * 无状态签名令牌（id|exp|hmac）。
+ * 无状态签名令牌（id|exp|version|hmac）。
  *
- * 签名密钥由 dbIdentity 与独立密钥 token_secret 做 HMAC 派生；未配置 token_secret
- * 时回退用数据库密码派生，多域名各自隔离，无需 WP cookie 盐。令牌校验只读字符串，
- * 不查库、不读 WP 用户表。
+ * version 是用户会话代际，由调用方按用户当前代际传入，载荷解析只在本类与
+ * TokenClaims 内；改密轮换代际即让此前签发的所有令牌失效。签名密钥由 dbIdentity 与独立密钥
+ * token_secret 做 HMAC 派生；未配置 token_secret 时回退用数据库密码派生，
+ * 多域名各自隔离，无需 WP cookie 盐。令牌校验只读字符串，不查库、不读 WP 用户表。
  * 浏览器令牌走 httpOnly cookie，服务端签发与续签时写出 cookie；同时保留
  * Authorization: Bearer 读取，供非浏览器客户端与既有调用方使用。
  */
 final class Token {
+	/** @var string 未轮换代际时的默认令牌代际 */
+	public const DEFAULT_VERSION = '0';
+
+	/** @var string 代际格式，签发与 meta 读取共用同一口径 */
+	public const VERSION_PATTERN = '/\A[0-9a-f]{1,32}\z/';
+
 	private static string $secret           = '';
 	private static int    $tokenTtl         = 3600 * 24 * 30;
 	private static int    $tokenRenewBefore = 3600 * 24 * 7;
@@ -111,12 +119,13 @@ final class Token {
 	}
 
 	/**
-	 * 签发令牌：用户 ID + 过期时间戳 + HMAC 签名。
-	 * @param int $userId 用户 ID
+	 * 签发令牌：用户 ID + 过期时间戳 + 会话代际 + HMAC 签名。
+	 * @param int    $userId  用户 ID
+	 * @param string $version 会话代际，由调用方按用户当前代际传入
 	 * @return string 签发的令牌字符串
 	 */
-	public static function signToken( int $userId ): string {
-		$payload = $userId . '|' . ( time() + static::$tokenTtl );
+	public static function signToken( int $userId, string $version = self::DEFAULT_VERSION ): string {
+		$payload = $userId . '|' . ( time() + static::$tokenTtl ) . '|' . $version;
 
 		return $payload . '|' . hash_hmac( 'sha256', $payload, static::$secret );
 	}
@@ -127,23 +136,23 @@ final class Token {
 	 * @return void 无返回值，临近过期时生成续签令牌
 	 */
 	public static function refreshFromRequest( Request $request ): void {
-		$claims = static::claimsFromRequest( $request );
+		$claims = static::getRequestClaims( $request );
 		if ( $claims === null ) {
 			return;
 		}
 
-		if ( $claims['expiry'] - time() <= static::$tokenRenewBefore ) {
-			static::$renewedToken = static::signToken( $claims['id'] );
+		if ( $claims->expiry - time() <= static::$tokenRenewBefore ) {
+			static::$renewedToken = static::signToken( $claims->userId, $claims->version );
 		}
 	}
 
 	/**
-	 * 取请求令牌并校验，返回用户 ID 与过期时间；缺失或无效返回 null。
+	 * 取请求令牌并校验，返回已解析的令牌声明；缺失或无效返回 null。
 	 *
 	 * @param Request $request 当前请求
-	 * @return array{id: int, expiry: int}|null
+	 * @return ?TokenClaims 令牌声明，供续签与鉴权读取
 	 */
-	public static function claimsFromRequest( Request $request ): ?array {
+	public static function getRequestClaims( Request $request ): ?TokenClaims {
 		$token = static::readRequestToken( $request );
 		if ( $token === null ) {
 			return null;
@@ -185,14 +194,14 @@ final class Token {
 	}
 
 	/**
-	 * 校验令牌格式、过期时间与签名，返回用户 ID 与过期时间。
+	 * 校验令牌格式、过期时间与签名，返回已解析的令牌声明。
 	 *
 	 * @param string $token 待校验令牌
-	 * @return array{id: int, expiry: int}|null
+	 * @return ?TokenClaims 验签通过返回声明对象，格式错误、过期或签名不符返回 null
 	 */
-	private static function validateToken( string $token ): ?array {
+	private static function validateToken( string $token ): ?TokenClaims {
 		$parts = explode( '|', $token );
-		if ( count( $parts ) !== 3 ) {
+		if ( count( $parts ) !== 4 ) {
 			return null;
 		}
 		if ( ! ctype_digit( $parts[0] ) ) {
@@ -201,17 +210,20 @@ final class Token {
 		if ( ! ctype_digit( $parts[1] ) ) {
 			return null;
 		}
+		if ( preg_match( static::VERSION_PATTERN, $parts[2] ) !== 1 ) {
+			return null;
+		}
 
 		$expiry = (int) $parts[1];
 		if ( $expiry <= time() ) {
 			return null;
 		}
 
-		$payload = $parts[0] . '|' . $parts[1];
-		if ( ! hash_equals( hash_hmac( 'sha256', $payload, static::$secret ), $parts[2] ) ) {
+		$payload = $parts[0] . '|' . $parts[1] . '|' . $parts[2];
+		if ( ! hash_equals( hash_hmac( 'sha256', $payload, static::$secret ), $parts[3] ) ) {
 			return null;
 		}
 
-		return array( 'id' => (int) $parts[0], 'expiry' => $expiry );
+		return new TokenClaims( (int) $parts[0], $expiry, $parts[2] );
 	}
 }

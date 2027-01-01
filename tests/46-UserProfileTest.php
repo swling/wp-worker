@@ -2,6 +2,7 @@
 declare( strict_types=1 );
 
 use App\Auth\Auth;
+use App\Auth\SessionVersion;
 use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
@@ -260,6 +261,7 @@ test( '密码修改：原密码正确时写入新哈希，旧密码失效', func
 	$fixture  = userProfileFixture();
 	$database = $fixture[0];
 	$medoo    = $fixture[1];
+	$oldToken = Token::signToken( 7 );
 
 	$body = userProfileDispatch(
 		$database,
@@ -280,6 +282,22 @@ test( '密码修改：原密码正确时写入新哈希，旧密码失效', func
 	$hash = (string) $medoo->get( 'users', 'user_pass', array( 'ID' => 7 ) );
 	assertTrue( Auth::verifyPassword( 'newpass456', $hash ) );
 	assertFalse( Auth::verifyPassword( 'oldpass123', $hash ) );
+	assertTrue( SessionVersion::getCurrentVersion( 7 ) !== SessionVersion::DEFAULT_VERSION );
+
+	$backupServer = $_SERVER;
+	$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $oldToken;
+	try {
+		Auth::clearCurrentUser();
+		assertTrue( Auth::resolveUser( Request::fromGlobals(), $database ) === null, '改密后旧令牌应失效' );
+
+		$newToken = Auth::login( 'testuser', 'newpass456' );
+		assertTrue( is_string( $newToken ) );
+		$_SERVER['HTTP_AUTHORIZATION'] = 'Bearer ' . $newToken;
+		Auth::clearCurrentUser();
+		assertTrue( Auth::resolveUser( Request::fromGlobals(), $database ) !== null );
+	} finally {
+		$_SERVER = $backupServer;
+	}
 } );
 
 test( '密码修改：原密码错误返回 400', function (): void {
