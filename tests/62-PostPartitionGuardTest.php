@@ -96,6 +96,7 @@ test( '受保护 meta 键被静默忽略，不覆盖内部 wnd_meta 与下划线
 				'_thumbnail_id'  => 999,
 				'wnd_meta'       => array( '_thumbnail_id' => 999 ),
 				'_private_field' => 'bad',
+				''               => 'empty key',
 			),
 		)
 	);
@@ -104,6 +105,7 @@ test( '受保护 meta 键被静默忽略，不覆盖内部 wnd_meta 与下划线
 	assertSame( '9', ( new PostMeta() )->getValue( 101, 'views' ) );
 	assertSame( 55, wkr_get_post_meta( 101, '_thumbnail_id' ), '内部缩略图归属不被覆盖' );
 	assertSame( null, ( new PostMeta() )->getValue( 101, '_private_field' ) );
+	assertSame( 0, ( new PostMeta() )->row->count( array( 'post_id' => 101, 'meta_key' => '' ) ), '空键不落库，与整组替换口径一致' );
 } );
 
 test( '编辑 revision 时的分类法归属按原文类型裁决', function (): void {

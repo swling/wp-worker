@@ -137,8 +137,8 @@ final class PostService extends AbstractService {
 					array( 'post_status' => 'auto-draft', 'post_author' => $stale[0]['post_author'] )
 				);
 				if ( $claimed > 0 ) {
-					// 接管成功后清掉它的全部 meta，一次按 post_id 批量删除。
-					( new PostPartitionWriter() )->clearMeta( $postId );
+					// 接管成功后清掉旧归属的 meta 与分类关联，并刷新受影响 term 计数。
+					( new PostPartitionWriter() )->clearPartitions( $postId );
 
 					return $postId;
 				}

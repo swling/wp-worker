@@ -3,9 +3,12 @@ declare( strict_types=1 );
 
 use App\DB\Table\PostMeta;
 use App\DB\Table\Posts;
+use App\DB\Table\TermRelationships;
+use App\DB\Table\TermTaxonomy;
 use App\Service\PostService;
 use App\Service\PostWriteData;
 use App\Service\ServiceException;
+use App\Service\TermService;
 
 /**
  * 文章更新校验与并发一致性：空标题、过期快照条件更新、副本派生加锁与草稿竞态处理。
@@ -158,4 +161,31 @@ test( '接管过期草稿时首篇被抢先接管则新建一篇草稿', functio
 	assertTrue( $draftId > 202, '抢不到时新建草稿，不共享他人草稿' );
 	assertSame( 7, ( new Posts() )->get( $draftId )['post_author'] );
 	assertSame( 200, queryAction( $database, '/api/query/post/edit', 7, array( 'id' => (string) $draftId ) )['status'] );
+} );
+
+test( '接管过期草稿时一并清掉旧归属的 meta 与分类关联', function (): void {
+	$database = postActionFixture(
+		array( 7 => array( 'author' ), 8 => array( 'author' ) ),
+		array(
+			array(
+				'ID'            => 201,
+				'post_title'    => 'Auto-draft',
+				'post_author'   => 8,
+				'post_status'   => 'auto-draft',
+				'post_modified' => date( 'Y-m-d H:i:s', time() - 90000 ),
+				'post_type'     => 'post',
+			),
+		)
+	);
+	update_post_meta( 201, 'views', 3 );
+	$termTaxonomyId = (int) ( new TermService() )->create( array( 'taxonomy' => 'post_tag', 'name' => 'Old Tag' ) );
+	( new TermRelationships() )->insert( array( 'object_id' => 201, 'term_taxonomy_id' => $termTaxonomyId ) );
+	( new TermTaxonomy() )->update( array( 'count' => 1 ), array( 'term_taxonomy_id' => $termTaxonomyId ) );
+
+	$draftId = ( new PostService() )->getDraft( 7, 'post' );
+	assertSame( 201, $draftId );
+	assertSame( 7, ( new Posts() )->get( 201 )['post_author'] );
+	assertSame( null, ( new PostMeta() )->getValue( 201, 'views' ), '旧归属 meta 已清空' );
+	assertSame( array(), ( new TermRelationships() )->select( array( 'object_id' => 201 ) ), '旧归属分类关联已清空' );
+	assertSame( 0, (int) ( new TermTaxonomy() )->get( $termTaxonomyId )['count'], '分类项计数同步归零' );
 } );

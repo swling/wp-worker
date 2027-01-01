@@ -193,15 +193,15 @@ final class PostWriteData {
 	}
 
 	/**
-	 * 判断 meta 键是否为内部受保护键：下划线前缀或 wnd_meta 数组行。
-	 * 公开写接口只允许业务 meta，内部键由附件、缩略图等内部服务维护，
-	 * 对齐 WP is_protected_meta 的默认保护口径。
+	 * 判断 meta 键是否为内部受保护键或空键：下划线前缀、wnd_meta 数组行与空串。
+	 * 公开写接口只允许业务 meta，内部键由附件、缩略图等内部服务维护；
+	 * 空键与 PostPartitionWriter::replaceMeta() 的跳过口径一致，避免写入无键名的脏行。
 	 *
 	 * @param string $key meta 键名
-	 * @return bool 受保护返回 true
+	 * @return bool 受保护或空键返回 true，供公开写接口静默忽略
 	 */
 	public static function isProtectedMetaKey( string $key ): bool {
-		return $key === 'wnd_meta' || ( $key !== '' && $key[0] === '_' );
+		return $key === '' || $key === 'wnd_meta' || $key[0] === '_';
 	}
 
 	/**
