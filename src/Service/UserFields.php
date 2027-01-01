@@ -136,10 +136,10 @@ final class UserFields {
 	/**
 	 * 计算 UTF-8 字符数：不依赖 mbstring，以便独立运行时与测试口径一致。
 	 *
-	 * @param string $value 待计数文本，由显示名校验按字符统计列宽
-	 * @return int 供显示名列宽比较使用的字符数
+	 * @param string $value 待计数文本，用于显示名列宽与密码下限的字符数校验
+	 * @return int 供调用方与字符数上限或下限比较
 	 */
-	private static function characterLength( string $value ): int {
+	public static function characterLength( string $value ): int {
 		return (int) preg_match_all( '/./us', $value );
 	}
 }

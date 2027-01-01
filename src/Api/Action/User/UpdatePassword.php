@@ -49,15 +49,7 @@ final class UpdatePassword extends ActionApiUser {
 		if ( $this->currentPassword === '' ) {
 			throw HttpException::validationError( array( 'current_password' => 'Current password is required' ) );
 		}
-		if ( strlen( $newPassword ) < 6 ) {
-			throw HttpException::validationError( array( 'password' => 'Password must be at least 6 characters' ) );
-		}
-		if ( strlen( $newPassword ) > PasswordHash::MAX_PASSWORD_BYTES ) {
-			throw HttpException::validationError( array( 'password' => 'Password is too long' ) );
-		}
-		if ( $newPassword !== $confirmation ) {
-			throw HttpException::validationError( array( 'password_confirmation' => 'Passwords do not match' ) );
-		}
+		UserService::checkNewPassword( $newPassword, $confirmation );
 
 		$this->newPassword = $newPassword;
 	}

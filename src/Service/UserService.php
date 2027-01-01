@@ -11,6 +11,7 @@ use App\DB\Table\Users;
 use App\DB\Table\WndUsers;
 use App\SiteOptions;
 use App\Service\ServiceException;
+use App\Service\UserFields;
 use Closure;
 use InvalidArgumentException;
 use RuntimeException;
@@ -38,7 +39,7 @@ final class UserService extends AbstractService {
 	/**
 	 * 新建用户及其 meta，登录名必填且唯一，密码必填且哈希后写入。
 	 *
-	 * @param array<string, mixed> $data user_login 与 password 必填（密码至少 6 字节、不超过 4096 字节），role 可选（不传则按站点 default_role），meta 为可选键
+	 * @param array<string, mixed> $data user_login 与 password 必填（密码至少 6 个字符、不超过 4096 字节），role 可选（不传则按站点 default_role），meta 为可选键
 	 * @return int 新用户 ID
 	 */
 	public function create( array $data ): int {
@@ -114,12 +115,13 @@ final class UserService extends AbstractService {
 	}
 
 	/**
-	 * 校验密码字节长度，建号与注册/改密共用同一口径。
+	 * 校验密码长度，建号与注册/改密共用同一口径。
+	 * 下限按 UTF-8 字符数计，与「至少 6 个字符」提示一致；上限按字节计，与 PasswordHash 的字节上限一致。
 	 * @param string $password 已归一化首尾空白的密码明文，空串按过短处理
 	 * @return void 过短或超长抛 422
 	 */
 	private static function checkPasswordLength( string $password ): void {
-		if ( strlen( $password ) < 6 ) {
+		if ( UserFields::characterLength( $password ) < 6 ) {
 			throw new ServiceException( 'validation_failed', __( 'Data validation failed', 'wkr' ), 422, array( 'password' => __( 'Password must be at least 6 characters', 'wkr' ) ) );
 		}
 		if ( strlen( $password ) > PasswordHash::MAX_PASSWORD_BYTES ) {
@@ -352,11 +354,13 @@ final class UserService extends AbstractService {
 			return '';
 		}
 		if ( strlen( $email ) > UserFields::EMAIL_MAX_LENGTH || filter_var( $email, FILTER_VALIDATE_EMAIL ) === false ) {
-			throw new ServiceException( 'invalid_email', __( 'Invalid email', 'wkr' ) );
+			$message = __( 'Invalid email', 'wkr' );
+			throw new ServiceException( 'invalid_email', $message, 422, array( 'user_email' => $message ) );
 		}
 		$existing = ( new Users() )->getByEmail( $email );
 		if ( $existing !== null && (int) $existing['ID'] !== $excludeUserId ) {
-			throw new ServiceException( 'user_email_exists', __( 'User email already exists', 'wkr' ) );
+			$message = __( 'User email already exists', 'wkr' );
+			throw new ServiceException( 'user_email_exists', $message, 422, array( 'user_email' => $message ) );
 		}
 
 		return $email;
