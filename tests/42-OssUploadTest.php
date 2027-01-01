@@ -26,7 +26,7 @@ function ossFixture( array $overrides = array() ): Database {
 		array( array( 'ID' => 42, 'post_author' => 7, 'post_type' => 'post', 'post_status' => 'auto-draft', 'post_title' => 'Auto-draft' ) )
 	);
 	$medoo = $database->connection();
-	$medoo->exec( 'CREATE TABLE wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )' );
+	$medoo->exec( 'CREATE TABLE IF NOT EXISTS wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )' );
 	$medoo->exec( 'CREATE TABLE wp_wnd_attachments ( ID INTEGER PRIMARY KEY, post_id INTEGER, user_id INTEGER, file_path TEXT, attachment_id INTEGER, mime_type TEXT, meta_key TEXT, created_at INTEGER, status INTEGER )' );
 
 	$values = array_merge(

@@ -8,7 +8,10 @@ use App\DB\Table\Posts;
 use App\DB\Table\TermRelationships;
 use App\DB\Table\TermTaxonomy;
 use App\Service\ServiceException;
+use App\SiteOptions;
 use Closure;
+use DateTimeImmutable;
+use DateTimeZone;
 use InvalidArgumentException;
 use Medoo\Medoo;
 use RuntimeException;
@@ -26,6 +29,12 @@ use function update_post_meta;
  * 字段清洗（trim / 整数强转 / 白名单）已在值对象构造时完成，本类只读属性并落库。
  */
 final class PostService extends AbstractService {
+	/**
+	 * 未发布态：这些状态的 post_date 只是入库时间，转为定稿/发布态时才刷新为当前时刻。
+	 * private / wnd-closed 等已定稿态不在此列，避免来回改状态反复重置发布日期。
+	 */
+	private const UNPUBLISHED_STATUSES = array( 'auto-draft', 'draft', 'pending' );
+
 	/**
 	 * 乐观并发比对的快照列：作者、状态、类型是权限与待审裁决依据；
 	 * 修改时间随每次核心列更新刷新，充当秒级版本号拦住跨秒的其它改动。
@@ -116,7 +125,7 @@ final class PostService extends AbstractService {
 
 			// 策略二：接管他人超过一天未编辑的草稿。按读到的旧归属做原子条件更新，
 			// 归属由他人改为自己必然改动行，抢不到说明已被别人接管，直接走策略三新建。
-			$cutoff = date( 'Y-m-d H:i:s', time() - 86400 );
+			$cutoff = static::siteNow()->modify( '-1 day' )->format( 'Y-m-d H:i:s' );
 			$stale  = $posts->select(
 				array(
 					'post_status'      => 'auto-draft',
@@ -197,13 +206,21 @@ final class PostService extends AbstractService {
 				}
 			}
 
-			// 有核心列更新时补修改时间，放在清洗之后以免空 slug 单独触发主表写入。
+			// 有核心列更新时补修改时间与发布日期，放在清洗之后以免空 slug 单独触发主表写入。
 			if ( $postData !== array() ) {
+				$now = static::currentPostTimes();
+
+				// 自动草稿、草稿、待审转为定稿/发布态时，发布日期取当前时刻而非入库时间；
+				// 已定稿内容再编辑或改状态保留原发布日期，请求显式给日期则尊重请求值。
+				if ( static::shouldRefreshPostDate( $existing, $postData ) ) {
+					$postData['post_date']     = $now['local'];
+					$postData['post_date_gmt'] = $now['gmt'];
+				}
 				if ( ! array_key_exists( 'post_modified', $postData ) ) {
-					$postData['post_modified'] = date( 'Y-m-d H:i:s' );
+					$postData['post_modified'] = $now['local'];
 				}
 				if ( ! array_key_exists( 'post_modified_gmt', $postData ) ) {
-					$postData['post_modified_gmt'] = gmdate( 'Y-m-d H:i:s' );
+					$postData['post_modified_gmt'] = $now['gmt'];
 				}
 			}
 
@@ -455,6 +472,89 @@ final class PostService extends AbstractService {
 	}
 
 	/**
+	 * 判断文章是否由未发布态转为定稿/发布态，且请求未指定发布日期。
+	 *
+	 * @param array<string, mixed> $existing 已读出的原文行，取原状态判断是否曾发布
+	 * @param array<string, mixed> $postData 本次待写入的核心列，取目标状态与是否显式给日期
+	 * @return bool true 表示需要用当前时刻覆盖入库时写下的发布日期
+	 */
+	private static function shouldRefreshPostDate( array $existing, array $postData ): bool {
+		if ( ! array_key_exists( 'post_status', $postData ) ) {
+			return false;
+		}
+		if ( array_key_exists( 'post_date', $postData ) || array_key_exists( 'post_date_gmt', $postData ) ) {
+			return false;
+		}
+		if ( ! in_array( (string) ( $existing['post_status'] ?? '' ), static::UNPUBLISHED_STATUSES, true ) ) {
+			return false;
+		}
+
+		return ! in_array( (string) $postData['post_status'], static::UNPUBLISHED_STATUSES, true );
+	}
+
+	/**
+	 * 本地时间与 GMT 成对补齐：只提交一侧时按站点时区换算另一侧。
+	 *
+	 * @param array<string, string|int> $result 待写入的核心列，按引用回填缺失的配对日期
+	 * @return void 直接修改 $result，供调用方继续补默认值并落库
+	 */
+	private static function pairDates( array &$result ): void {
+		$siteZone = SiteOptions::getTimezoneString();
+		$pairs    = array(
+			array( 'post_date', 'post_date_gmt' ),
+			array( 'post_modified', 'post_modified_gmt' ),
+		);
+
+		foreach ( $pairs as $pair ) {
+			if ( isset( $result[ $pair[0] ], $result[ $pair[1] ] ) ) {
+				continue;
+			}
+			if ( isset( $result[ $pair[0] ] ) ) {
+				$result[ $pair[1] ] = static::convertDateZone( (string) $result[ $pair[0] ], $siteZone, 'UTC' );
+			} elseif ( isset( $result[ $pair[1] ] ) ) {
+				$result[ $pair[0] ] = static::convertDateZone( (string) $result[ $pair[1] ], 'UTC', $siteZone );
+			}
+		}
+	}
+
+	/**
+	 * 取站点当前时刻：按 WordPress 时区选项构造，供本地时间列与过期判断共用。
+	 * @return DateTimeImmutable 带站点时区的当前时刻，供格式化与过期 cutoff 计算
+	 */
+	private static function siteNow(): DateTimeImmutable {
+		return new DateTimeImmutable( 'now', new DateTimeZone( SiteOptions::getTimezoneString() ) );
+	}
+
+	/**
+	 * 取当前本地与 GMT 时间：同一时刻分别按站点时区与 UTC 格式化。
+	 * @return array{local: string, gmt: string} 成对写入 posts 日期列的本地时间与 GMT 时间
+	 */
+	private static function currentPostTimes(): array {
+		$now = static::siteNow();
+		$utc = $now->setTimezone( new DateTimeZone( 'UTC' ) );
+
+		return array(
+			'local' => $now->format( 'Y-m-d H:i:s' ),
+			'gmt'   => $utc->format( 'Y-m-d H:i:s' ),
+		);
+	}
+
+	/**
+	 * 在指定时区之间换算 Y-m-d H:i:s 时间串，使本地列与 GMT 列始终指向同一时刻。
+	 *
+	 * @param string $value    源日期字符串，为已通过格式校验的一侧日期列
+	 * @param string $fromZone 源日期列所属时区，用于解析 $value
+	 * @param string $toZone   目标日期列所属时区，用于输出配对列
+	 * @return string 可直接写入另一侧日期列的 Y-m-d H:i:s 时间
+	 */
+	private static function convertDateZone( string $value, string $fromZone, string $toZone ): string {
+		$source = new DateTimeImmutable( $value, new DateTimeZone( $fromZone ) );
+		$target = $source->setTimezone( new DateTimeZone( $toZone ) );
+
+		return $target->format( 'Y-m-d H:i:s' );
+	}
+
+	/**
 	 * 经当前数据库连接执行事务，使主表与附属数据写入具备原子性；嵌套调用加入外层事务。
 	 *
 	 * @param Closure $action 原子执行的写操作
@@ -474,6 +574,9 @@ final class PostService extends AbstractService {
 	private function normalizePostData( PostWriteData $data, bool $isCreate ): array {
 		$result = $data->buildPostColumns();
 
+		// 先按已提交的一侧换算另一侧，再补新建默认值，避免配对被 now/gmt 抢先占位。
+		static::pairDates( $result );
+
 		// 清洗已在值对象完成，这里只补新建时才需要的默认值。
 		if ( $isCreate ) {
 			// 状态与类型缺省为 pending / post。
@@ -484,9 +587,10 @@ final class PostService extends AbstractService {
 				$result['post_type'] = 'post';
 			}
 
-			// 四个时间列统一取当前时刻，本地与 GMT 各一对。
-			$now = date( 'Y-m-d H:i:s' );
-			$gmt = gmdate( 'Y-m-d H:i:s' );
+			// 四个时间列按站点时区统一取当前时刻，本地与 GMT 各一对。
+			$times = static::currentPostTimes();
+			$now   = $times['local'];
+			$gmt   = $times['gmt'];
 			if ( ( $result['post_date'] ?? '' ) === '' ) {
 				$result['post_date'] = $now;
 			}

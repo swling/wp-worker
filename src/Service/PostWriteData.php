@@ -3,7 +3,11 @@ declare( strict_types=1 );
 
 namespace App\Service;
 
+use App\Service\ServiceException;
+use DateTimeImmutable;
+use DateTimeZone;
 use InvalidArgumentException;
+use function __;
 
 /**
  * 文章写入数据：post 核心列、meta 与 term 分区的强类型载体。
@@ -37,6 +41,9 @@ final class PostWriteData {
 
 	/** 整数列：构造时强转。 */
 	private const INTEGER_COLUMNS = array( 'post_author', 'post_parent', 'menu_order' );
+
+	/** 日期列：写入前须为合法的 Y-m-d H:i:s 公历时间。 */
+	private const DATE_COLUMNS = array( 'post_date', 'post_date_gmt', 'post_modified', 'post_modified_gmt' );
 
 	/** 分区键：值为 null 表示未提交，空数组表示清空。 */
 	private const PARTITION_KEYS = array( 'meta', 'terms', 'term_ids' );
@@ -104,6 +111,7 @@ final class PostWriteData {
 	 * @param array<string, mixed> $fields post 列与 meta / terms / term_ids 分区
 	 * @return static 校验并清洗后的写入数据
 	 * @throws InvalidArgumentException 字段不在白名单内
+	 * @throws ServiceException 日期列不符合 Y-m-d H:i:s 公历格式，携 422 与字段错误
 	 */
 	public static function createFromFields( array $fields ): static {
 		$unknown = array_values( array_diff( array_keys( $fields ), array_keys( static::FIELD_PROPERTIES ) ) );
@@ -125,6 +133,19 @@ final class PostWriteData {
 			}
 			if ( in_array( $key, static::INTEGER_COLUMNS, true ) ) {
 				$clean[ $key ] = is_numeric( $value ) ? (int) $value : 0;
+				continue;
+			}
+			// 空串视为未提供，由 Service 补当前时间；非法日期在入口拦下，避免写进 datetime 列。
+			if ( in_array( $key, static::DATE_COLUMNS, true ) ) {
+				if ( $value === null || $value === '' ) {
+					$clean[ $key ] = null;
+					continue;
+				}
+				if ( ! is_string( $value ) || ! static::isValidMysqlDate( trim( $value ) ) ) {
+					$message = __( 'Invalid post date format', 'wkr' );
+					throw new ServiceException( 'invalid_post_date', $message, 422, array( $key => $message ) );
+				}
+				$clean[ $key ] = trim( $value );
 				continue;
 			}
 			$clean[ $key ] = is_string( $value ) ? trim( $value ) : '';
@@ -149,6 +170,26 @@ final class PostWriteData {
 		}
 
 		return $columns;
+	}
+
+	/**
+	 * 校验日期列是否为合法的 Y-m-d H:i:s 公历时间，拒绝零值与溢出日期。
+	 *
+	 * @param string $value 待校验的日期字符串
+	 * @return bool 合法返回 true
+	 */
+	private static function isValidMysqlDate( string $value ): bool {
+		$parsed = DateTimeImmutable::createFromFormat( '!Y-m-d H:i:s', $value, new DateTimeZone( 'UTC' ) );
+		if ( $parsed === false ) {
+			return false;
+		}
+
+		$errors = DateTimeImmutable::getLastErrors();
+		if ( $errors !== false && ( $errors['warning_count'] > 0 || $errors['error_count'] > 0 ) ) {
+			return false;
+		}
+
+		return $parsed->format( 'Y-m-d H:i:s' ) === $value;
 	}
 
 	/**

@@ -113,6 +113,7 @@ return array(
 	// post 写动作（src/Api/Action/Post/）
 	'future is not allowed for revision' => '待审副本不支持定时发布',
 	'Insert not allowed'               => '不允许提交该内容',
+	'Invalid post date format'         => '日期格式不正确，应为 Y-m-d H:i:s',
 	'Invalid post permission controller' => '无效的文章权限控制器',
 	'Invalid post status'              => '不支持的文章状态',
 	'Invalid post type: %s'            => '不支持的内容类型：%s',

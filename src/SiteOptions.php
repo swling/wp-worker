@@ -5,6 +5,8 @@ namespace App;
 
 use App\Cache\QueryCache;
 use App\DB\Table\Options;
+use DateTimeZone;
+use Exception;
 use function maybe_unserialize;
 
 /**
@@ -23,7 +25,7 @@ final class SiteOptions {
 	private const MIN_OSS_SIGN_EXPIRES = 60;
 
 	/** @var array<int, string> 站点配置涉及的 option 名，一次批量查出 */
-	private const OPTION_NAMES = array( 'wnd', 'users_can_register', 'blogname', 'default_role' );
+	private const OPTION_NAMES = array( 'wnd', 'users_can_register', 'blogname', 'default_role', 'timezone_string', 'gmt_offset' );
 
 	/** @var array<int, string> 允许的 Bulma 配色名 */
 	private const COLOR_NAMES = array( 'primary', 'success', 'info', 'link', 'warning', 'danger', 'dark', 'black', 'light' );
@@ -41,6 +43,7 @@ final class SiteOptions {
 		'agreementPageId'       => 0,
 		'defaultRole'           => '',
 		'siteName'              => 'Site',
+		'timezoneString'        => '+00:00',
 		'phoneEnabled'          => false,
 		'codeInterval'          => 60,
 		'smsRegisterTemplate'   => '',
@@ -144,6 +147,17 @@ final class SiteOptions {
 		static::ensureLoaded();
 
 		return static::stringOption( 'siteName' );
+	}
+
+	/**
+	 * 站点时区：对应 WordPress timezone_string 或 gmt_offset 换算的 ±HH:MM，
+	 * 供日期入库与本地/GMT 换算使用，未配置时固定 UTC。
+	 * @return string 传给 DateTimeZone 构造的站点时区，调用方据此格式化本地时间并换算 GMT
+	 */
+	public static function getTimezoneString(): string {
+		static::ensureLoaded();
+
+		return static::stringOption( 'timezoneString' );
 	}
 
 	// ----------------------------------------------------------------------
@@ -489,6 +503,7 @@ final class SiteOptions {
 				'agreementPageId'       => static::intValue( $values, 'agreement' ),
 				'defaultRole'           => is_string( $defaultUserRole ) ? $defaultUserRole : '',
 				'siteName'              => is_string( $siteName ) ? $siteName : 'Site',
+				'timezoneString'        => static::timezoneStringValue( $native ),
 				'phoneEnabled'          => static::flagValue( $values, 'enable_sms' ),
 				'codeInterval'          => $verificationInterval > 0 ? $verificationInterval : 60,
 				'smsRegisterTemplate'   => static::stringValue( $values, 'sms_template_r' ),
@@ -593,6 +608,41 @@ final class SiteOptions {
 		$value = static::$values[ $key ] ?? 0;
 
 		return is_int( $value ) ? $value : 0;
+	}
+
+	/**
+	 * 归一化站点时区：优先合法的 timezone_string，否则按 gmt_offset 生成 ±HH:MM 偏移。
+	 * 对齐 wp_timezone_string()，未配置或偏移非法固定 UTC，日期口径不依赖服务器默认时区。
+	 *
+	 * @param array<string, mixed> $native 原生 option 值（option_name => 值），取其中的时区名与 UTC 偏移
+	 * @return string 可直接构造 DateTimeZone 的时区标识，供 PostService 生成与换算日期列
+	 */
+	private static function timezoneStringValue( array $native ): string {
+		$timezone = $native['timezone_string'] ?? '';
+		if ( is_string( $timezone ) && trim( $timezone ) !== '' ) {
+			$timezone = trim( $timezone );
+			try {
+				new DateTimeZone( $timezone );
+
+				return $timezone;
+			} catch ( Exception $e ) {
+				// 库中非法时区名回落 gmt_offset，避免坏配置让文章写入失败。
+			}
+		}
+
+		$offset       = is_numeric( $native['gmt_offset'] ?? null ) ? (float) $native['gmt_offset'] : 0.0;
+		$totalMinutes = (int) round( abs( $offset ) * 60 );
+		$sign         = $offset < 0 ? '-' : '+';
+		$candidate    = sprintf( '%s%02d:%02d', $sign, intdiv( $totalMinutes, 60 ), $totalMinutes % 60 );
+
+		try {
+			new DateTimeZone( $candidate );
+
+			return $candidate;
+		} catch ( Exception $e ) {
+			// 超出 PHP 支持范围的 gmt_offset 回落 UTC，避免坏配置让文章写入抛 500。
+			return '+00:00';
+		}
 	}
 
 	/**

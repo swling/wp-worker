@@ -45,6 +45,25 @@ test( 'SiteOptions 空配置时全部字段按固定默认值归一化', static 
 	assertFalse( SiteOptions::isRegistrationEnabled() );
 	assertSame( 'Site', SiteOptions::getSiteName() );
 	assertSame( '', SiteOptions::getDefaultRole() );
+	assertSame( '+00:00', SiteOptions::getTimezoneString() );
+} );
+
+test( 'SiteOptions 按 WordPress 时区选项归一化，非法时区回落 gmt_offset', static function (): void {
+	SiteOptions::assign( array(), array( 'timezone_string' => 'Asia/Shanghai', 'gmt_offset' => 0 ) );
+	assertSame( 'Asia/Shanghai', SiteOptions::getTimezoneString() );
+
+	SiteOptions::assign( array(), array( 'timezone_string' => '', 'gmt_offset' => '5.5' ) );
+	assertSame( '+05:30', SiteOptions::getTimezoneString() );
+
+	SiteOptions::assign( array(), array( 'timezone_string' => '', 'gmt_offset' => '-3.75' ) );
+	assertSame( '-03:45', SiteOptions::getTimezoneString() );
+
+	// 分钟取整应进位到小时，避免生成 +05:60 这类非法偏移。
+	SiteOptions::assign( array(), array( 'timezone_string' => '', 'gmt_offset' => '5.999' ) );
+	assertSame( '+06:00', SiteOptions::getTimezoneString() );
+
+	SiteOptions::assign( array(), array( 'timezone_string' => 'Invalid/Zone', 'gmt_offset' => 8 ) );
+	assertSame( '+08:00', SiteOptions::getTimezoneString() );
 } );
 
 test( 'SiteOptions 按 wnd 原始键解析类型、开关、URL 与 bucket 列表', static function (): void {
@@ -164,6 +183,7 @@ test( 'SiteOptions loadPersistent 一次批量查询并跨请求命中持久缓�
 		$medoo->insert( 'options', array( 'option_name' => 'blogname', 'option_value' => 'Radio Hub', 'autoload' => 'yes' ) );
 		$medoo->insert( 'options', array( 'option_name' => 'users_can_register', 'option_value' => '1', 'autoload' => 'yes' ) );
 		$medoo->insert( 'options', array( 'option_name' => 'default_role', 'option_value' => 'editor', 'autoload' => 'yes' ) );
+		$medoo->insert( 'options', array( 'option_name' => 'timezone_string', 'option_value' => 'Asia/Shanghai', 'autoload' => 'yes' ) );
 		$medoo->insert( 'options', array( 'option_name' => 'lazy_option', 'option_value' => 'deferred', 'autoload' => 'no' ) );
 		$database->resetLog();
 
@@ -173,6 +193,7 @@ test( 'SiteOptions loadPersistent 一次批量查询并跨请求命中持久缓�
 		assertSame( 'Radio Hub', SiteOptions::getSiteName() );
 		assertTrue( SiteOptions::isRegistrationEnabled() );
 		assertSame( 'editor', SiteOptions::getDefaultRole() );
+		assertSame( 'Asia/Shanghai', SiteOptions::getTimezoneString() );
 
 		// 同请求重复调用只执行一次批量查询。
 		SiteOptions::loadPersistent();
