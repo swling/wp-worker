@@ -422,6 +422,8 @@ test( 'UserService 忽略角色与等级等特权 meta key', function (): void {
 	serviceFixture();
 	$users = new Users();
 	$users->insert( array( 'ID' => 8, 'user_login' => 'member' ) );
+	$meta = new UserMeta();
+	$meta->setWndMeta( 8, 'avatar', 12 );
 
 	$service = new UserService();
 	$service->update(
@@ -430,14 +432,15 @@ test( 'UserService 忽略角色与等级等特权 meta key', function (): void {
 			'meta' => array(
 				'wp_capabilities' => array( 'administrator' => true ),
 				'wp_user_level'   => 10,
+				'wnd_meta'        => array( 'description' => 'Injected bio' ),
 				'locale'          => 'en_US',
 			),
 		)
 	);
 
-	$meta = new UserMeta();
 	assertSame( null, $meta->getValue( 8, 'wp_capabilities' ) );
 	assertSame( null, $meta->getValue( 8, 'wp_user_level' ) );
+	assertSame( array( 'avatar' => 12 ), $meta->getValue( 8, 'wnd_meta' ) );
 	assertSame( 'en_US', $meta->getValue( 8, 'locale' ) );
 } );
 

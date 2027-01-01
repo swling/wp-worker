@@ -345,18 +345,22 @@ final class UserService extends AbstractService {
 	}
 
 	/**
-	 * 判断 meta key 是否允许经通用更新写入：角色、等级与令牌代际只能由鉴权链路写。
+	 * 判断 meta key 是否允许经通用更新写入：角色、等级与令牌代际只由鉴权链路写，
+	 * wnd_meta 只走子键写入通道。
 	 *
-	 * @param string $key meta 键
-	 * @return bool 允许写入返回 true
+	 * @param string $key 提交的 meta 键，供 writeMeta 决定是否落库
+	 * @return bool 允许经通用 meta 数组写入返回 true
 	 */
 	private function isWritableMetaKey( string $key ): bool {
 		global $wpdb;
 
+		// wnd_meta 以数组子键存头像、简介等资料，通用 meta 整行提交会覆写未包含的子键；
+		// 资料写入必须走 wkr_update_user_meta() 的子键语义，故与特权键一同挡掉。
 		$protected = array(
 			$wpdb->prefix . 'capabilities',
 			$wpdb->prefix . 'user_level',
 			SessionVersion::META_KEY,
+			'wnd_meta',
 		);
 
 		return ! in_array( $key, $protected, true );
