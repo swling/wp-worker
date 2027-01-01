@@ -98,6 +98,7 @@ function serviceFixture(): Wpdb {
 		credential TEXT DEFAULT "",
 		time INTEGER
 	)' );
+	$medoo->exec( 'CREATE TABLE wp_wnd_users ( ID INTEGER PRIMARY KEY, user_id INTEGER, balance REAL DEFAULT 0 )' );
 	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
 	$medoo->exec( 'CREATE TABLE wp_options (
 		option_id INTEGER PRIMARY KEY,

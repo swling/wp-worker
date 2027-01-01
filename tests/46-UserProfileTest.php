@@ -35,7 +35,7 @@ function userProfileFixture(): array {
 
 	$medoo->exec( 'CREATE TABLE wp_users ( ID INTEGER PRIMARY KEY AUTOINCREMENT, user_login TEXT, user_pass TEXT, user_nicename TEXT, user_email TEXT, user_url TEXT, user_registered TEXT, user_activation_key TEXT, user_status INTEGER DEFAULT 0, display_name TEXT )' );
 	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
-	$medoo->exec( 'CREATE TABLE wp_wnd_users ( ID INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER )' );
+	$medoo->exec( 'CREATE TABLE wp_wnd_users ( ID INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, balance REAL DEFAULT 0 )' );
 	$medoo->exec( 'CREATE TABLE wp_options ( option_id INTEGER PRIMARY KEY AUTOINCREMENT, option_name TEXT, option_value TEXT, autoload TEXT )' );
 
 	$medoo->insert(

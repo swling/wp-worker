@@ -174,6 +174,7 @@ return array(
 	'Verification code'                => '验证码',
 	'Your verification code is'        => '您的验证码是',
 	// 验证码发送、校验与绑定错误（src/Verification、src/Getway、src/Auth/DeviceBinding）
+	'Account balance must be cleared before deletion' => '请先结清账户余额后再删除用户',
 	'Account is not bound to this device' => '当前账户未绑定该设备',
 	'Account not found'                => '账号不存在',
 	'Already logged in'                => '当前已登录，请先退出后再操作',
