@@ -20,12 +20,13 @@ analysis、attachment、auth、comment、comment_meta、link、mail、option、p
 
 - `wkr_before_{object}_insert`：`insert()` 必填校验后、写库前，参数 `$data`。
 - `wkr_after_{object}_inserted`：`insert()` 写库成功后，参数 `$id`、`$data`（`acceptedArgs=2`）。
-- `wkr_before_{object}_update`：`update()` 与 `incMultiple()` 写库前，参数 `$data`、`$where`（`acceptedArgs=2`）。
-- `wkr_after_{object}_updated`：两者写库后受影响行数大于 0 时触发，参数 `$where`、`$data`、`$affected`（`acceptedArgs=3`）。批量删除以外的批量更新只触发一次。
-- `wkr_before_{object}_delete`：`delete()` 写库前，参数 `$where`。
-- `wkr_after_{object}_deleted`：`delete()` 写库后受影响行数大于 0 时触发，参数 `$where`、`$affected`（`acceptedArgs=2`）。
+- `wkr_before_{object}_update`：`update()` 与 `incMultiple()` 写库前，参数 `$data`、`$where`、`$oldRow`（`acceptedArgs=3`）。
+- `wkr_after_{object}_updated`：两者写库后受影响行数大于 0 时触发，参数 `$where`、`$data`、`$affected`、`$oldRow`、`$newRow`（`acceptedArgs=5`）。批量更新只触发一次。
+- `wkr_{object}_status_changed`：子类声明 `$statusColumn` 后，`insert()` 与 `update()` 写库成功且状态列新旧值不同时触发，排在 `after_*` 之前；参数 `$id`、`$oldStatus`、`$newStatus`、`$oldRow`、`$newRow`（`acceptedArgs=5`）。insert 的旧态与 `$oldRow` 为 `null`；Posts 声明 `post_status`，其余表按需声明。
+- `wkr_before_{object}_delete`：`delete()` 写库前，参数 `$where`、`$oldRow`（`acceptedArgs=2`）。
+- `wkr_after_{object}_deleted`：`delete()` 写库后受影响行数大于 0 时触发，参数 `$where`、`$affected`、`$oldRow`（`acceptedArgs=3`）。
 
-`incMultiple()` 走的是 update 那对 action，`$data` 是列名到增量的映射，不是最终 SQL。
+`$oldRow` 与缓存失效共用写前读出的整行快照，不额外查库；`$where` 命中主键或 `$uniqueKeys` 时有值，非身份条件的批量写为 `null`。`$newRow` 为 `$oldRow` 合并写入值后的整行，只用于 update 的 after 与状态迁移。`incMultiple()` 走的是 update 那对 action，`$data` 是列名到增量的映射，不是最终 SQL，其 `$newRow` 为 `null`。
 
 ## 2. 查询层（AbstractQuery）
 
@@ -76,7 +77,7 @@ meta 可能含私密数据，默认一个都不公开。两个 filter 决定接�
 附件存储只有一条自有扩展点；物理文件删除复用 Row 自带的 `wkr_before_attachment_delete`：
 
 - `wkr_attachment_url`（filter）：`AttachmentService::getAttachmentUrl()` / `buildAttachmentUrl()` 拼出默认相对路径 URL 后触发，第一参数为 URL，`acceptedArgs=2` 再收附件记录数组，返回最终可访问 URL。`OssService` 在 `default-hooks.php` 顶部由 `registerHooks()` 注册 `rewriteUrl()`，按附件记录判断公开/私有后拼 URL 或签链接，厂商签名实例由 `OssGetway` 产出；签名不设钩子。
-- `wkr_before_attachment_delete`（action，Row 自带）：`WndAttachments::delete()` 删记录前触发，参数为删除条件数组（含 `ID`），供存储驱动删物理文件。`OssService` 注册 `deleteFile()`，按 ID 查回完整附件行后由 `OssService` 删除远端对象，厂商实例由 `OssGetway` 产出；没有挂载驱动时记录仍会被清掉。
+- `wkr_before_attachment_delete`（action，Row 自带）：`WndAttachments::delete()` 删记录前触发，参数为删除条件数组（含 `ID`），`acceptedArgs=2` 可再收写前旧行 `$oldRow`，供存储驱动删物理文件。`OssService` 注册 `deleteFile()`，按 ID 查回完整附件行后由 `OssService` 删除远端对象，厂商实例由 `OssGetway` 产出；没有挂载驱动时记录仍会被清掉。
 
 云签名客户端沿用插件的密钥覆盖钩子，便于给特定产品单独指定密钥：
 

@@ -12,9 +12,10 @@ use App\DB\Row;
  * 不在这里拼业务条件，避免把接口参数校验混进数据访问层。
  */
 final class Posts extends Row {
-	protected string $table      = 'posts';
-	protected string $object     = 'post';
-	protected string $primaryKey = 'ID';
+	protected string $table        = 'posts';
+	protected string $object       = 'post';
+	protected string $primaryKey   = 'ID';
+	protected string $statusColumn = 'post_status';
 
 	/** 同类型内 post_name 唯一，与主键一起作为行级缓存的身份入口。 */
 	protected array $uniqueKeys = array( array( 'post_type', 'post_name' ) );

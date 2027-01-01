@@ -23,7 +23,10 @@ use function do_action;
  * - 写操作用 Medoo 的条件数组一次执行，不为逐行触发钩子反复查询。
  *
  * 子类只需声明 $table / $object / $primaryKey / $required，必要时覆写校验方法。
- * $object 决定钩子标签：wkr_{object}_get_data、wkr_before_{object}_insert 等。
+ * $object 决定钩子标签：wkr_{object}_get_data、wkr_before_{object}_insert 等；
+ * 状态迁移钩子 wkr_{object}_status_changed 由 $statusColumn 声明驱动。
+ * 写钩子在条件可按主键或 $uniqueKeys 定位单行时附带 $oldRow / $newRow（合并写入值，不额外查库），
+ * 批量写无法定位单行时两者为 null，写后按整组清缓存兜底。
  * 无自增主键的表（如关联表）声明 $autoIncrement = false，insert 返回受影响行数；
  * $primaryKey 置空时 get() 拒绝执行，行级缓存精度由 $uniqueKeys 承担。
  *
@@ -39,9 +42,11 @@ class Row {
 	protected const PRIME_CHUNK_SIZE = 100;
 
 	// 子类配置：表名不含前缀；object 用于钩子标签；required 为插入必填列。
-	protected string $table      = '';
-	protected string $object     = '';
-	protected string $primaryKey = 'ID';
+	protected string $table        = '';
+	protected string $object       = '';
+	protected string $primaryKey   = 'ID';
+	/** 状态列名；声明后写库时按新旧值变化发出 wkr_{object}_status_changed，空串表示不参与。 */
+	protected string $statusColumn = '';
 
 	/** 表是否有自增主键；无自增列的表（如复合主键关联表）声明 false，insert 返回受影响行数。 */
 	protected bool $autoIncrement = true;
@@ -344,6 +349,8 @@ class Row {
 		$id = $this->autoIncrement ? (int) $this->db->id() : $statement->rowCount();
 
 		Invalidator::incrementTableGeneration( $this->table );
+		// 新建的写前状态恒为 null；状态列未声明或本次未写该列时由 notifyStatusChange() 跳过。
+		$this->notifyStatusChange( $id, null, $data );
 		do_action( "wkr_after_{$this->object}_inserted", $id, $data );
 		return $id;
 	}
@@ -363,11 +370,14 @@ class Row {
 			return 0;
 		}
 
-		do_action( "wkr_before_{$this->object}_update", $data, $where );
-		$oldRow    = $this->rowObjectCache->loadOldRow(
+		// 先读旧行再触发 before，让钩子与缓存失效共用同一份写前快照，不额外查库。
+		$oldRow = $this->rowObjectCache->loadOldRow(
 			$where,
 			fn () => $this->db->get( $this->table, '*', $where )
 		);
+		$newRow = static::mergeRow( $oldRow, $data );
+
+		do_action( "wkr_before_{$this->object}_update", $data, $where, $oldRow );
 		$statement = $this->db->update( $this->table, $data, $where );
 		if ( $statement === null ) {
 			return 0;
@@ -377,7 +387,9 @@ class Row {
 		if ( $affected > 0 ) {
 			Invalidator::incrementTableGeneration( $this->table );
 			$this->rowObjectCache->cleanAfterWrite( $oldRow, $data, $affected );
-			do_action( "wkr_after_{$this->object}_updated", $where, $data, $affected );
+			$rowId = $newRow === null ? 0 : (int) ( $newRow[ $this->primaryKey ] ?? 0 );
+			$this->notifyStatusChange( $rowId, $oldRow, $newRow );
+			do_action( "wkr_after_{$this->object}_updated", $where, $data, $affected, $oldRow, $newRow );
 		}
 		return $affected;
 	}
@@ -408,11 +420,13 @@ class Row {
 			$where[ $column . '[>=]' ] = (float) $value;
 		}
 
-		do_action( "wkr_before_{$this->object}_update", $data, $where );
-		$oldRow    = $this->rowObjectCache->loadOldRow(
+		// 先读旧行再触发 before，让钩子与缓存失效共用同一份写前快照，不额外查库。
+		$oldRow = $this->rowObjectCache->loadOldRow(
 			$identityWhere,
 			fn () => $this->db->get( $this->table, '*', $identityWhere )
 		);
+
+		do_action( "wkr_before_{$this->object}_update", $data, $where, $oldRow );
 		$statement = $this->db->update( $this->table, $updates, $where );
 		if ( $statement === null ) {
 			return 0;
@@ -423,7 +437,8 @@ class Row {
 			Invalidator::incrementTableGeneration( $this->table );
 			// 原子加减只改数值列，不产生或消灭行，也不触碰唯一键，反查无需写入值。
 			$this->rowObjectCache->cleanAfterWrite( $oldRow, array(), $affected );
-			do_action( "wkr_after_{$this->object}_updated", $where, $data, $affected );
+			// $data 是增量而非列值，无法合并出写后整行，故 $newRow 传 null。
+			do_action( "wkr_after_{$this->object}_updated", $where, $data, $affected, $oldRow, null );
 		}
 		return $affected;
 	}
@@ -442,11 +457,12 @@ class Row {
 			return 0;
 		}
 
-		do_action( "wkr_before_{$this->object}_delete", $where );
-		$oldRow    = $this->rowObjectCache->loadOldRow(
+		// 先读旧行再触发 before，让钩子与缓存失效共用同一份写前快照，不额外查库。
+		$oldRow = $this->rowObjectCache->loadOldRow(
 			$where,
 			fn () => $this->db->get( $this->table, '*', $where )
 		);
+		do_action( "wkr_before_{$this->object}_delete", $where, $oldRow );
 		$statement = $this->db->delete( $this->table, $where );
 		if ( $statement === null ) {
 			return 0;
@@ -456,9 +472,65 @@ class Row {
 		if ( $affected > 0 ) {
 			Invalidator::incrementTableGeneration( $this->table );
 			$this->rowObjectCache->cleanAfterWrite( $oldRow, array(), $affected );
-			do_action( "wkr_after_{$this->object}_deleted", $where, $affected );
+			do_action( "wkr_after_{$this->object}_deleted", $where, $affected, $oldRow );
 		}
 		return $affected;
+	}
+
+	// ------------------------------------------------------------------
+	// 写钩子载荷。
+	// ------------------------------------------------------------------
+
+	/**
+	 * 合并写前旧行与本次写入值，得到写后整行供钩子消费，不额外查库。
+	 *
+	 * @param ?array<string, mixed> $oldRow 写前整行；无法定位单行时为 null。
+	 * @param array<string, mixed> $data 本次写入的列值。
+	 * @return ?array<string, mixed> 合并后的写后整行；$oldRow 为 null 时返回 null。
+	 */
+	private static function mergeRow( ?array $oldRow, array $data ): ?array {
+		return $oldRow === null ? null : array_merge( $oldRow, $data );
+	}
+
+	/**
+	 * 取行的状态列值并归一为字符串，供状态迁移比较使用。
+	 *
+	 * @param ?array<string, mixed> $row 行数据。
+	 * @param string $column 状态列名。
+	 * @return ?string 状态值；缺列或值为 null 时返回 null。
+	 */
+	private static function statusValue( ?array $row, string $column ): ?string {
+		if ( $row === null ) {
+			return null;
+		}
+		if ( ! array_key_exists( $column, $row ) || $row[ $column ] === null ) {
+			return null;
+		}
+
+		return (string) $row[ $column ];
+	}
+
+	/**
+	 * 写库成功后按声明的状态列发出迁移通知，让订阅方据旧态与新态编排后续流程。
+	 * 状态列未声明、无法定位单行或新旧值相同时不触发。
+	 *
+	 * @param int $id 写中行的主键；无主键的表或未定位到主键时为 0。
+	 * @param ?array<string, mixed> $oldRow 写前整行；insert 时为 null。
+	 * @param ?array<string, mixed> $newRow 合并写入值后的整行；insert 时为写入数据，批量写为 null。
+	 * @return void 无返回值。
+	 */
+	private function notifyStatusChange( int $id, ?array $oldRow, ?array $newRow ): void {
+		if ( $this->statusColumn === '' || $newRow === null ) {
+			return;
+		}
+
+		$oldStatus = static::statusValue( $oldRow, $this->statusColumn );
+		$newStatus = static::statusValue( $newRow, $this->statusColumn );
+		if ( $oldStatus === $newStatus ) {
+			return;
+		}
+
+		do_action( "wkr_{$this->object}_status_changed", $id, $oldStatus, $newStatus, $oldRow, $newRow );
 	}
 
 	// ------------------------------------------------------------------
