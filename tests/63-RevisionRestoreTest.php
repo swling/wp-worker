@@ -4,6 +4,8 @@ declare( strict_types=1 );
 use App\DB\Table\PostMeta;
 use App\DB\Table\Posts;
 use App\DB\Table\TermRelationships;
+use App\DB\Table\WndAttachments;
+use App\Service\AttachmentService;
 use App\Service\PostService;
 use App\Service\PostWriteData;
 use App\Service\TermService;
@@ -114,4 +116,50 @@ test( '恢复阶段清除 meta 失败时回滚原文核心列与分类', functio
 	assertSame( 'gone', get_post_meta( $id, 'obsolete' ), '原文 meta 不应被清掉' );
 	assertTrue( $posts->get( $revisionId ) !== null, '副本不应被删掉' );
 	assertFalse( $medoo->inTransaction() );
+} );
+
+test( '恢复副本时副本期间上传的附件迁到原文，原文被顶替的旧封面被清理', function (): void {
+	$database    = postActionFixture(
+		array( 7 => array( 'author' ), 8 => array( 'editor' ) ),
+		array( array( 'ID' => 101, 'post_title' => 'Live', 'post_content' => 'Body', 'post_author' => 7, 'post_status' => 'publish', 'post_type' => 'post' ) )
+	);
+	$attachments = new AttachmentService();
+	$oldCoverId  = $attachments->createAttachment( 'old.jpg', 'image/jpeg', 'cover', 101, 7 );
+	$bodyImageId = $attachments->createAttachment( 'body.png', 'image/png', '', 101, 7 );
+
+	$created    = postAction(
+		$database,
+		'/api/action/post/insert',
+		7,
+		array( 'post' => array( 'ID' => '101', 'post_title' => 'Changed' ) )
+	);
+	$revisionId = (int) $created['data']['ID'];
+	$newCoverId = $attachments->createAttachment( 'new.jpg', 'image/jpeg', 'cover', $revisionId, 7 );
+	$newBodyId  = $attachments->createAttachment( 'new-body.png', 'image/png', '', $revisionId, 7 );
+
+	$deletedAttachments = array();
+	$cb                 = static function ( array $where ) use ( &$deletedAttachments ): void {
+		$deletedAttachments[] = (int) ( $where['ID'] ?? 0 );
+	};
+	add_action( 'wkr_before_attachment_delete', $cb, 10, 1 );
+	try {
+		$review = postAction(
+			$database,
+			'/api/action/post/update-status',
+			8,
+			array( 'post' => array( 'ID' => (string) $revisionId, 'post_status' => 'publish' ) )
+		);
+	} finally {
+		remove_action( 'wkr_before_attachment_delete', $cb, 10 );
+	}
+
+	assertSame( 200, $review['status'] );
+	assertSame( array( $oldCoverId ), $deletedAttachments, '只删原文被顶替的旧封面，正文内图片保留' );
+	assertSame( null, ( new WndAttachments() )->get( $oldCoverId ) );
+	assertSame( 101, (int) ( new WndAttachments() )->get( $newCoverId )['post_id'], '副本新封面迁到原文' );
+	assertSame( 101, (int) ( new WndAttachments() )->get( $newBodyId )['post_id'], '副本正文图片迁到原文' );
+	assertSame( 101, (int) ( new WndAttachments() )->get( $bodyImageId )['post_id'], '原文正文图片不受影响' );
+	assertSame( $newCoverId, (int) wkr_get_post_meta( 101, 'cover' ), '原文 wnd_meta 指向迁移后的新封面' );
+	assertSame( array(), ( new WndAttachments() )->select( array( 'post_id' => $revisionId ) ), '副本名下不再留附件' );
+	assertSame( null, ( new Posts() )->get( $revisionId ) );
 } );

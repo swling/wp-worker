@@ -70,6 +70,7 @@ function transactionFixture(): Wpdb {
 		PRIMARY KEY ( object_id, term_taxonomy_id )
 	)' );
 	$medoo->exec( 'CREATE TABLE wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )' );
+	createPostRelatedTables( $medoo );
 
 	return $wpdb;
 }

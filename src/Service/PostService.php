@@ -5,6 +5,7 @@ namespace App\Service;
 
 use App\DB\Table\Posts;
 use App\Service\AbstractService;
+use App\Service\PostAttachmentMigrator;
 use App\Service\PostDateResolver;
 use App\Service\PostDeleteCleanup;
 use App\Service\PostPartitionWriter;
@@ -334,8 +335,9 @@ final class PostService extends AbstractService {
 	 * 审核通过：把 revision 的正文、meta、分类整组恢复到原文，再删除 revision。
 	 *
 	 * 正文、meta 与分类均以副本为准：分类按 term_taxonomy_id 整组替换，meta
-	 * 先清掉原文上副本没有的键再写入副本的值（含 wnd_meta 等内部键，供恢复
-	 * 编辑副本期间新上传的附件归属），删除副本时其 meta 与关联由 delete 一并清理。
+	 * 先清掉原文上副本没有的键再写入副本的值（含 wnd_meta 等内部键）；副本名下
+	 * 附件在删除副本前迁到原文、原文被顶替的旧封面一并清理，删除副本时其 meta
+	 * 与关联由 delete 一并清理。
 	 *
 	 * @param int    $revisionId revision ID
 	 * @param string $status     恢复后原文状态
@@ -369,6 +371,9 @@ final class PostService extends AbstractService {
 			);
 			// meta 走整组替换而非 update() 的增量写入，与分类恢复语义对齐。
 			$revisionMeta = $partitions->getMeta( $revisionId );
+			// 先对齐附件归属再整组替换 meta：删旧封面会清原文 wnd_meta 子键，
+			// 且副本附件须在删除副本前迁走，避免连带删掉副本期间新上传的文件。
+			PostAttachmentMigrator::migrate( $sourcePostId, $revisionId, $revisionMeta );
 			$this->update( $sourcePostId, $data, $source );
 			$partitions->replaceMeta( $sourcePostId, $revisionMeta );
 			// 恢复原文后删除副本，其 meta 与关联由 delete 一并清理。
