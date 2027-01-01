@@ -151,8 +151,8 @@ test( 'WKR_ROOT 常量指向项目根，模板定位据此展开', function (): 
  * （非 HttpException，Router 不接），本用例即 FAIL——正是这条潜伏分支不该裸奔的理由。
  */
 test( 'Vue 模块模板缺失：Router 返回结构化 500（覆盖 HttpException::internal）', function (): void {
-	$theme    = 'module-missing-tpl-test';
-	$root     = dirname( __DIR__ ) . '/themes/' . $theme;
+	$theme    = wkrTestThemeName( 'module-missing-tpl-test' );
+	$root     = wkrTestThemeRoot( 'module-missing-tpl-test' );
 	$classDir = $root . '/Api/Module';
 
 	mkdir( $classDir, 0777, true );

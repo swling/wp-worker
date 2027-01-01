@@ -11,7 +11,7 @@ use App\Schema\Taxonomies;
  */
 
 test( '类型声明类读取全部声明与双向关联', function (): void {
-	$theme    = 'catalog_test';
+	$theme    = wkrTestThemeName( 'catalog_test' );
 	$previous = $_SERVER['WKR_THEME'] ?? null;
 
 	try {
@@ -86,7 +86,7 @@ test( '类型声明类读取全部声明与双向关联', function (): void {
 } );
 
 test( '主题无有效配置时使用内置 post/page/category/post_tag', function (): void {
-	$theme    = 'catalog_empty_test';
+	$theme    = wkrTestThemeName( 'catalog_empty_test' );
 	$previous = $_SERVER['WKR_THEME'] ?? null;
 
 	try {
@@ -123,7 +123,7 @@ test( '主题无有效配置时使用内置 post/page/category/post_tag', functi
 } );
 
 test( '非法 text_domain 回落到 wkr', function (): void {
-	$theme    = 'catalog_bad_domain_test';
+	$theme    = wkrTestThemeName( 'catalog_bad_domain_test' );
 	$previous = $_SERVER['WKR_THEME'] ?? null;
 
 	try {

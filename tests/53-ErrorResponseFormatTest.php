@@ -84,12 +84,13 @@ test( '前端未预期异常返回 HTML 500 错误页', function (): void {
 	$previous = $_SERVER['WKR_THEME'] ?? null;
 
 	try {
+		$theme = wkrTestThemeName( 'error_format_test' );
 		tempTheme(
-			'error_format_test',
+			$theme,
 			"<?php\nreturn array();\n",
 			array( 'index.php' => "<?php throw new LogicException( 'Theme failure' );" )
 		);
-		$_SERVER['WKR_THEME'] = 'error_format_test';
+		$_SERVER['WKR_THEME'] = $theme;
 
 		$result = errorFormatInspect( errorFormatDispatch( '/', errorFormatConfig() ) );
 
@@ -109,12 +110,13 @@ test( '前端 debug 错误页仅显示转义后的简短消息', function (): vo
 	$previous = $_SERVER['WKR_THEME'] ?? null;
 
 	try {
+		$theme = wkrTestThemeName( 'error_format_debug' );
 		tempTheme(
-			'error_format_debug',
+			$theme,
 			"<?php\nreturn array();\n",
 			array( 'index.php' => "<?php throw new LogicException( '<script>x</script>' );" )
 		);
-		$_SERVER['WKR_THEME'] = 'error_format_debug';
+		$_SERVER['WKR_THEME'] = $theme;
 
 		$result = errorFormatInspect( errorFormatDispatch( '/', errorFormatConfig( true ) ) );
 

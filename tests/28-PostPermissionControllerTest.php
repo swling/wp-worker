@@ -92,7 +92,7 @@ namespace {
 	} );
 
 	test( '写动作类型白名单以声明为准，过滤器只能收窄', function (): void {
-		$theme    = 'ppc_whitelist_test';
+		$theme    = wkrTestThemeName( 'ppc_whitelist_test' );
 		$previous = $_SERVER['WKR_THEME'] ?? null;
 
 		try {

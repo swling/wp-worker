@@ -131,8 +131,8 @@ test( '未声明专用模板的类型落到默认 post 表单；主题同名模�
 	assertTrue( str_contains( $fallback['data']['structure'], 'data-form-fallback="1"' ) );
 
 	// 主题放一份 radio 专用模板后，同类型改走主题模板（主题优先于核心默认）。
-	$theme    = 'post-form-theme-test';
-	$themeDir = WKR_ROOT . '/themes/' . $theme . '/Api/ModuleVue/post';
+	$theme    = wkrTestThemeName( 'post-form-theme-test' );
+	$themeDir = wkrTestThemeRoot( 'post-form-theme-test' ) . '/Api/ModuleVue/post';
 	mkdir( $themeDir, 0777, true );
 	// 临时主题也要声明 radio，否则内容模型不认这个类型，模块会被类型门禁挡下。
 	file_put_contents( dirname( $themeDir, 3 ) . '/config.php', "<?php\nreturn [ 'post_types' => [ 'radio' => [ 'url_identifier' => 'id', 'url_prefix' => 'radio' ] ] ];\n" );

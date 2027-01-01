@@ -10,6 +10,7 @@ require_once __DIR__ . '/Support/FakeRedis.php';
 require_once __DIR__ . '/Support/Assert.php';
 require_once dirname( __DIR__ ) . '/bootstrap.php';
 require_once __DIR__ . '/Support/Fixtures.php';
+require_once __DIR__ . '/Support/TempTheme.php';
 
 /** @var array<int, array{name: string, case: Closure}> */
 $testCases = array();

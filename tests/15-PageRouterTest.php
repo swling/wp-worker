@@ -32,7 +32,7 @@ use App\Schema\ContentSchema;
  * @return string 主题根目录
  */
 function tempTheme( string $name, string $config, array $templates = array() ): string {
-	$root  = dirname( __DIR__ ) . '/themes/' . $name;
+	$root  = WKR_ROOT . '/themes/' . $name;
 	$pages = $root . '/pages';
 
 	mkdir( $pages, 0777, true );
@@ -406,7 +406,7 @@ test( '详情页形态按 post_type 声明匹配', function (): void {
 } );
 
 test( 'URL 第一段可映射，旧段名不再命中详情', function (): void {
-	$theme    = 'map_test';
+	$theme    = wkrTestThemeName( 'map_test' );
 	$previous = $_SERVER['WKR_THEME'] ?? null;
 
 	try {
@@ -897,7 +897,7 @@ test( 'URL 编码的 slug 能往返命中详情与分类', function (): void {
 } );
 
 test( 'URL 段重复或与 taxonomy 同名时舍弃后声明者', function (): void {
-	$theme    = 'conflict_test';
+	$theme    = wkrTestThemeName( 'conflict_test' );
 	$previous = $_SERVER['WKR_THEME'] ?? null;
 
 	try {
@@ -924,7 +924,7 @@ test( 'URL 段重复或与 taxonomy 同名时舍弃后声明者', function (): v
 } );
 
 test( '非法路由配置在 debug 下汇总一条警告日志', function (): void {
-	$theme         = 'warning_test';
+	$theme         = wkrTestThemeName( 'warning_test' );
 	$previous      = $_SERVER['WKR_THEME'] ?? null;
 	$previousDebug = getenv( 'APP_DEBUG' );
 	$log           = dirname( __DIR__ ) . '/logs/warning.log';
@@ -959,7 +959,7 @@ test( '非法路由配置在 debug 下汇总一条警告日志', function (): vo
 } );
 
 test( '页面模板缺失时正文与状态码都是 404', function (): void {
-	$theme    = 'notemplate_test';
+	$theme    = wkrTestThemeName( 'notemplate_test' );
 	$previous = $_SERVER['WKR_THEME'] ?? null;
 
 	try {

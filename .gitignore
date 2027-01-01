@@ -25,5 +25,8 @@ Icon?
 /.qoder-input-files/
 /.vscode/
 
+# 测试运行期生成的临时主题目录
+/themes/_wkr_test_*/
+
 # svg 绘制
 *.miora

@@ -42,8 +42,8 @@ function themeApiWithTheme( string $theme, Closure $case ): void {
 	}
 }
 
-$themeApiTestTheme = 'theme-api-test';
-$themeApiTestRoot  = dirname( __DIR__ ) . '/themes/' . $themeApiTestTheme;
+$themeApiTestTheme = wkrTestThemeName( 'theme-api-test' );
+$themeApiTestRoot  = wkrTestThemeRoot( 'theme-api-test' );
 $themeApiTestFiles = array(
 	'Api/Query/Ping.php' => <<<'PHP'
 <?php
