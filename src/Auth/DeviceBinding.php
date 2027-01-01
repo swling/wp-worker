@@ -108,7 +108,8 @@ final class DeviceBinding {
 
 	/**
 	 * 将新设备写入用户绑定，替换同通道旧绑定并清理旧记录。
-	 * 对齐插件 Wnd_Binder::bind_device() / Wnd_Auth_DB::update_user_openid()。
+	 * 对齐插件 Wnd_Binder::bind_device() / Wnd_Auth_DB::update_user_openid()；
+	 * 邮箱的 wnd_auths 同步走 updateEmailBinding()，与管理端改邮箱共用同一入口。
 	 * @param int    $userId  目标用户 ID
 	 * @param string $channel email 或 phone
 	 * @param string $device  已归一化且已验码的新设备地址
@@ -127,6 +128,9 @@ final class DeviceBinding {
 
 		if ( $channel === AuthCodePolicy::EMAIL ) {
 			( new UserService() )->update( $userId, array( 'user_email' => $device ) );
+			static::updateEmailBinding( $userId, $oldDevice, $device );
+			// 邮箱绑定已由 updateEmailBinding 收口；直接返回，避开下方手机通道按 identifier 覆写的分支。
+			return;
 		}
 
 		$auths  = new WndAuths();
@@ -150,6 +154,59 @@ final class DeviceBinding {
 				array(
 					'type'       => $channel,
 					'identifier' => $oldDevice,
+					'user_id'    => $userId,
+				)
+			);
+		}
+	}
+
+	/**
+	 * 同步 wnd_auths 中的邮箱绑定行：先把新邮箱记录归属到当前用户，再清除旧邮箱记录。
+	 * 对齐插件 Wnd_Auth_DB::update_user_openid() 的先写新后删旧顺序：换绑前发码已按
+	 * (email, 新邮箱) 占位，先归属可复用该行，写新失败也不会先丢旧绑定。
+	 * 供用户自助换绑与管理员改邮箱在 users.user_email 写成功后共用。
+	 *
+	 * @param int    $userId   用户 ID，用于定位旧绑定与写入新归属
+	 * @param string $oldEmail 旧邮箱，为空表示此前无绑定
+	 * @param string $newEmail 待写入的新邮箱，为空表示仅解绑
+	 * @return void
+	 */
+	public static function updateEmailBinding( int $userId, string $oldEmail, string $newEmail ): void {
+		// wnd_auths 以 (type, identifier) 为唯一键且 identifier 存小写邮箱；两侧一并归一化，
+		// 避免管理员提交的原始大小写邮箱留下重复行或删不掉旧行。
+		$oldEmail = strtolower( trim( $oldEmail ) );
+		$newEmail = strtolower( trim( $newEmail ) );
+		// 归一化后相同说明仍是同一邮箱：若继续往下执行，新行归属后会被旧邮箱条件一并删掉。
+		if ( $oldEmail === $newEmail ) {
+			return;
+		}
+
+		$auths = new WndAuths();
+		if ( $newEmail !== '' ) {
+			$record = $auths->find( array( 'type' => AuthCodePolicy::EMAIL, 'identifier' => $newEmail ) );
+			if ( is_array( $record ) ) {
+				// 发码阶段已按新邮箱落行，此处只改写归属 user_id，保留该行原有验证码与时间。
+				$auths->update( array( 'user_id' => $userId ), array( 'ID' => (int) $record['ID'] ) );
+			} else {
+				// 管理员直接改邮箱没有前置发码行，补建绑定行；credential 留空表示无待验验证码。
+				$auths->insert(
+					array(
+						'user_id'    => $userId,
+						'identifier' => $newEmail,
+						'type'       => AuthCodePolicy::EMAIL,
+						'credential' => '',
+						'time'       => time(),
+					)
+				);
+			}
+		}
+
+		if ( $oldEmail !== '' ) {
+			// 删除条件额外限定 user_id，确保只解绑当前用户的旧邮箱，不误删他人占用行。
+			$auths->delete(
+				array(
+					'type'       => AuthCodePolicy::EMAIL,
+					'identifier' => $oldEmail,
 					'user_id'    => $userId,
 				)
 			);

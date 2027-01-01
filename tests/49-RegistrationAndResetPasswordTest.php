@@ -2,6 +2,7 @@
 declare( strict_types=1 );
 
 use App\Auth\Auth;
+use App\Auth\DeviceBinding;
 use App\Auth\SessionVersion;
 use App\Auth\Token;
 use App\Cloud\Client\CloudClientAliyun;
@@ -1352,4 +1353,54 @@ test( '注册用户名重复时返回字段错误且不消费验证码', functio
 	$registered = accountRecoveryDispatch( $database, '/api/action/auth/register', 'POST', null, $params );
 	assertSame( 200, $registered['status'] );
 	assertSame( '', $medoo->get( 'wnd_auths', 'credential', array( 'type' => 'email', 'identifier' => 'fresh@example.com' ) ) );
+} );
+
+test( '管理员改邮箱同步 wnd_auths 绑定，旧邮箱释放且新邮箱归属正确', function (): void {
+	$fixture  = accountRecoveryFixture();
+	$database = $fixture[0];
+	$medoo    = $fixture[1];
+
+	$medoo->insert(
+		'users',
+		array(
+			'ID'              => 90,
+			'user_login'      => 'root',
+			'user_pass'       => password_hash( 'rootpass123', PASSWORD_BCRYPT ),
+			'user_email'      => 'root@example.com',
+			'user_registered' => '2024-01-01 00:00:00',
+			'display_name'    => 'Root',
+		)
+	);
+	$medoo->insert(
+		'usermeta',
+		array(
+			'user_id'    => 90,
+			'meta_key'   => 'wp_capabilities',
+			'meta_value' => serialize( array( 'administrator' => true ) ),
+		)
+	);
+	$medoo->insert(
+		'wnd_auths',
+		array(
+			'user_id'    => 7,
+			'identifier' => 'alice@example.com',
+			'type'       => 'email',
+			'credential' => '',
+			'time'       => time(),
+		)
+	);
+
+	$changed = accountRecoveryDispatch( $database, '/api/action/admin/update-user', 'POST', 90, array(
+		'user' => array( 'ID' => 7, 'user_email' => 'admin.new@example.com' ),
+	) );
+	assertSame( 200, $changed['status'] );
+	assertSame( 'admin.new@example.com', $medoo->get( 'users', 'user_email', array( 'ID' => 7 ) ) );
+	assertSame( null, $medoo->get( 'wnd_auths', 'ID', array( 'type' => 'email', 'identifier' => 'alice@example.com' ) ) );
+	assertSame( 7, (int) $medoo->get( 'wnd_auths', 'user_id', array( 'type' => 'email', 'identifier' => 'admin.new@example.com' ) ) );
+	assertSame( '', $medoo->get( 'wnd_auths', 'credential', array( 'type' => 'email', 'identifier' => 'admin.new@example.com' ) ) );
+
+	$byOld = DeviceBinding::findUserByDevice( 'email', 'alice@example.com' );
+	assertSame( null, $byOld );
+	$byNew = DeviceBinding::findUserByDevice( 'email', 'admin.new@example.com' );
+	assertSame( 7, (int) ( $byNew['ID'] ?? 0 ) );
 } );
