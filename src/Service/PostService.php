@@ -6,6 +6,7 @@ namespace App\Service;
 use App\DB\Table\Posts;
 use App\Service\AbstractService;
 use App\Service\PostDateResolver;
+use App\Service\PostDeleteCleanup;
 use App\Service\PostPartitionWriter;
 use App\Service\PostSlugGenerator;
 use App\Service\PostWriteData;
@@ -248,22 +249,20 @@ final class PostService extends AbstractService {
 	}
 
 	/**
-	 * 删除文章并清理其 meta 与 term 关联。
+	 * 删除文章并清理其全部归属数据：子 revision、附件、统计、评论、meta 与 term 关联。
 	 *
 	 * @param int $postId 文章 ID
 	 * @return int 删除的文章行数
 	 */
 	public function delete( int $postId ): int {
-		// 主表与 meta / term 清理在同一事务里，中途失败不留已删主表、残留关联的半成品。
+		// 主表与全部关联清理在同一事务里，中途失败不留已删主表、残留关联的半成品。
 		return $this->runInTransaction( function () use ( $postId ): int {
-			$posts = new Posts();
-			if ( $posts->get( $postId ) === null ) {
+			$post = ( new Posts() )->get( $postId );
+			if ( $post === null ) {
 				throw new ServiceException( 'post_not_found', __( 'Post not found', 'wkr' ) );
 			}
 
-			( new PostPartitionWriter() )->clearPartitions( $postId );
-
-			return $posts->delete( array( 'ID' => $postId ) );
+			return ( new PostDeleteCleanup() )->cleanup( $postId, $post );
 		} );
 	}
 

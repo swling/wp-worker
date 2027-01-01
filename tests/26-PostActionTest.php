@@ -70,6 +70,7 @@ function postActionFixture( array $rolesByUser, array $seedPosts = array() ): Da
 	$medoo->exec( 'CREATE TABLE wp_users ( ID INTEGER PRIMARY KEY, user_login TEXT, user_pass TEXT DEFAULT "", user_email TEXT DEFAULT "", user_status INTEGER DEFAULT 0 )' );
 	$medoo->exec( 'CREATE TABLE wp_usermeta ( umeta_id INTEGER PRIMARY KEY, user_id INTEGER, meta_key TEXT, meta_value TEXT )' );
 	$medoo->exec( 'CREATE TABLE IF NOT EXISTS wp_options ( option_id INTEGER PRIMARY KEY, option_name TEXT, option_value TEXT, autoload TEXT )' );
+	createPostRelatedTables( $medoo );
 
 	foreach ( $rolesByUser as $userId => $roles ) {
 		$medoo->insert( 'users', array( 'ID' => $userId ) );

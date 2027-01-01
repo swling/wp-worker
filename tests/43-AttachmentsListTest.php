@@ -22,7 +22,6 @@ use App\Service\OssService;
  */
 function attachmentListFixture( array $rolesByUser = array( 7 => array( 'author' ), 8 => array( 'author' ), 9 => array( 'administrator' ) ) ): array {
 	$database = postActionFixture( $rolesByUser );
-	$database->connection()->exec( 'CREATE TABLE wp_wnd_attachments ( ID INTEGER PRIMARY KEY, post_id INTEGER, user_id INTEGER, file_path TEXT, attachment_id INTEGER, mime_type TEXT, meta_key TEXT, created_at INTEGER, status INTEGER )' );
 
 	// 前序 OSS 用例注册的 URL 回调依赖 options 表，本夹具不建该表；临时摘掉，用完还原。
 	$removed = remove_filter( 'wkr_attachment_url', array( OssService::class, 'rewriteUrl' ) );

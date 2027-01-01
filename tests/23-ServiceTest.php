@@ -106,6 +106,7 @@ function serviceFixture(): Wpdb {
 		option_value TEXT,
 		autoload TEXT DEFAULT "yes"
 	)' );
+	createPostRelatedTables( $medoo );
 	SiteOptions::reset();
 	// 每次重建内存库都清掉请求内缓存，避免行级缓存跨用例串读。
 	resetCacheState();
