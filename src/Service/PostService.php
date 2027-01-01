@@ -3,38 +3,29 @@ declare( strict_types=1 );
 
 namespace App\Service;
 
-use App\DB\Table\PostMeta;
 use App\DB\Table\Posts;
-use App\DB\Table\TermRelationships;
-use App\DB\Table\TermTaxonomy;
+use App\Service\AbstractService;
+use App\Service\PostDateResolver;
+use App\Service\PostPartitionWriter;
+use App\Service\PostSlugGenerator;
+use App\Service\PostWriteData;
 use App\Service\ServiceException;
-use App\SiteOptions;
 use Closure;
-use DateTimeImmutable;
-use DateTimeZone;
 use InvalidArgumentException;
 use Medoo\Medoo;
 use RuntimeException;
 use function __;
-use function delete_post_meta;
-use function maybe_unserialize;
-use function update_post_meta;
 
 /**
- * 文章写入服务：一次写入覆盖 post 核心列、postmeta 与 term 关联。
+ * 文章写入服务：编排主表、postmeta 与 term 关联的事务写入，以及草稿、修订流程。
  *
  * 只接收 PostWriteData 值对象，不判权限、不做流程控制（status / 发布判定在动作层）、
  * 不组 HTTP 响应；实体不存在抛 ServiceException（预期业务裁决），写入失败抛 RuntimeException，
  * 必填字段缺失抛 InvalidArgumentException。
- * 字段清洗（trim / 整数强转 / 白名单）已在值对象构造时完成，本类只读属性并落库。
+ * 字段清洗在值对象完成，日期口径由 PostDateResolver 负责，slug 唯一化由 PostSlugGenerator 负责，
+ * meta / term 分区读写由 PostPartitionWriter 负责；本类只做流程编排与并发守卫。
  */
 final class PostService extends AbstractService {
-	/**
-	 * 未发布态：这些状态的 post_date 只是入库时间，转为定稿/发布态时才刷新为当前时刻。
-	 * private / wnd-closed 等已定稿态不在此列，避免来回改状态反复重置发布日期。
-	 */
-	private const UNPUBLISHED_STATUSES = array( 'auto-draft', 'draft', 'pending' );
-
 	/**
 	 * 乐观并发比对的快照列：作者、状态、类型是权限与待审裁决依据；
 	 * 修改时间随每次核心列更新刷新，充当秒级版本号拦住跨秒的其它改动。
@@ -72,7 +63,7 @@ final class PostService extends AbstractService {
 				$slug = uniqid();
 			}
 			$postType = (string) ( $postData['post_type'] ?? 'post' );
-			$postData['post_name'] = $this->buildUniquePostSlug( $slug, $postType, 0 );
+			$postData['post_name'] = ( new PostSlugGenerator() )->buildUniqueSlug( $slug, $postType, 0 );
 
 			// 主表落库失败即终止，避免留下没有正文的孤儿附属数据。
 			$postId = ( new Posts() )->insert( $postData );
@@ -81,8 +72,9 @@ final class PostService extends AbstractService {
 			}
 
 			// 主表成功后再写附属数据；null 分区跳过、term 分区按名称或 ID 解析。
-			$this->writeMeta( $postId, $data->meta );
-			$this->writeTerms( $postId, $data );
+			$partitions = new PostPartitionWriter();
+			$partitions->writeMeta( $postId, $data->meta );
+			$partitions->writeTerms( $postId, $data );
 
 			return $postId;
 		} );
@@ -125,7 +117,7 @@ final class PostService extends AbstractService {
 
 			// 策略二：接管他人超过一天未编辑的草稿。按读到的旧归属做原子条件更新，
 			// 归属由他人改为自己必然改动行，抢不到说明已被别人接管，直接走策略三新建。
-			$cutoff = static::siteNow()->modify( '-1 day' )->format( 'Y-m-d H:i:s' );
+			$cutoff = ( new PostDateResolver() )->staleDraftCutoff();
 			$stale  = $posts->select(
 				array(
 					'post_status'      => 'auto-draft',
@@ -146,7 +138,7 @@ final class PostService extends AbstractService {
 				);
 				if ( $claimed > 0 ) {
 					// 接管成功后清掉它的全部 meta，一次按 post_id 批量删除。
-					( new PostMeta() )->delete( array( 'post_id' => $postId ) );
+					( new PostPartitionWriter() )->clearMeta( $postId );
 
 					return $postId;
 				}
@@ -164,7 +156,7 @@ final class PostService extends AbstractService {
 				),
 				true
 			);
-			$postData['post_name'] = $this->buildUniquePostSlug( uniqid(), $postType, 0 );
+			$postData['post_name'] = ( new PostSlugGenerator() )->buildUniqueSlug( uniqid(), $postType, 0 );
 
 			$postId = $posts->insert( $postData );
 			if ( $postId <= 0 ) {
@@ -202,17 +194,18 @@ final class PostService extends AbstractService {
 					unset( $postData['post_name'] );
 				} else {
 					$postType = (string) ( $postData['post_type'] ?? $existing['post_type'] );
-					$postData['post_name'] = $this->buildUniquePostSlug( $slug, $postType, $postId );
+					$postData['post_name'] = ( new PostSlugGenerator() )->buildUniqueSlug( $slug, $postType, $postId );
 				}
 			}
 
 			// 有核心列更新时补修改时间与发布日期，放在清洗之后以免空 slug 单独触发主表写入。
 			if ( $postData !== array() ) {
-				$now = static::currentPostTimes();
+				$dates = new PostDateResolver();
+				$now   = $dates->currentTimes();
 
 				// 自动草稿、草稿、待审转为定稿/发布态时，发布日期取当前时刻而非入库时间；
 				// 已定稿内容再编辑或改状态保留原发布日期，请求显式给日期则尊重请求值。
-				if ( static::shouldRefreshPostDate( $existing, $postData ) ) {
+				if ( $dates->shouldRefreshPostDate( $existing, $postData ) ) {
 					$postData['post_date']     = $now['local'];
 					$postData['post_date_gmt'] = $now['gmt'];
 				}
@@ -244,10 +237,10 @@ final class PostService extends AbstractService {
 
 			// 附属数据按分区独立处理，null 表示本次不动。
 			if ( $data->meta !== null ) {
-				$this->writeMeta( $postId, $data->meta );
+				( new PostPartitionWriter() )->writeMeta( $postId, $data->meta );
 			}
 			if ( $data->termIds !== null || $data->terms !== null ) {
-				$this->writeTerms( $postId, $data );
+				( new PostPartitionWriter() )->writeTerms( $postId, $data );
 			}
 
 			return $affected;
@@ -268,11 +261,7 @@ final class PostService extends AbstractService {
 				throw new ServiceException( 'post_not_found', __( 'Post not found', 'wkr' ) );
 			}
 
-			// 先记下关联 ID，再清 meta 与关联，最后按旧 ID 刷新 term 计数。
-			$termTaxonomyIds = $this->getTermTaxonomyIds( $postId );
-			( new PostMeta() )->delete( array( 'post_id' => $postId ) );
-			( new TermRelationships() )->deleteByObject( $postId );
-			$this->refreshTermCounts( $termTaxonomyIds );
+			( new PostPartitionWriter() )->clearPartitions( $postId );
 
 			return $posts->delete( array( 'ID' => $postId ) );
 		} );
@@ -369,19 +358,20 @@ final class PostService extends AbstractService {
 			}
 
 			// 正文与分类整组取自副本，状态由调用方指定。
-			$data = PostWriteData::createFromFields(
+			$partitions = new PostPartitionWriter();
+			$data       = PostWriteData::createFromFields(
 				array(
 					'post_title'   => $revision['post_title'],
 					'post_content' => $revision['post_content'],
 					'post_excerpt' => $revision['post_excerpt'],
 					'post_status'  => $status,
-					'term_ids'     => $this->getTermTaxonomyIds( $revisionId ),
+					'term_ids'     => $partitions->getTermTaxonomyIds( $revisionId ),
 				)
 			);
 			// meta 走整组替换而非 update() 的增量写入，与分类恢复语义对齐。
-			$revisionMeta = $this->loadPostMeta( $revisionId );
+			$revisionMeta = $partitions->getMeta( $revisionId );
 			$this->update( $sourcePostId, $data, $source );
-			$this->replacePostMeta( $sourcePostId, $revisionMeta );
+			$partitions->replaceMeta( $sourcePostId, $revisionMeta );
 			// 恢复原文后删除副本，其 meta 与关联由 delete 一并清理。
 			$this->delete( $revisionId );
 
@@ -412,46 +402,6 @@ final class PostService extends AbstractService {
 	}
 
 	/**
-	 * 读取文章全部 meta。
-	 * @param int $postId 文章 ID
-	 * @return array<string, mixed> meta 键到值的映射
-	 */
-	private function loadPostMeta( int $postId ): array {
-		$rows = ( new PostMeta() )->row->select( array( 'post_id' => $postId ), array( 'meta_key', 'meta_value' ) );
-
-		$meta = array();
-		foreach ( $rows as $row ) {
-			$key = (string) $row['meta_key'];
-			$meta[ $key ] = maybe_unserialize( $row['meta_value'] );
-		}
-
-		return $meta;
-	}
-
-	/**
-	 * 按副本快照整组替换文章 meta：清掉原文上副本没有的键，再写入副本的值。
-	 * 公开写接口的内部键保护在 writeMeta() 层，审核恢复走内部路径不做该过滤。
-	 *
-	 * @param int                  $postId 文章 ID
-	 * @param array<string, mixed> $meta   副本的 meta 快照
-	 * @return void 无返回值
-	 */
-	private function replacePostMeta( int $postId, array $meta ): void {
-		foreach ( array_keys( $this->loadPostMeta( $postId ) ) as $key ) {
-			$name = (string) $key;
-			if ( ! array_key_exists( $name, $meta ) ) {
-				delete_post_meta( $postId, $name );
-			}
-		}
-
-		foreach ( $meta as $key => $value ) {
-			if ( is_string( $key ) && $key !== '' ) {
-				update_post_meta( $postId, $key, $value );
-			}
-		}
-	}
-
-	/**
 	 * 判断当前行与条件更新所依据的旧行在快照列上是否发生变化。
 	 *
 	 * @param array<string, mixed> $current  当前文章行
@@ -469,89 +419,6 @@ final class PostService extends AbstractService {
 		}
 
 		return false;
-	}
-
-	/**
-	 * 判断文章是否由未发布态转为定稿/发布态，且请求未指定发布日期。
-	 *
-	 * @param array<string, mixed> $existing 已读出的原文行，取原状态判断是否曾发布
-	 * @param array<string, mixed> $postData 本次待写入的核心列，取目标状态与是否显式给日期
-	 * @return bool true 表示需要用当前时刻覆盖入库时写下的发布日期
-	 */
-	private static function shouldRefreshPostDate( array $existing, array $postData ): bool {
-		if ( ! array_key_exists( 'post_status', $postData ) ) {
-			return false;
-		}
-		if ( array_key_exists( 'post_date', $postData ) || array_key_exists( 'post_date_gmt', $postData ) ) {
-			return false;
-		}
-		if ( ! in_array( (string) ( $existing['post_status'] ?? '' ), static::UNPUBLISHED_STATUSES, true ) ) {
-			return false;
-		}
-
-		return ! in_array( (string) $postData['post_status'], static::UNPUBLISHED_STATUSES, true );
-	}
-
-	/**
-	 * 本地时间与 GMT 成对补齐：只提交一侧时按站点时区换算另一侧。
-	 *
-	 * @param array<string, string|int> $result 待写入的核心列，按引用回填缺失的配对日期
-	 * @return void 直接修改 $result，供调用方继续补默认值并落库
-	 */
-	private static function pairDates( array &$result ): void {
-		$siteZone = SiteOptions::getTimezoneString();
-		$pairs    = array(
-			array( 'post_date', 'post_date_gmt' ),
-			array( 'post_modified', 'post_modified_gmt' ),
-		);
-
-		foreach ( $pairs as $pair ) {
-			if ( isset( $result[ $pair[0] ], $result[ $pair[1] ] ) ) {
-				continue;
-			}
-			if ( isset( $result[ $pair[0] ] ) ) {
-				$result[ $pair[1] ] = static::convertDateZone( (string) $result[ $pair[0] ], $siteZone, 'UTC' );
-			} elseif ( isset( $result[ $pair[1] ] ) ) {
-				$result[ $pair[0] ] = static::convertDateZone( (string) $result[ $pair[1] ], 'UTC', $siteZone );
-			}
-		}
-	}
-
-	/**
-	 * 取站点当前时刻：按 WordPress 时区选项构造，供本地时间列与过期判断共用。
-	 * @return DateTimeImmutable 带站点时区的当前时刻，供格式化与过期 cutoff 计算
-	 */
-	private static function siteNow(): DateTimeImmutable {
-		return new DateTimeImmutable( 'now', new DateTimeZone( SiteOptions::getTimezoneString() ) );
-	}
-
-	/**
-	 * 取当前本地与 GMT 时间：同一时刻分别按站点时区与 UTC 格式化。
-	 * @return array{local: string, gmt: string} 成对写入 posts 日期列的本地时间与 GMT 时间
-	 */
-	private static function currentPostTimes(): array {
-		$now = static::siteNow();
-		$utc = $now->setTimezone( new DateTimeZone( 'UTC' ) );
-
-		return array(
-			'local' => $now->format( 'Y-m-d H:i:s' ),
-			'gmt'   => $utc->format( 'Y-m-d H:i:s' ),
-		);
-	}
-
-	/**
-	 * 在指定时区之间换算 Y-m-d H:i:s 时间串，使本地列与 GMT 列始终指向同一时刻。
-	 *
-	 * @param string $value    源日期字符串，为已通过格式校验的一侧日期列
-	 * @param string $fromZone 源日期列所属时区，用于解析 $value
-	 * @param string $toZone   目标日期列所属时区，用于输出配对列
-	 * @return string 可直接写入另一侧日期列的 Y-m-d H:i:s 时间
-	 */
-	private static function convertDateZone( string $value, string $fromZone, string $toZone ): string {
-		$source = new DateTimeImmutable( $value, new DateTimeZone( $fromZone ) );
-		$target = $source->setTimezone( new DateTimeZone( $toZone ) );
-
-		return $target->format( 'Y-m-d H:i:s' );
 	}
 
 	/**
@@ -573,189 +440,18 @@ final class PostService extends AbstractService {
 	 */
 	private function normalizePostData( PostWriteData $data, bool $isCreate ): array {
 		$result = $data->buildPostColumns();
+		$result = ( new PostDateResolver() )->normalizeDates( $result, $isCreate );
 
-		// 先按已提交的一侧换算另一侧，再补新建默认值，避免配对被 now/gmt 抢先占位。
-		static::pairDates( $result );
-
-		// 清洗已在值对象完成，这里只补新建时才需要的默认值。
+		// 清洗已在值对象完成，这里只补新建时才需要的状态与类型默认值。
 		if ( $isCreate ) {
-			// 状态与类型缺省为 pending / post。
 			if ( ! array_key_exists( 'post_status', $result ) ) {
 				$result['post_status'] = 'pending';
 			}
 			if ( ! array_key_exists( 'post_type', $result ) ) {
 				$result['post_type'] = 'post';
 			}
-
-			// 四个时间列按站点时区统一取当前时刻，本地与 GMT 各一对。
-			$times = static::currentPostTimes();
-			$now   = $times['local'];
-			$gmt   = $times['gmt'];
-			if ( ( $result['post_date'] ?? '' ) === '' ) {
-				$result['post_date'] = $now;
-			}
-			if ( ( $result['post_date_gmt'] ?? '' ) === '' ) {
-				$result['post_date_gmt'] = $gmt;
-			}
-			if ( ( $result['post_modified'] ?? '' ) === '' ) {
-				$result['post_modified'] = $now;
-			}
-			if ( ( $result['post_modified_gmt'] ?? '' ) === '' ) {
-				$result['post_modified_gmt'] = $gmt;
-			}
 		}
 
 		return $result;
-	}
-
-	/**
-	 * 写入文章 meta：其值由 Meta 表类负责序列化，跳过内部受保护键。
-	 * 编辑表单会原样回传读到的 wnd_meta 等内部行，这里忽略而非报错，
-	 * 避免覆盖由附件与缩略图服务维护的数据。
-	 *
-	 * @param int                  $postId 文章 ID
-	 * @param ?array<string, mixed> $meta   键到值的映射
-	 * @return void 无返回值
-	 */
-	private function writeMeta( int $postId, ?array $meta ): void {
-		if ( $meta === null ) {
-			return;
-		}
-
-		foreach ( $meta as $key => $value ) {
-			if ( is_string( $key ) && ! PostWriteData::isProtectedMetaKey( $key ) ) {
-				update_post_meta( $postId, $key, $value );
-			}
-		}
-	}
-
-	/**
-	 * 写入文章分类关联：接受已解析的关联 ID 列表，或按分类法分组的值列表。
-	 * 分组值按 hierarchical 分流：层级分类法的值当 ID 按归属过滤，非层级的值当 slug 或名称复用或新建。
-	 *
-	 * @param int           $postId 文章 ID
-	 * @param PostWriteData $data   写入数据
-	 * @return void 无返回值
-	 */
-	private function writeTerms( int $postId, PostWriteData $data ): void {
-		// 两类输入：已解析的关联 ID、按分类法分组的值。
-		$termInput       = $data->getTermInput();
-		$termTaxonomyIds = $this->normalizeIdList( $termInput['termIds'] );
-		$terms           = $termInput['terms'];
-
-		// 分组值交由 TermService 按分类法的值格式解析为关联 ID。
-		if ( is_array( $terms ) ) {
-			$termService = new TermService();
-			foreach ( $terms as $taxonomy => $values ) {
-				$termTaxonomyIds = array_merge( $termTaxonomyIds, $termService->resolveTermIds( (array) $values, (string) $taxonomy ) );
-			}
-		}
-
-		// 关联集合未变化时跳过整段替换，避免无意义的 DELETE / INSERT 与 count 刷新。
-		$oldIds = $this->getTermTaxonomyIds( $postId );
-		$newIds = array_values( array_unique( $termTaxonomyIds ) );
-
-		$oldSorted = $oldIds;
-		sort( $oldSorted );
-		$newSorted = $newIds;
-		sort( $newSorted );
-
-		if ( $oldSorted === $newSorted ) {
-			return;
-		}
-
-		// 整组替换关联，并刷新新旧两侧受影响 term 的计数。
-		( new TermRelationships() )->replaceTerms( $postId, $newIds );
-		$this->refreshTermCounts( array_merge( $oldIds, $newIds ) );
-	}
-
-	/**
-	 * 按内容类型生成未被占用的 slug，冲突时追加递增后缀，不因父级不同而放行重复 slug。
-	 * 命名空间与详情路由的 post_type + post_name 查询、行缓存身份键保持一致。
-	 *
-	 * @param string $slug      清洗后的 slug
-	 * @param string $postType  决定详情 URL 第一段与查询命名空间的内容类型
-	 * @param int    $excludeId 排除的文章 ID，新建时为 0，用于更新时保留自身 slug
-	 * @return string 唯一化后的 slug
-	 */
-	private function buildUniquePostSlug( string $slug, string $postType, int $excludeId ): string {
-		if ( $slug === '' ) {
-			return '';
-		}
-
-		$candidate = static::truncateSlug( $slug, 200 );
-		$suffix    = 2;
-		while ( $this->postSlugExists( $candidate, $postType, $excludeId ) ) {
-			$candidate = static::truncateSlug( $slug, 200 - ( strlen( (string) $suffix ) + 1 ) ) . '-' . $suffix;
-			++$suffix;
-		}
-
-		return $candidate;
-	}
-
-	/**
-	 * 按字符截断 slug，避免追加后缀后超出 post_name 的 varchar(200) 列宽。
-	 *
-	 * @param string $slug      清洗后的合法 UTF-8 slug
-	 * @param int    $maxLength 允许保留的字符数
-	 * @return string 截断后的 slug，未超长时原样返回
-	 */
-	private static function truncateSlug( string $slug, int $maxLength ): string {
-		if ( preg_match( '/^.{' . $maxLength . '}/us', $slug, $matches ) === 1 ) {
-			return $matches[0];
-		}
-
-		return $slug;
-	}
-
-	/**
-	 * 查询同内容类型下是否存在指定 slug；详情页路由只按类型与 slug 定位，不含父级。
-	 *
-	 * @param string $slug      待检查的 slug
-	 * @param string $postType  限定查询命名空间的内容类型
-	 * @param int    $excludeId 排除的文章 ID，0 表示不排除
-	 * @return bool 已被占用返回 true
-	 */
-	private function postSlugExists( string $slug, string $postType, int $excludeId ): bool {
-		$where = array(
-			'post_name' => $slug,
-			'post_type' => $postType,
-		);
-		if ( $excludeId > 0 ) {
-			$where['ID[!]'] = $excludeId;
-		}
-
-		return ( new Posts() )->count( $where ) > 0;
-	}
-
-	/**
-	 * 取文章当前的分类关联 ID。
-	 *
-	 * @param int $postId 文章 ID
-	 * @return array<int, int> term_taxonomy_id 列表
-	 */
-	private function getTermTaxonomyIds( int $postId ): array {
-		$rows = ( new TermRelationships() )->select( array( 'object_id' => $postId ), array( 'term_taxonomy_id' ) );
-
-		return array_map( static fn ( array $row ): int => (int) $row['term_taxonomy_id'], $rows );
-	}
-
-	/**
-	 * 按实际关联行数刷新 term_taxonomy.count，覆盖新增与移除的两侧。
-	 *
-	 * @param array<int, int> $termTaxonomyIds 受影响的 term_taxonomy_id 列表
-	 * @return void 无返回值
-	 */
-	private function refreshTermCounts( array $termTaxonomyIds ): void {
-		$termTaxonomyIds = array_values( array_unique( array_filter( $termTaxonomyIds ) ) );
-		if ( $termTaxonomyIds === array() ) {
-			return;
-		}
-
-		$counts = ( new TermRelationships() )->countsByTermTaxonomies( $termTaxonomyIds );
-		$table  = new TermTaxonomy();
-		foreach ( $termTaxonomyIds as $termTaxonomyId ) {
-			$table->update( array( 'count' => $counts[ $termTaxonomyId ] ?? 0 ), array( 'term_taxonomy_id' => $termTaxonomyId ) );
-		}
 	}
 }
