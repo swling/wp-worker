@@ -41,8 +41,8 @@ final class UserService extends AbstractService {
 	public function create( array $data ): int {
 		// 主表、角色与 meta 在同一事务里写，附属数据失败时一并回滚主表，不留空壳用户。
 		return $this->runInTransaction( function () use ( $data ): int {
-			// 登录名必填且唯一，重复直接拒绝。
-			$login = $this->normalizeText( $data['user_login'] ?? '' );
+			// 登录名必填且唯一，重复直接拒绝；清洗放在查重前，保证查重与落库同一口径。
+			$login = UserFields::sanitizeLogin( $this->normalizeText( $data['user_login'] ?? '' ) );
 			if ( $login === '' ) {
 				throw new InvalidArgumentException( 'user_login is required' );
 			}
@@ -66,14 +66,16 @@ final class UserService extends AbstractService {
 					? $this->normalizeInteger( $data[ $column ] )
 					: $this->normalizeText( $data[ $column ] );
 			}
-			$userData['user_email'] = $this->validateEmail( $userData['user_email'] ?? '' );
 			if ( ( $userData['display_name'] ?? '' ) === '' ) {
 				$userData['display_name'] = $login;
 			}
 			if ( ( $userData['user_nicename'] ?? '' ) === '' ) {
-				$userData['user_nicename'] = $login;
+				// 登录名允许 60 字符，派生别名先按列宽 50 取前段再清洗，对齐 WordPress wp_insert_user。
+				$userData['user_nicename'] = substr( $login, 0, UserFields::NICENAME_MAX_LENGTH );
 			}
 			$userData['user_registered'] = gmdate( 'Y-m-d H:i:s' );
+			$userData['user_email']      = $this->validateEmail( $userData['user_email'] ?? '' );
+			$userData                    = UserFields::sanitizeCoreColumns( $userData );
 
 			// 明文密码哈希后写入，主表落库失败即终止。
 			$password = $this->normalizeText( $data['password'] ?? '' );
@@ -162,6 +164,8 @@ final class UserService extends AbstractService {
 					$userData['user_pass'] = password_hash( $password, PASSWORD_BCRYPT );
 				}
 			}
+
+			$userData = UserFields::sanitizeCoreColumns( $userData );
 
 			// 核心列落库，无列变更时不碰主表。
 			$affected = $userData === array() ? 0 : $users->update( $userData, array( 'ID' => $userId ) );
@@ -303,18 +307,19 @@ final class UserService extends AbstractService {
 	}
 
 	/**
-	 * 校验邮箱是否可写入：空邮箱放行，格式非法或已被他人占用则拒绝。
+	 * 校验邮箱是否可写入：空邮箱放行，统一小写，格式非法、超列宽或已被他人占用则拒绝。
 	 *
 	 * @param string $email         待校验邮箱
 	 * @param int    $excludeUserId 判重时排除的用户 ID，更新时传自身
-	 * @return string 可写入的邮箱，空邮箱返回空串
-	 * @throws ServiceException 邮箱格式非法或已被他人占用时抛出
+	 * @return string 可写入的小写邮箱，空邮箱返回空串
+	 * @throws ServiceException 邮箱格式非法、超过列宽或已被他人占用时抛出
 	 */
 	private function validateEmail( string $email, int $excludeUserId = 0 ): string {
+		$email = UserFields::normalizeEmail( $email );
 		if ( $email === '' ) {
 			return '';
 		}
-		if ( filter_var( $email, FILTER_VALIDATE_EMAIL ) === false ) {
+		if ( strlen( $email ) > UserFields::EMAIL_MAX_LENGTH || filter_var( $email, FILTER_VALIDATE_EMAIL ) === false ) {
 			throw new ServiceException( 'invalid_email', __( 'Invalid email', 'wkr' ) );
 		}
 		$existing = ( new Users() )->getByEmail( $email );

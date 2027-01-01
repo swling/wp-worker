@@ -7,6 +7,7 @@ use App\Api\ActionApiAdmin;
 use App\Auth\CapabilityMap;
 use App\Http\HttpException;
 use App\Http\Request;
+use App\Service\UserFields;
 
 /**
  * 用户管理写动作基类：只承载用户管理动作共用的 user 请求分区与字段读取。
@@ -62,11 +63,12 @@ abstract class ActionApiUserAdmin extends ActionApiAdmin {
 	 * 取用户邮箱，格式非法返回 422；唯一性由 UserService 裁决。
 	 *
 	 * @param array<string, mixed> $fields user 分区
-	 * @return string 邮箱，未填写返回空串
+	 * @return string 供写库与绑定同步使用的小写邮箱，未填写返回空串
 	 */
 	protected function getEmailField( array $fields ): string {
-		$email = $this->getTextField( $fields, 'user_email' );
-		if ( $email !== '' && filter_var( $email, FILTER_VALIDATE_EMAIL ) === false ) {
+		// 在字段解析阶段转小写，与 wnd_auths 绑定键及 users.user_email 取同一口径，避免大写邮箱产生重复绑定行。
+		$email = UserFields::normalizeEmail( $this->getTextField( $fields, 'user_email' ) );
+		if ( $email !== '' && ( strlen( $email ) > UserFields::EMAIL_MAX_LENGTH || filter_var( $email, FILTER_VALIDATE_EMAIL ) === false ) ) {
 			throw HttpException::validationError( array( 'user_email' => 'Invalid email' ) );
 		}
 

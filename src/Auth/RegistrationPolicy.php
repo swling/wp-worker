@@ -6,6 +6,7 @@ namespace App\Auth;
 use App\Auth\AuthUser;
 use App\SiteOptions;
 use App\Service\ServiceException;
+use App\Service\UserFields;
 use App\Verification\AuthCodePolicy;
 use function __;
 
@@ -53,8 +54,11 @@ final class RegistrationPolicy {
 	 */
 	public static function resolveUsername( string $username ): string {
 		if ( ! static::allowsCustomUsername() ) {
+			// 关闭自定义用户名时直接生成随机登录名，提交值不进入清洗与校验，避免改变原有注册行为。
 			return 'user_' . bin2hex( random_bytes( 4 ) );
 		}
+		// 自定义用户名先按落库口径清洗，保证这里的长度校验与查重针对最终写入 users.user_login 的值。
+		$username = UserFields::sanitizeLogin( $username );
 		if ( strlen( $username ) < 3 ) {
 			throw new ServiceException( 'validation_failed', __( 'Data validation failed', 'wkr' ), 422, array( 'user_login' => __( 'Username must be at least 3 characters', 'wkr' ) ) );
 		}

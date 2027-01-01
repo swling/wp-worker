@@ -6,6 +6,7 @@ namespace App\Verification;
 use App\Auth\Auth;
 use App\SiteOptions;
 use App\Service\ServiceException;
+use App\Service\UserFields;
 use function __;
 
 /**
@@ -72,13 +73,13 @@ final class AuthCodePolicy {
 			throw new ServiceException( 'validation_failed', __( 'Data validation failed', 'wkr' ), 422, array( 'device_type' => __( 'Unsupported device type', 'wkr' ) ) );
 		}
 
-		$device = trim( $device );
-		$valid  = false;
+		$valid = false;
 		if ( $channel === static::EMAIL ) {
-			$device = strtolower( $device );
-			$valid  = filter_var( $device, FILTER_VALIDATE_EMAIL ) !== false;
+			$device = UserFields::normalizeEmail( $device );
+			$valid  = strlen( $device ) <= UserFields::EMAIL_MAX_LENGTH && filter_var( $device, FILTER_VALIDATE_EMAIL ) !== false;
 		} else {
-			$valid = Auth::isMobile( $device );
+			$device = trim( $device );
+			$valid  = Auth::isMobile( $device );
 		}
 		if ( ! $valid ) {
 			throw new ServiceException( 'validation_failed', __( 'Data validation failed', 'wkr' ), 422, array( 'device' => __( 'Invalid device address', 'wkr' ) ) );

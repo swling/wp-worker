@@ -212,6 +212,10 @@ return array(
 	'Unknown role'                     => '未知角色',
 	'Invalid email'                    => '邮箱格式不正确',
 	'User email already exists'        => '该邮箱已被注册',
+	'Username may not be longer than 60 characters' => '用户名不能超过 60 个字符',
+	'Invalid user nicename'            => '用户别名格式不正确',
+	'Invalid user URL'                 => '个人主页格式不正确',
+	'Display name may not be longer than 250 characters' => '显示名不能超过 250 个字符',
 
 	// 系统设置页菜单
 	'General'      => '常规',
