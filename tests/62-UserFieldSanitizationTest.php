@@ -1,6 +1,7 @@
 <?php
 declare( strict_types=1 );
 
+use App\Auth\PasswordHash;
 use App\Auth\RegistrationPolicy;
 use App\DB\Table\Users;
 use App\Service\ServiceException;
@@ -77,7 +78,7 @@ test( '邮箱小写与 100 字符上限在各写入口一致', function (): void
 		array(
 			'ID'              => 90,
 			'user_login'      => 'root',
-			'user_pass'       => password_hash( 'rootpass123', PASSWORD_BCRYPT ),
+			'user_pass'       => PasswordHash::hashPassword( 'rootpass123' ),
 			'user_email'      => 'root@example.com',
 			'user_registered' => '2024-01-01 00:00:00',
 			'display_name'    => 'Root',

@@ -5,6 +5,7 @@ namespace App\Api\Action\User;
 
 use App\Api\ActionApiUser;
 use App\Auth\Auth;
+use App\Auth\PasswordHash;
 use App\DB\Table\Users;
 use App\Http\HttpException;
 use App\Http\Request;
@@ -41,15 +42,18 @@ final class UpdatePassword extends ActionApiUser {
 		$body   = $request->getBodyData();
 		$fields = isset( $body['user'] ) && is_array( $body['user'] ) ? $body['user'] : array();
 
-		$this->currentPassword = $this->readPasswordField( $fields, 'current_password' );
-		$newPassword           = $this->readPasswordField( $fields, 'password' );
-		$confirmation          = $this->readPasswordField( $fields, 'password_confirmation' );
+		$this->currentPassword = PasswordHash::normalizePassword( $this->readPasswordField( $fields, 'current_password' ) );
+		$newPassword           = PasswordHash::normalizePassword( $this->readPasswordField( $fields, 'password' ) );
+		$confirmation          = PasswordHash::normalizePassword( $this->readPasswordField( $fields, 'password_confirmation' ) );
 
 		if ( $this->currentPassword === '' ) {
 			throw HttpException::validationError( array( 'current_password' => 'Current password is required' ) );
 		}
 		if ( strlen( $newPassword ) < 6 ) {
 			throw HttpException::validationError( array( 'password' => 'Password must be at least 6 characters' ) );
+		}
+		if ( strlen( $newPassword ) > PasswordHash::MAX_PASSWORD_BYTES ) {
+			throw HttpException::validationError( array( 'password' => 'Password is too long' ) );
 		}
 		if ( $newPassword !== $confirmation ) {
 			throw HttpException::validationError( array( 'password_confirmation' => 'Passwords do not match' ) );
@@ -77,7 +81,7 @@ final class UpdatePassword extends ActionApiUser {
 	}
 
 	/**
-	 * 读取密码字段：密码允许空格，不做 trim。
+	 * 读取原始密码字段：首尾空白由 PasswordHash 统一归一化，与各写入口保持同一口径。
 	 * @param array<string, mixed> $fields user 分区
 	 * @param string $key 字段名
 	 * @return string 字段值

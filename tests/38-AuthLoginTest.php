@@ -2,6 +2,7 @@
 declare( strict_types=1 );
 
 use App\Auth\Auth;
+use App\Auth\PasswordHash;
 use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
@@ -38,7 +39,7 @@ function authLoginFixture(): Database {
 			'ID'         => 7,
 			'user_login' => 'alice',
 			'user_email' => 'alice@example.com',
-			'user_pass'  => password_hash( 'pass-alice', PASSWORD_BCRYPT ),
+			'user_pass'  => PasswordHash::hashPassword( 'pass-alice' ),
 		)
 	);
 	$medoo->insert(
@@ -47,7 +48,7 @@ function authLoginFixture(): Database {
 			'ID'         => 8,
 			'user_login' => 'bob',
 			'user_email' => 'bob@example.com',
-			'user_pass'  => password_hash( 'pass-bob', PASSWORD_BCRYPT ),
+			'user_pass'  => PasswordHash::hashPassword( 'pass-bob' ),
 		)
 	);
 	// credential 故意写与用户密码不符的值，验证密码校验只认 users 表哈希。

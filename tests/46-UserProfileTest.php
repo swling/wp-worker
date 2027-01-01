@@ -2,6 +2,7 @@
 declare( strict_types=1 );
 
 use App\Auth\Auth;
+use App\Auth\PasswordHash;
 use App\Auth\SessionVersion;
 use App\Auth\Token;
 use App\Config;
@@ -42,7 +43,7 @@ function userProfileFixture(): array {
 		array(
 			'ID'              => 7,
 			'user_login'      => 'testuser',
-			'user_pass'       => password_hash( 'oldpass123', PASSWORD_BCRYPT ),
+			'user_pass'       => PasswordHash::hashPassword( 'oldpass123' ),
 			'user_nicename'   => 'testuser',
 			'user_email'      => 'test@example.com',
 			'user_url'        => '',

@@ -2,6 +2,7 @@
 declare( strict_types=1 );
 
 use App\Auth\DeviceBinding;
+use App\Auth\PasswordHash;
 use App\Service\UserService;
 
 /**
@@ -64,7 +65,7 @@ test( '管理员改邮箱时绑定同步失败回滚主表邮箱', function (): 
 		array(
 			'ID'              => 90,
 			'user_login'      => 'root',
-			'user_pass'       => password_hash( 'rootpass123', PASSWORD_BCRYPT ),
+			'user_pass'       => PasswordHash::hashPassword( 'rootpass123' ),
 			'user_email'      => 'root@example.com',
 			'user_registered' => '2024-01-01 00:00:00',
 			'display_name'    => 'Root',

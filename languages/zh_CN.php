@@ -201,6 +201,7 @@ return array(
 	'Agreement must be accepted'       => '请阅读并同意注册协议',
 	'Current password is incorrect'    => '当前密码不正确',
 	'Password must be at least 6 characters' => '密码至少 6 位',
+	'Password is too long'             => '密码过长',
 	'Passwords do not match'           => '两次输入的密码不一致',
 	'Registration is closed'           => '当前已关闭注册',
 	'Username cannot be numeric'       => '用户名不能为纯数字',

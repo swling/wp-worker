@@ -1,6 +1,7 @@
 <?php
 declare( strict_types=1 );
 
+use App\Auth\PasswordHash;
 use App\Auth\SocialLogin;
 use App\DB\LoggedMedoo;
 use App\DB\Table\Options;
@@ -274,7 +275,7 @@ test( 'UserService 改密码写哈希，邮箱判重排除自身，目标不存�
 
 	$service = new UserService();
 	$service->update( 7, array( 'password' => 'new-secret' ) );
-	assertTrue( password_verify( 'new-secret', $users->get( 7 )['user_pass'] ), 'password 更新应写入哈希' );
+	assertTrue( PasswordHash::verifyPassword( 'new-secret', $users->get( 7 )['user_pass'] ), 'password 更新应写入哈希' );
 	assertSame( '', $users->get( 8 )['user_pass'], '不应波及其它用户' );
 
 	$service->update( 7, array( 'user_email' => 'author@example.com' ) );
@@ -527,7 +528,7 @@ test( 'UserService 新建用户校验登录名、哈希密码并写入 meta', fu
 	assertSame( 'alice', $user['user_login'] );
 	assertSame( 'Alice', $user['display_name'] );
 	assertSame( 19, strlen( $user['user_registered'] ) );
-	assertTrue( password_verify( 'secret', $user['user_pass'] ) );
+	assertTrue( PasswordHash::verifyPassword( 'secret', $user['user_pass'] ) );
 	assertSame( 'zh_CN', ( new UserMeta() )->getValue( $userId, 'locale' ) );
 
 	assertThrows(
@@ -637,7 +638,7 @@ test( 'SocialLogin 经 UserService 建用户并写齐角色与头像', function 
 	assertSame( 'Alice', $user['display_name'] );
 	assertSame( 'alice@example.com', $user['user_email'] );
 	assertSame( 19, strlen( $user['user_registered'] ) );
-	assertTrue( password_get_info( $user['user_pass'] )['algo'] > 0 );
+	assertTrue( str_starts_with( $user['user_pass'], '$wp$' ) );
 
 	$meta = new UserMeta();
 	assertSame( array( 'author' => true ), $meta->getValue( $userId, 'wp_capabilities' ) );

@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\Auth;
 
 use App\Auth\AuthUser;
+use App\Auth\PasswordHash;
 use App\Auth\SessionVersion;
 use App\Auth\Token;
 use App\Config;
@@ -88,26 +89,13 @@ final class Auth {
 	}
 
 	/**
-	 * 校验明文密码与 WP 用户哈希（phpass / WP 6.8+ bcrypt / 普通 bcrypt）。
+	 * 校验明文密码与存储哈希，算法与 trim 口径统一收口在 PasswordHash。
 	 * @param string $password 明文密码
 	 * @param string $hash 存储的密码哈希
 	 * @return bool 密码与哈希是否匹配
 	 */
 	public static function verifyPassword( string $password, string $hash ): bool {
-		if ( strlen( $password ) > 4096 ) {
-			return false;
-		}
-
-		if ( str_starts_with( $hash, '$wp$' ) ) {
-			$derived = base64_encode( hash_hmac( 'sha384', $password, 'wp-sha384', true ) );
-			return password_verify( $derived, substr( $hash, 3 ) );
-		}
-
-		if ( str_starts_with( $hash, '$P$' ) || str_starts_with( $hash, '$H$' ) ) {
-			return hash_equals( $hash, static::phpassHash( $password, $hash ) );
-		}
-
-		return password_verify( $password, $hash );
+		return PasswordHash::verifyPassword( $password, $hash );
 	}
 
 	/**
@@ -232,68 +220,5 @@ final class Auth {
 		}
 
 		return $user;
-	}
-
-	/**
-	 * phpass 便携式哈希（WP 的 $P$ 格式），移植自 wp-includes/class-phpass.php。
-	 * @param string $password 明文密码
-	 * @param string $setting 哈希设置串
-	 * @return string 生成的 phpass 哈希字符串
-	 */
-	private static function phpassHash( string $password, string $setting ): string {
-		$itoa64 = './0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
-		if ( strlen( $setting ) < 12 ) {
-			return '*';
-		}
-
-		$count = strpos( $itoa64, $setting[3] );
-		if ( $count < 7 || $count > 30 ) {
-			return '*';
-		}
-
-		$count = 1 << $count;
-		$salt  = substr( $setting, 4, 8 );
-		if ( strlen( $salt ) !== 8 ) {
-			return '*';
-		}
-
-		$hash = md5( $salt . $password, true );
-		do {
-			$hash = md5( $hash . $password, true );
-		} while ( --$count );
-
-		return substr( $setting, 0, 12 ) . static::encode64( $hash, $itoa64 );
-	}
-
-	/**
-	 * phpass 的 6 位编码，固定处理 16 字节摘要。
-	 * @param string $input 待编码字节
-	 * @param string $itoa64 编码字符集
-	 * @return string 编码后的字符串
-	 */
-	private static function encode64( string $input, string $itoa64 ): string {
-		$output = '';
-		$i      = 0;
-		do {
-			$value = ord( $input[ $i++ ] );
-			$output .= $itoa64[ $value & 0x3f ];
-			if ( $i < 16 ) {
-				$value |= ord( $input[ $i ] ) << 8;
-			}
-			$output .= $itoa64[ ( $value >> 6 ) & 0x3f ];
-			if ( $i++ >= 16 ) {
-				break;
-			}
-			if ( $i < 16 ) {
-				$value |= ord( $input[ $i ] ) << 16;
-			}
-			$output .= $itoa64[ ( $value >> 12 ) & 0x3f ];
-			if ( $i++ >= 16 ) {
-				break;
-			}
-			$output .= $itoa64[ ( $value >> 18 ) & 0x3f ];
-		} while ( $i < 16 );
-
-		return $output;
 	}
 }

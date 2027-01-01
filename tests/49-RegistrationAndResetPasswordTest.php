@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 use App\Auth\Auth;
 use App\Auth\DeviceBinding;
+use App\Auth\PasswordHash;
 use App\Auth\SessionVersion;
 use App\Auth\Token;
 use App\Cloud\Client\CloudClientAliyun;
@@ -56,7 +57,7 @@ function accountRecoveryFixture(): array {
 		array(
 			'ID'              => 7,
 			'user_login'      => 'alice',
-			'user_pass'       => password_hash( 'oldpass123', PASSWORD_BCRYPT ),
+			'user_pass'       => PasswordHash::hashPassword( 'oldpass123' ),
 			'user_nicename'   => 'alice',
 			'user_email'      => 'alice@example.com',
 			'user_registered' => '2024-01-01 00:00:00',
@@ -827,7 +828,7 @@ test( '邮箱地址归一化小写，已登录发码须与账户绑定一致', f
 		array(
 			'ID'              => 8,
 			'user_login'      => 'bob',
-			'user_pass'       => password_hash( 'bobpass123', PASSWORD_BCRYPT ),
+			'user_pass'       => PasswordHash::hashPassword( 'bobpass123' ),
 			'user_nicename'   => 'bob',
 			'user_email'      => 'bob@example.com',
 			'user_registered' => '2024-01-01 00:00:00',
@@ -975,7 +976,7 @@ function seedUnboundUser( LoggedMedoo $medoo, int $userId, string $login ): void
 		array(
 			'ID'              => $userId,
 			'user_login'      => $login,
-			'user_pass'       => password_hash( 'unboundpass', PASSWORD_BCRYPT ),
+			'user_pass'       => PasswordHash::hashPassword( 'unboundpass' ),
 			'user_nicename'   => $login,
 			'user_email'      => '',
 			'user_registered' => '2024-01-01 00:00:00',
@@ -1365,7 +1366,7 @@ test( '管理员改邮箱同步 wnd_auths 绑定，旧邮箱释放且新邮箱�
 		array(
 			'ID'              => 90,
 			'user_login'      => 'root',
-			'user_pass'       => password_hash( 'rootpass123', PASSWORD_BCRYPT ),
+			'user_pass'       => PasswordHash::hashPassword( 'rootpass123' ),
 			'user_email'      => 'root@example.com',
 			'user_registered' => '2024-01-01 00:00:00',
 			'display_name'    => 'Root',

@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Service;
 
+use App\Auth\PasswordHash;
 use App\Auth\SessionVersion;
 use App\DB\Table\UserMeta;
 use App\DB\Table\Users;
@@ -80,7 +81,7 @@ final class UserService extends AbstractService {
 			// 明文密码哈希后写入，主表落库失败即终止。
 			$password = $this->normalizeText( $data['password'] ?? '' );
 			if ( $password !== '' ) {
-				$userData['user_pass'] = password_hash( $password, PASSWORD_BCRYPT );
+				$userData['user_pass'] = PasswordHash::hashPassword( $password );
 			}
 
 			$userId = $users->insert( $userData );
@@ -103,8 +104,13 @@ final class UserService extends AbstractService {
 	 * @return void 不合法抛 422
 	 */
 	public static function checkNewPassword( string $password, string $confirmation ): void {
+		$password     = PasswordHash::normalizePassword( $password );
+		$confirmation = PasswordHash::normalizePassword( $confirmation );
 		if ( strlen( $password ) < 6 ) {
 			throw new ServiceException( 'validation_failed', __( 'Data validation failed', 'wkr' ), 422, array( 'password' => __( 'Password must be at least 6 characters', 'wkr' ) ) );
+		}
+		if ( strlen( $password ) > PasswordHash::MAX_PASSWORD_BYTES ) {
+			throw new ServiceException( 'validation_failed', __( 'Data validation failed', 'wkr' ), 422, array( 'password' => __( 'Password is too long', 'wkr' ) ) );
 		}
 		if ( $password !== $confirmation ) {
 			throw new ServiceException( 'validation_failed', __( 'Data validation failed', 'wkr' ), 422, array( 'password_confirmation' => __( 'Passwords do not match', 'wkr' ) ) );
@@ -161,7 +167,7 @@ final class UserService extends AbstractService {
 			if ( array_key_exists( 'password', $data ) ) {
 				$password = $this->normalizeText( $data['password'] );
 				if ( $password !== '' ) {
-					$userData['user_pass'] = password_hash( $password, PASSWORD_BCRYPT );
+					$userData['user_pass'] = PasswordHash::hashPassword( $password );
 				}
 			}
 

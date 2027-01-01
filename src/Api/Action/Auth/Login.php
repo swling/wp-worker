@@ -13,7 +13,7 @@ use App\Http\Request;
  * POST /api/action/auth/login
  *
  * 用 WordPress 用户表中的用户名、邮箱或手机号 + 密码换取签名令牌。
- * 手机号按 wnd_auths 的 phone 绑定反查用户；密码校验支持 phpass / WP 6.8+ bcrypt / 普通 bcrypt。
+ * 手机号按 wnd_auths 的 phone 绑定反查用户；密码哈希与校验由 PasswordHash 统一收口。
  */
 final class Login extends ActionApi {
 	// 登录是暴力破解的主要目标，限流阈值写在接口自身，不进全局配置。
