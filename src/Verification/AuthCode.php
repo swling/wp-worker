@@ -77,7 +77,7 @@ abstract class AuthCode {
 	/**
 	 * 设置验证场景。
 	 * @param string $scenario register / reset_password / bind / verify
-	 * @return void 无返回值
+	 * @return void
 	 */
 	public function setScenario( string $scenario ): void {
 		$this->scenario = $scenario;
@@ -86,7 +86,7 @@ abstract class AuthCode {
 	/**
 	 * 设置待校验验证码。
 	 * @param string $code 用户提交的验证码
-	 * @return void 无返回值
+	 * @return void
 	 */
 	public function setCode( string $code ): void {
 		$this->code = $code;
@@ -95,7 +95,7 @@ abstract class AuthCode {
 	/**
 	 * 设置当前登录用户 ID，用于发码与验码时核对绑定关系。
 	 * @param int $userId 已登录用户 ID
-	 * @return void 无返回值
+	 * @return void
 	 */
 	public function setCurrentUserId( int $userId ): void {
 		$this->currentUserId = $userId;
@@ -127,7 +127,7 @@ abstract class AuthCode {
 
 	/**
 	 * 按准入、绑定、频率与复用窗口生成验证码，先落库占位再经子类投递，失败恢复原记录。
-	 * @return void 无返回值，任一环节失败抛 ServiceException
+	 * @return void 任一环节失败抛 ServiceException
 	 */
 	public function send(): void {
 		$this->checkScenario();
@@ -148,7 +148,7 @@ abstract class AuthCode {
 
 	/**
 	 * 校验验证码并消费：找回密码以库中绑定设备为权威验码身份，注册校验设备未绑定。
-	 * @return void 无返回值，校验失败抛 ServiceException
+	 * @return void 校验失败抛 ServiceException
 	 */
 	public function verify(): void {
 		$this->checkScenario();
@@ -192,7 +192,7 @@ abstract class AuthCode {
 	/**
 	 * 投递验证码到当前设备，由邮件 / 手机子类实现。
 	 * @param string $code 本次验证码
-	 * @return void 无返回值，未配置或投递失败抛 ServiceException
+	 * @return void 未配置或投递失败抛 ServiceException
 	 */
 	abstract protected function sendCode( string $code ): void;
 
@@ -306,15 +306,19 @@ abstract class AuthCode {
 
 	/**
 	 * 拒绝已注册设备用于注册或绑定新设备。
+	 * 邮箱占用与 UserService::validateEmail() 保持同一 422、字段错误与文案口径，避免同一错误码在两条路径返回不同状态。
 	 * @param ?array<string, mixed> $user 设备已绑定用户行
-	 * @return void 已绑定抛 ServiceException
+	 * @return void 已绑定抛 422 ServiceException
 	 */
 	private function rejectBoundDevice( ?array $user ): void {
 		if ( $user === null ) {
 			return;
 		}
-		$errorCode = $this->channel === AuthCodePolicy::EMAIL ? 'user_email_exists' : 'phone_registered';
-		throw new ServiceException( $errorCode, __( 'Device is already registered', 'wkr' ) );
+		$isEmail   = $this->channel === AuthCodePolicy::EMAIL;
+		$errorCode = $isEmail ? 'user_email_exists' : 'phone_registered';
+		$message   = $isEmail ? __( 'User email already exists', 'wkr' ) : __( 'Device is already registered', 'wkr' );
+		$field     = $isEmail ? 'user_email' : 'phone';
+		throw new ServiceException( $errorCode, $message, 422, array( $field => $message ) );
 	}
 
 	/**
@@ -418,7 +422,7 @@ abstract class AuthCode {
 	 * 投递失败时恢复投递前的验证码记录，失败不留有效新码、复用旧码不失效。
 	 * @param ?array<string, mixed> $previous 投递前的历史记录，null 表示首次发码
 	 * @param string                $code     本次未投递成功的验证码
-	 * @return void 无返回值
+	 * @return void
 	 */
 	private function restoreCode( ?array $previous, string $code ): void {
 		$auths = new WndAuths();

@@ -316,8 +316,9 @@ test( '发码接口校验场景、通道配置与设备格式，拦截过频与�
 		'device_type' => 'email',
 		'device'      => 'alice@example.com',
 	) );
-	assertSame( 400, $exists['status'] );
+	assertSame( 422, $exists['status'] );
 	assertSame( 'user_email_exists', $exists['error']['code'] );
+	assertSame( '该邮箱已被注册', $exists['error']['errors']['user_email'] );
 
 	$missing = accountRecoveryDispatch( $database, '/api/action/auth/send-code', 'POST', null, array(
 		'type'        => 'reset_password',
@@ -844,8 +845,9 @@ test( '邮箱地址归一化小写，已登录发码须与账户绑定一致', f
 		'device_type' => 'email',
 		'device'      => 'ALICE@EXAMPLE.COM',
 	) );
-	assertSame( 400, $duplicate['status'] );
+	assertSame( 422, $duplicate['status'] );
 	assertSame( 'user_email_exists', $duplicate['error']['code'] );
+	assertSame( '该邮箱已被注册', $duplicate['error']['errors']['user_email'] );
 
 	// 已登录用户不能借他人邮箱发找回码。
 	$other = accountRecoveryDispatch( $database, '/api/action/auth/send-code', 'POST', 7, array(
@@ -1020,8 +1022,9 @@ test( '绑定场景发码跳过当前账户归属核对，拒绝已注册设备�
 		'device_type' => 'email',
 		'device'      => 'alice@example.com',
 	) );
-	assertSame( 400, $bound['status'] );
+	assertSame( 422, $bound['status'] );
 	assertSame( 'user_email_exists', $bound['error']['code'] );
+	assertSame( '该邮箱已被注册', $bound['error']['errors']['user_email'] );
 } );
 
 test( '首次绑定邮箱免当前密码，验码后写入权威绑定并消费验证码', function (): void {
@@ -1055,8 +1058,9 @@ test( '首次绑定邮箱免当前密码，验码后写入权威绑定并消费�
 		'auth_code'   => '445566',
 		'password'    => 'unboundpass',
 	) );
-	assertSame( 400, $replay['status'] );
+	assertSame( 422, $replay['status'] );
 	assertSame( 'user_email_exists', $replay['error']['code'] );
+	assertSame( '该邮箱已被注册', $replay['error']['errors']['user_email'] );
 } );
 
 test( '更换绑定邮箱须校验当前密码，成功后旧邮箱解绑', function (): void {

@@ -12,8 +12,8 @@ use App\Service\UserService;
  * POST /api/action/admin/insert-user
  *
  * 新建用户：请求体 { user: { user_login, user_email, display_name, password, role, meta } }。
- * 权限由管理员动作基类裁决；validate 校验必填、邮箱格式与角色声明，
- * 登录名与邮箱唯一性由 UserService 写入时裁决，execute 只转交并转换错误码。
+ * 权限由管理员动作基类裁决；validate 校验必填与角色声明，
+ * 邮箱格式、登录名与邮箱唯一性由 UserService 写入时裁决，execute 只转交并转换错误码。
  */
 final class InsertUser extends ActionApiUserAdmin {
 	/** @var array<int, string> 可选核心列与凭据字段，登录名与角色单独处理 */
@@ -25,7 +25,7 @@ final class InsertUser extends ActionApiUserAdmin {
 	/**
 	 * 解析并校验用户字段，写入属性。
 	 * @param Request $request 当前请求
-	 * @return void 无返回值，字段不合法抛 400 / 422
+	 * @return void 字段不合法抛 400 / 422
 	 */
 	#[\Override]
 	protected function parseData( Request $request ): void {

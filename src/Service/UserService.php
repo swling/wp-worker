@@ -307,7 +307,7 @@ final class UserService extends AbstractService {
 	 *
 	 * @param int $userId 用户 ID
 	 * @param string $role 角色名
-	 * @return void 无返回值
+	 * @return void
 	 */
 	private function writeRole( int $userId, string $role ): void {
 		global $wpdb;
@@ -321,7 +321,7 @@ final class UserService extends AbstractService {
 	 *
 	 * @param int   $userId 用户 ID
 	 * @param mixed $meta   键到值的映射
-	 * @return void 无返回值
+	 * @return void
 	 */
 	private function writeMeta( int $userId, mixed $meta ): void {
 		if ( ! is_array( $meta ) ) {

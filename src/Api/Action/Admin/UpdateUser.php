@@ -14,8 +14,8 @@ use App\Verification\AuthCodePolicy;
  * POST /api/action/admin/update-user
  *
  * 更新用户：请求体 { user: { ID, user_email, display_name, password, role, meta } }。
- * 权限由管理员动作基类裁决；validate 校验必填、邮箱格式与角色声明，
- * 目标存在性、邮箱与角色由 UserService 写入时裁决；改邮箱时由 execute 编排
+ * 权限由管理员动作基类裁决；validate 校验必填与角色声明，
+ * 目标存在性、邮箱格式、唯一性与角色由 UserService 写入时裁决；改邮箱时由 execute 编排
  * DeviceBinding 同步 wnd_auths 绑定行。登录名不可改。
  */
 final class UpdateUser extends ActionApiUserAdmin {
@@ -31,7 +31,7 @@ final class UpdateUser extends ActionApiUserAdmin {
 	/**
 	 * 解析并校验用户字段，写入属性。
 	 * @param Request $request 当前请求
-	 * @return void 无返回值，字段不合法抛 400 / 422
+	 * @return void 字段不合法抛 400 / 422
 	 */
 	#[\Override]
 	protected function parseData( Request $request ): void {

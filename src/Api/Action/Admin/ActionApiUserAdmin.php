@@ -13,8 +13,8 @@ use App\Service\UserFields;
  * 用户管理写动作基类：只承载用户管理动作共用的 user 请求分区与字段读取。
  *
  * 与 App\Api\ActionApiUser（投稿用户动作）不同，这里管理的是用户实体，统一要求管理员。
- * 管理员身份由 ActionApiAdmin 裁决；存在性与唯一性由 UserService 在写入时裁决，
- * 邮箱格式与角色声明由本基类的字段读取方法裁决。
+ * 管理员身份由 ActionApiAdmin 裁决；存在性、唯一性与邮箱格式由 UserService 在写入时裁决，
+ * 邮箱归一化与角色声明由本基类的字段读取方法裁决。
  */
 abstract class ActionApiUserAdmin extends ActionApiAdmin {
 	/** 已解析的 user 分区，一次请求内复用。 */
@@ -60,19 +60,14 @@ abstract class ActionApiUserAdmin extends ActionApiAdmin {
 	}
 
 	/**
-	 * 取用户邮箱，格式非法返回 422；唯一性由 UserService 裁决。
+	 * 取用户邮箱并归一化，格式、列宽与唯一性统一由 UserService 裁决。
 	 *
 	 * @param array<string, mixed> $fields user 分区
 	 * @return string 供写库与绑定同步使用的小写邮箱，未填写返回空串
 	 */
 	protected function getEmailField( array $fields ): string {
 		// 在字段解析阶段转小写，与 wnd_auths 绑定键及 users.user_email 取同一口径，避免大写邮箱产生重复绑定行。
-		$email = UserFields::normalizeEmail( $this->getTextField( $fields, 'user_email' ) );
-		if ( $email !== '' && ( strlen( $email ) > UserFields::EMAIL_MAX_LENGTH || filter_var( $email, FILTER_VALIDATE_EMAIL ) === false ) ) {
-			throw HttpException::validationError( array( 'user_email' => 'Invalid email' ) );
-		}
-
-		return $email;
+		return UserFields::normalizeEmail( $this->getTextField( $fields, 'user_email' ) );
 	}
 
 	/**

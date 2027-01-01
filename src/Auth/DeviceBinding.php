@@ -221,7 +221,7 @@ final class DeviceBinding {
 	 * wnd_auths 以 (type, identifier) 唯一，残留会阻止同一邮箱、手机或第三方账号重新注册。
 	 *
 	 * @param int $userId 待删除用户的 ID，按 user_id 定位该用户的全部绑定行
-	 * @return void 无返回值
+	 * @return void
 	 */
 	public static function deleteUserBindings( int $userId ): void {
 		( new WndAuths() )->delete( array( 'user_id' => $userId ) );
