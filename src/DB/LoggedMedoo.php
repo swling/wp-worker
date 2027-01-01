@@ -4,10 +4,13 @@ declare( strict_types=1 );
 namespace App\DB;
 
 use App\Logging\Logger;
+use Closure;
 use Medoo\Medoo;
 use PDO;
 use PDOException;
 use PDOStatement;
+use RuntimeException;
+use Throwable;
 
 /**
  * 支持请求级统计与断线重连的 Medoo 连接。
@@ -20,6 +23,9 @@ use PDOStatement;
 final class LoggedMedoo extends Medoo {
 	/** @var array<string, mixed> 原始构造参数，重连时复用 */
 	private array $connectionOptions = array();
+
+	/** @var int 事务嵌套深度；worker 常驻下每轮事务结束必须回到 0，避免连接串态 */
+	private int $transactionDepth = 0;
 
 	/**
 	 * @param array<string, mixed> $options
@@ -47,6 +53,11 @@ final class LoggedMedoo extends Medoo {
 		try {
 			return parent::exec( $statement, $map, $callback );
 		} catch ( PDOException $e ) {
+			// 事务内禁止重连：重建 PDO 会丢掉事务边界，重试读也可能读到事务外状态。
+			if ( $this->inTransaction() ) {
+				throw $e;
+			}
+
 			// 断连只说明客户端没收到结果，不能证明 SQL 未执行；只有无副作用的查询才重试。
 			if ( ! static::isConnectionLost( $e ) || ! static::isReadOnly( $statement ) ) {
 				throw $e;
@@ -94,6 +105,53 @@ final class LoggedMedoo extends Medoo {
 
 		return str_contains( $message, 'server has gone away' )
 			|| str_contains( $message, 'lost connection' );
+	}
+
+	/**
+	 * 在事务中执行一组写入：最外层开启并负责提交或回滚，内层直接加入外层事务。
+	 * 任一异常都回滚最外层事务并原样重抛；worker 常驻下深度在 finally 归零。
+	 *
+	 * @param Closure $action 原子执行的写操作
+	 * @return mixed 闭包返回值，供调用方取主键或受影响行数
+	 * @throws RuntimeException 连接未初始化时中断
+	 */
+	public function transaction( Closure $action ): mixed {
+		if ( $this->inTransaction() ) {
+			return $action();
+		}
+
+		if ( ! $this->pdo instanceof PDO ) {
+			throw new RuntimeException( 'Database connection is not initialized' );
+		}
+
+		$this->pdo->beginTransaction();
+		++$this->transactionDepth;
+
+		try {
+			$result = $action();
+			$this->pdo->commit();
+
+			return $result;
+		} catch ( Throwable $e ) {
+			try {
+				if ( $this->pdo->inTransaction() ) {
+					$this->pdo->rollBack();
+				}
+			} catch ( Throwable ) {
+				// 回滚失败不掩盖原始异常，连接异常留给后续查询按断连策略处理。
+			}
+			throw $e;
+		} finally {
+			$this->transactionDepth = 0;
+		}
+	}
+
+	/**
+	 * 当前连接是否处于本类开启的事务中，用于禁止事务内重连。
+	 * @return bool true 表示正在事务内
+	 */
+	public function inTransaction(): bool {
+		return $this->transactionDepth > 0;
 	}
 
 	/**

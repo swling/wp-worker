@@ -8,6 +8,7 @@ use App\DB\Table\Posts;
 use App\DB\Table\TermRelationships;
 use App\DB\Table\TermTaxonomy;
 use App\Service\ServiceException;
+use Closure;
 use InvalidArgumentException;
 use RuntimeException;
 use function __;
@@ -31,32 +32,35 @@ final class PostService extends AbstractService {
 	 * @return int 新文章 ID
 	 */
 	public function create( PostWriteData $data ): int {
-		// 补默认值后校验必填项，标题为空直接拒绝。
-		$postData = $this->normalizePostData( $data, true );
-		if ( ( $postData['post_title'] ?? '' ) === '' ) {
-			throw new InvalidArgumentException( 'post_title is required' );
-		}
+		// 主表、meta 与 term 在同一事务里写，附属数据失败时一并回滚主表。
+		return $this->runInTransaction( function () use ( $data ): int {
+			// 补默认值后校验必填项，标题为空直接拒绝。
+			$postData = $this->normalizePostData( $data, true );
+			if ( ( $postData['post_title'] ?? '' ) === '' ) {
+				throw new InvalidArgumentException( 'post_title is required' );
+			}
 
-		// 用提交名或标题做 slug，再按类型与父级去重。
-		$slug = $this->sanitizeSlug( $postData['post_name'] ?? $postData['post_title'] );
-		if ( $slug === '' ) {
-			$slug = uniqid();
-		}
-		$postType = (string) ( $postData['post_type'] ?? 'post' );
-		$parent   = (int) ( $postData['post_parent'] ?? 0 );
-		$postData['post_name'] = $this->buildUniquePostSlug( $slug, $postType, $parent, 0 );
+			// 用提交名或标题做 slug，再按类型与父级去重。
+			$slug = $this->sanitizeSlug( $postData['post_name'] ?? $postData['post_title'] );
+			if ( $slug === '' ) {
+				$slug = uniqid();
+			}
+			$postType = (string) ( $postData['post_type'] ?? 'post' );
+			$parent   = (int) ( $postData['post_parent'] ?? 0 );
+			$postData['post_name'] = $this->buildUniquePostSlug( $slug, $postType, $parent, 0 );
 
-		// 主表落库失败即终止，避免留下没有正文的孤儿附属数据。
-		$postId = ( new Posts() )->insert( $postData );
-		if ( $postId <= 0 ) {
-			throw new RuntimeException( 'Failed to insert post' );
-		}
+			// 主表落库失败即终止，避免留下没有正文的孤儿附属数据。
+			$postId = ( new Posts() )->insert( $postData );
+			if ( $postId <= 0 ) {
+				throw new RuntimeException( 'Failed to insert post' );
+			}
 
-		// 主表成功后再写附属数据；null 分区跳过、term 分区按名称或 ID 解析。
-		$this->writeMeta( $postId, $data->meta );
-		$this->writeTerms( $postId, $data );
+			// 主表成功后再写附属数据；null 分区跳过、term 分区按名称或 ID 解析。
+			$this->writeMeta( $postId, $data->meta );
+			$this->writeTerms( $postId, $data );
 
-		return $postId;
+			return $postId;
+		} );
 	}
 
 	/**
@@ -71,70 +75,73 @@ final class PostService extends AbstractService {
 	 * @return int 草稿文章 ID
 	 */
 	public function getDraft( int $userId, string $postType ): int {
-		$posts = new Posts();
+		// 查草稿、接管归属、清 meta 与新建在同一事务里，任一步失败都不留半接管状态。
+		return $this->runInTransaction( function () use ( $userId, $postType ): int {
+			$posts = new Posts();
 
-		// 策略一：复用当前用户最早的 auto-draft，只重置标题。
-		$own = $posts->select(
-			array(
-				'post_status' => 'auto-draft',
-				'post_type'   => $postType,
-				'post_author' => $userId,
-				'ORDER'       => array( 'ID' => 'ASC' ),
-				'LIMIT'       => 1,
-			),
-			array( 'ID' )
-		);
-
-		if ( $own !== array() ) {
-			$postId = (int) $own[0]['ID'];
-			$posts->update( array( 'post_title' => 'Auto-draft', 'post_author' => $userId ), array( 'ID' => $postId ) );
-
-			return $postId;
-		}
-
-		// 策略二：接管他人超过一天未编辑的草稿，改归属并清空其全部 meta。
-		$cutoff = date( 'Y-m-d H:i:s', time() - 86400 );
-		$stale = $posts->select(
-			array(
-				'post_status'      => 'auto-draft',
-				'post_type'        => $postType,
-				'post_modified[<]' => $cutoff,
-				'ORDER'            => array( 'ID' => 'ASC' ),
-				'LIMIT'            => 1,
-			),
-			array( 'ID' )
-		);
-
-		if ( $stale !== array() ) {
-			$postId = (int) $stale[0]['ID'];
-			$posts->update( array( 'post_title' => 'Auto-draft', 'post_author' => $userId ), array( 'ID' => $postId ) );
-
-			// 复用这篇 auto-draft 前清掉它的全部 meta，一次按 post_id 批量删除。
-			( new PostMeta() )->delete( array( 'post_id' => $postId ) );
-
-			return $postId;
-		}
-
-		// 策略三：全站无可用草稿，新建一篇 auto-draft。
-		$postData = $this->normalizePostData(
-			PostWriteData::createFromFields(
+			// 策略一：复用当前用户最早的 auto-draft，只重置标题。
+			$own = $posts->select(
 				array(
-					'post_title'  => 'Auto-draft',
+					'post_status' => 'auto-draft',
 					'post_type'   => $postType,
 					'post_author' => $userId,
-					'post_status' => 'auto-draft',
-				)
-			),
-			true
-		);
-		$postData['post_name'] = $this->buildUniquePostSlug( uniqid(), $postType, 0, 0 );
+					'ORDER'       => array( 'ID' => 'ASC' ),
+					'LIMIT'       => 1,
+				),
+				array( 'ID' )
+			);
 
-		$postId = $posts->insert( $postData );
-		if ( $postId <= 0 ) {
-			throw new RuntimeException( 'Failed to insert post' );
-		}
+			if ( $own !== array() ) {
+				$postId = (int) $own[0]['ID'];
+				$posts->update( array( 'post_title' => 'Auto-draft', 'post_author' => $userId ), array( 'ID' => $postId ) );
 
-		return $postId;
+				return $postId;
+			}
+
+			// 策略二：接管他人超过一天未编辑的草稿，改归属并清空其全部 meta。
+			$cutoff = date( 'Y-m-d H:i:s', time() - 86400 );
+			$stale = $posts->select(
+				array(
+					'post_status'      => 'auto-draft',
+					'post_type'        => $postType,
+					'post_modified[<]' => $cutoff,
+					'ORDER'            => array( 'ID' => 'ASC' ),
+					'LIMIT'            => 1,
+				),
+				array( 'ID' )
+			);
+
+			if ( $stale !== array() ) {
+				$postId = (int) $stale[0]['ID'];
+				$posts->update( array( 'post_title' => 'Auto-draft', 'post_author' => $userId ), array( 'ID' => $postId ) );
+
+				// 复用这篇 auto-draft 前清掉它的全部 meta，一次按 post_id 批量删除。
+				( new PostMeta() )->delete( array( 'post_id' => $postId ) );
+
+				return $postId;
+			}
+
+			// 策略三：全站无可用草稿，新建一篇 auto-draft。
+			$postData = $this->normalizePostData(
+				PostWriteData::createFromFields(
+					array(
+						'post_title'  => 'Auto-draft',
+						'post_type'   => $postType,
+						'post_author' => $userId,
+						'post_status' => 'auto-draft',
+					)
+				),
+				true
+			);
+			$postData['post_name'] = $this->buildUniquePostSlug( uniqid(), $postType, 0, 0 );
+
+			$postId = $posts->insert( $postData );
+			if ( $postId <= 0 ) {
+				throw new RuntimeException( 'Failed to insert post' );
+			}
+
+			return $postId;
+		} );
 	}
 
 	/**
@@ -147,44 +154,47 @@ final class PostService extends AbstractService {
 	 * @return int posts 表受影响行数
 	 */
 	public function update( int $postId, PostWriteData $data, ?array $existing = null ): int {
-		// 原文可由调用方带入复用，缺省时自查，避免同一请求重复查询。
-		$posts    = new Posts();
-		$existing ??= $posts->get( $postId );
-		if ( $existing === null ) {
-			throw new ServiceException( 'post_not_found', __( 'Post not found', 'wkr' ) );
-		}
-
-		// 有核心列更新时补修改时间，slug 变更后按类型与父级重新去重。
-		$postData = $this->normalizePostData( $data, false );
-		if ( $postData !== array() ) {
-			if ( ! array_key_exists( 'post_modified', $postData ) ) {
-				$postData['post_modified'] = date( 'Y-m-d H:i:s' );
+		// 主表与 meta / term 在同一事务里写，附属数据失败时一并回滚主表。
+		return $this->runInTransaction( function () use ( $postId, $data, $existing ): int {
+			// 原文可由调用方带入复用，缺省时自查，避免同一请求重复查询。
+			$posts    = new Posts();
+			$existing ??= $posts->get( $postId );
+			if ( $existing === null ) {
+				throw new ServiceException( 'post_not_found', __( 'Post not found', 'wkr' ) );
 			}
-			if ( ! array_key_exists( 'post_modified_gmt', $postData ) ) {
-				$postData['post_modified_gmt'] = gmdate( 'Y-m-d H:i:s' );
+
+			// 有核心列更新时补修改时间，slug 变更后按类型与父级重新去重。
+			$postData = $this->normalizePostData( $data, false );
+			if ( $postData !== array() ) {
+				if ( ! array_key_exists( 'post_modified', $postData ) ) {
+					$postData['post_modified'] = date( 'Y-m-d H:i:s' );
+				}
+				if ( ! array_key_exists( 'post_modified_gmt', $postData ) ) {
+					$postData['post_modified_gmt'] = gmdate( 'Y-m-d H:i:s' );
+				}
 			}
-		}
-		if ( array_key_exists( 'post_name', $postData ) ) {
-			$slug = $this->sanitizeSlug( $postData['post_name'] );
-			if ( $slug !== '' ) {
-				$postType = (string) ( $postData['post_type'] ?? $existing['post_type'] );
-				$parent   = (int) ( $postData['post_parent'] ?? $existing['post_parent'] );
-				$postData['post_name'] = $this->buildUniquePostSlug( $slug, $postType, $parent, $postId );
+			if ( array_key_exists( 'post_name', $postData ) ) {
+				$slug = $this->sanitizeSlug( $postData['post_name'] );
+				if ( $slug !== '' ) {
+					$postType = (string) ( $postData['post_type'] ?? $existing['post_type'] );
+					$parent   = (int) ( $postData['post_parent'] ?? $existing['post_parent'] );
+					$postData['post_name'] = $this->buildUniquePostSlug( $slug, $postType, $parent, $postId );
+				}
 			}
-		}
 
-		// 核心列落库，无列变更时不碰主表。
-		$affected = $postData === array() ? 0 : $posts->update( $postData, array( 'ID' => $postId ) );
+			// 核心列落库，无列变更时不碰主表。
+			$affected = $postData === array() ? 0 : $posts->update( $postData, array( 'ID' => $postId ) );
 
-		// 附属数据按分区独立处理，null 表示本次不动。
-		if ( $data->meta !== null ) {
-			$this->writeMeta( $postId, $data->meta );
-		}
-		if ( $data->termIds !== null || $data->terms !== null ) {
-			$this->writeTerms( $postId, $data );
-		}
+			// 附属数据按分区独立处理，null 表示本次不动。
+			if ( $data->meta !== null ) {
+				$this->writeMeta( $postId, $data->meta );
+			}
+			if ( $data->termIds !== null || $data->terms !== null ) {
+				$this->writeTerms( $postId, $data );
+			}
 
-		return $affected;
+			return $affected;
+		} );
 	}
 
 	/**
@@ -194,18 +204,21 @@ final class PostService extends AbstractService {
 	 * @return int 删除的文章行数
 	 */
 	public function delete( int $postId ): int {
-		$posts = new Posts();
-		if ( $posts->get( $postId ) === null ) {
-			throw new ServiceException( 'post_not_found', __( 'Post not found', 'wkr' ) );
-		}
+		// 主表与 meta / term 清理在同一事务里，中途失败不留已删主表、残留关联的半成品。
+		return $this->runInTransaction( function () use ( $postId ): int {
+			$posts = new Posts();
+			if ( $posts->get( $postId ) === null ) {
+				throw new ServiceException( 'post_not_found', __( 'Post not found', 'wkr' ) );
+			}
 
-		// 先记下关联 ID，再清 meta 与关联，最后按旧 ID 刷新 term 计数。
-		$termTaxonomyIds = $this->getTermTaxonomyIds( $postId );
-		( new PostMeta() )->delete( array( 'post_id' => $postId ) );
-		( new TermRelationships() )->deleteByObject( $postId );
-		$this->refreshTermCounts( $termTaxonomyIds );
+			// 先记下关联 ID，再清 meta 与关联，最后按旧 ID 刷新 term 计数。
+			$termTaxonomyIds = $this->getTermTaxonomyIds( $postId );
+			( new PostMeta() )->delete( array( 'post_id' => $postId ) );
+			( new TermRelationships() )->deleteByObject( $postId );
+			$this->refreshTermCounts( $termTaxonomyIds );
 
-		return $posts->delete( array( 'ID' => $postId ) );
+			return $posts->delete( array( 'ID' => $postId ) );
+		} );
 	}
 
 	/**
@@ -221,42 +234,45 @@ final class PostService extends AbstractService {
 	 * @return int revision ID
 	 */
 	public function saveRevision( int $sourcePostId, PostWriteData $data, ?array $existing = null ): int {
-		// 原文可由调用方带入复用，副本作者沿用原文以保持对象级权限判断一致。
-		$source = $existing ?? ( new Posts() )->get( $sourcePostId );
-		if ( $source === null ) {
-			throw new ServiceException( 'post_not_found', __( 'Post not found', 'wkr' ) );
-		}
+		// 查副本与写入在同一事务里，避免查到副本后写入失败留下半更新状态。
+		return $this->runInTransaction( function () use ( $sourcePostId, $data, $existing ): int {
+			// 原文可由调用方带入复用，副本作者沿用原文以保持对象级权限判断一致。
+			$source = $existing ?? ( new Posts() )->get( $sourcePostId );
+			if ( $source === null ) {
+				throw new ServiceException( 'post_not_found', __( 'Post not found', 'wkr' ) );
+			}
 
-		// 正文取提交值、缺省回落原文，状态固定 pending、父级指向原文。
-		$revisionFields = array(
-			'post_author'  => (int) $source['post_author'],
-			'post_title'   => $data->postTitle ?? $source['post_title'],
-			'post_content' => $data->postContent ?? $source['post_content'],
-			'post_excerpt' => $data->postExcerpt ?? $source['post_excerpt'],
-			'post_status'  => 'pending',
-			'post_parent'  => $sourcePostId,
-			'post_type'    => 'revision',
-			'post_name'    => uniqid(),
-		);
+			// 正文取提交值、缺省回落原文，状态固定 pending、父级指向原文。
+			$revisionFields = array(
+				'post_author'  => (int) $source['post_author'],
+				'post_title'   => $data->postTitle ?? $source['post_title'],
+				'post_content' => $data->postContent ?? $source['post_content'],
+				'post_excerpt' => $data->postExcerpt ?? $source['post_excerpt'],
+				'post_status'  => 'pending',
+				'post_parent'  => $sourcePostId,
+				'post_type'    => 'revision',
+				'post_name'    => uniqid(),
+			);
 
-		// 只有调用方确实带了分区才透传，避免 null 被 update() 当成清空指令。
-		if ( $data->meta !== null ) {
-			$revisionFields['meta'] = $data->meta;
-		}
-		if ( $data->terms !== null ) {
-			$revisionFields['terms'] = $data->terms;
-		}
-		$revisionData = PostWriteData::createFromFields( $revisionFields );
+			// 只有调用方确实带了分区才透传，避免 null 被 update() 当成清空指令。
+			if ( $data->meta !== null ) {
+				$revisionFields['meta'] = $data->meta;
+			}
+			if ( $data->terms !== null ) {
+				$revisionFields['terms'] = $data->terms;
+			}
+			$revisionData = PostWriteData::createFromFields( $revisionFields );
 
-		// 同原文只留一条 pending 副本：有则覆盖最新那条，无则新建。
-		$revisionId = $this->findLatestRevisionId( $sourcePostId );
-		if ( $revisionId > 0 ) {
-			$this->update( $revisionId, $revisionData );
+			// 同原文只留一条 pending 副本：有则覆盖最新那条，无则新建。
+			$revisionId = $this->findLatestRevisionId( $sourcePostId );
+			if ( $revisionId > 0 ) {
+				$this->update( $revisionId, $revisionData );
 
-			return $revisionId;
-		}
+				return $revisionId;
+			}
 
-		return $this->create( $revisionData );
+			return $this->create( $revisionData );
+		} );
 	}
 
 	/**
@@ -270,34 +286,37 @@ final class PostService extends AbstractService {
 	 * @return int 原文 ID
 	 */
 	public function restoreRevision( int $revisionId, string $status ): int {
-		// 先校验副本类型，再从 parent 定位原文并确认存在。
-		$revision = ( new Posts() )->get( $revisionId );
-		if ( $revision === null || (string) $revision['post_type'] !== 'revision' ) {
-			throw new ServiceException( 'revision_not_found', __( 'Revision not found', 'wkr' ) );
-		}
+		// 恢复原文与删除副本在同一事务里，避免恢复成功但副本残留导致重复审核。
+		return $this->runInTransaction( function () use ( $revisionId, $status ): int {
+			// 先校验副本类型，再从 parent 定位原文并确认存在。
+			$revision = ( new Posts() )->get( $revisionId );
+			if ( $revision === null || (string) $revision['post_type'] !== 'revision' ) {
+				throw new ServiceException( 'revision_not_found', __( 'Revision not found', 'wkr' ) );
+			}
 
-		$sourcePostId = (int) $revision['post_parent'];
-		$source       = ( new Posts() )->get( $sourcePostId );
-		if ( $source === null ) {
-			throw new ServiceException( 'post_not_found', __( 'Post not found', 'wkr' ) );
-		}
+			$sourcePostId = (int) $revision['post_parent'];
+			$source       = ( new Posts() )->get( $sourcePostId );
+			if ( $source === null ) {
+				throw new ServiceException( 'post_not_found', __( 'Post not found', 'wkr' ) );
+			}
 
-		// 正文、meta、分类整组取自副本，状态由调用方指定。
-		$data = PostWriteData::createFromFields(
-			array(
-				'post_title'        => $revision['post_title'],
-				'post_content'      => $revision['post_content'],
-				'post_excerpt'      => $revision['post_excerpt'],
-				'post_status'       => $status,
-				'meta'              => $this->loadRevisionMeta( $revisionId ),
-				'term_ids'          => $this->getTermTaxonomyIds( $revisionId ),
-			)
-		);
-		// 恢复原文后删除副本，其 meta 与关联由 delete 一并清理。
-		$this->update( $sourcePostId, $data, $source );
-		$this->delete( $revisionId );
+			// 正文、meta、分类整组取自副本，状态由调用方指定。
+			$data = PostWriteData::createFromFields(
+				array(
+					'post_title'        => $revision['post_title'],
+					'post_content'      => $revision['post_content'],
+					'post_excerpt'      => $revision['post_excerpt'],
+					'post_status'       => $status,
+					'meta'              => $this->loadRevisionMeta( $revisionId ),
+					'term_ids'          => $this->getTermTaxonomyIds( $revisionId ),
+				)
+			);
+			// 恢复原文后删除副本，其 meta 与关联由 delete 一并清理。
+			$this->update( $sourcePostId, $data, $source );
+			$this->delete( $revisionId );
 
-		return $sourcePostId;
+			return $sourcePostId;
+		} );
 	}
 
 	/**
@@ -337,6 +356,16 @@ final class PostService extends AbstractService {
 		}
 
 		return $meta;
+	}
+
+	/**
+	 * 经当前数据库连接执行事务，使主表与附属数据写入具备原子性；嵌套调用加入外层事务。
+	 *
+	 * @param Closure $action 原子执行的写操作
+	 * @return mixed 闭包返回值
+	 */
+	private function runInTransaction( Closure $action ): mixed {
+		return $GLOBALS['wpdb']->medoo()->transaction( $action );
 	}
 
 	/**

@@ -88,7 +88,7 @@ final class SocialLogin {
 		$db     = $GLOBALS['wpdb']->medoo();
 
 		try {
-			$db->action( function () use ( &$userId, $type, $openId, $options ): void {
+			$db->transaction( function () use ( &$userId, $type, $openId, $options ): void {
 				$userId = static::createUser(
 					(string) ( $options['display_name'] ?? '' ),
 					(string) ( $options['avatar_url'] ?? '' ),

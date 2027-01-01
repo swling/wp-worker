@@ -279,6 +279,8 @@ $this->connection = new LoggedMedoo(
 
 写操作不自动重试：2013 Lost connection 不能证明服务端尚未执行，重试 `UPDATE` / `INSERT` 可能造成重复写入，即使语句看起来幂等，也可能重复触发触发器或时间戳更新。写操作遇到断连时错误原样抛出，由调用方通过唯一键、事务或业务幂等设计处理。非断连的 SQL 错误同样原样抛出，不会被重连逻辑掩盖。
 
+事务内一律不重连：`LoggedMedoo::transaction()` 用嵌套深度标记事务，最外层负责提交或回滚、内层加入外层事务，深度在 `finally` 归零以免 worker 常驻串态；事务中的 `SELECT` 遇到断连也原样抛出，因为重建 PDO 会丢掉事务边界、重试读可能读到事务外状态。
+
 ### 3.6 响应的不可变性
 
 `Response` 保存 payload 数组，`withHeader()` 和 `withMeta()` 都返回新实例：
