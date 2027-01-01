@@ -12,6 +12,7 @@ use Closure;
 use InvalidArgumentException;
 use RuntimeException;
 use function __;
+use function delete_post_meta;
 use function maybe_unserialize;
 use function update_post_meta;
 
@@ -281,10 +282,11 @@ final class PostService extends AbstractService {
 	}
 
 	/**
-	 * 审核通过：把 revision 的正文、meta、分类恢复到原文，再删除 revision。
+	 * 审核通过：把 revision 的正文、meta、分类整组恢复到原文，再删除 revision。
 	 *
-	 * 对齐 wnd 的 Wnd_Post::restore_post_revision：正文、meta 与分类一并恢复；
-	 * 分类按 term_taxonomy_id 整组替换，删除副本时一并由 PostService::delete 清理关联。
+	 * 正文、meta 与分类均以副本为准：分类按 term_taxonomy_id 整组替换，meta
+	 * 先清掉原文上副本没有的键再写入副本的值（含 wnd_meta 等内部键，供恢复
+	 * 编辑副本期间新上传的附件归属），删除副本时其 meta 与关联由 delete 一并清理。
 	 *
 	 * @param int    $revisionId revision ID
 	 * @param string $status     恢复后原文状态
@@ -305,19 +307,21 @@ final class PostService extends AbstractService {
 				throw new ServiceException( 'post_not_found', __( 'Post not found', 'wkr' ) );
 			}
 
-			// 正文、meta、分类整组取自副本，状态由调用方指定。
+			// 正文与分类整组取自副本，状态由调用方指定。
 			$data = PostWriteData::createFromFields(
 				array(
-					'post_title'        => $revision['post_title'],
-					'post_content'      => $revision['post_content'],
-					'post_excerpt'      => $revision['post_excerpt'],
-					'post_status'       => $status,
-					'meta'              => $this->loadRevisionMeta( $revisionId ),
-					'term_ids'          => $this->getTermTaxonomyIds( $revisionId ),
+					'post_title'   => $revision['post_title'],
+					'post_content' => $revision['post_content'],
+					'post_excerpt' => $revision['post_excerpt'],
+					'post_status'  => $status,
+					'term_ids'     => $this->getTermTaxonomyIds( $revisionId ),
 				)
 			);
-			// 恢复原文后删除副本，其 meta 与关联由 delete 一并清理。
+			// meta 走整组替换而非 update() 的增量写入，与分类恢复语义对齐。
+			$revisionMeta = $this->loadPostMeta( $revisionId );
 			$this->update( $sourcePostId, $data, $source );
+			$this->replacePostMeta( $sourcePostId, $revisionMeta );
+			// 恢复原文后删除副本，其 meta 与关联由 delete 一并清理。
 			$this->delete( $revisionId );
 
 			return $sourcePostId;
@@ -347,12 +351,12 @@ final class PostService extends AbstractService {
 	}
 
 	/**
-	 * 读取 revision 全部 meta。
-	 * @param int $revisionId revision ID
+	 * 读取文章全部 meta。
+	 * @param int $postId 文章 ID
 	 * @return array<string, mixed> meta 键到值的映射
 	 */
-	private function loadRevisionMeta( int $revisionId ): array {
-		$rows = ( new PostMeta() )->row->select( array( 'post_id' => $revisionId ), array( 'meta_key', 'meta_value' ) );
+	private function loadPostMeta( int $postId ): array {
+		$rows = ( new PostMeta() )->row->select( array( 'post_id' => $postId ), array( 'meta_key', 'meta_value' ) );
 
 		$meta = array();
 		foreach ( $rows as $row ) {
@@ -361,6 +365,29 @@ final class PostService extends AbstractService {
 		}
 
 		return $meta;
+	}
+
+	/**
+	 * 按副本快照整组替换文章 meta：清掉原文上副本没有的键，再写入副本的值。
+	 * 公开写接口的内部键保护在 writeMeta() 层，审核恢复走内部路径不做该过滤。
+	 *
+	 * @param int                  $postId 文章 ID
+	 * @param array<string, mixed> $meta   副本的 meta 快照
+	 * @return void 无返回值
+	 */
+	private function replacePostMeta( int $postId, array $meta ): void {
+		foreach ( array_keys( $this->loadPostMeta( $postId ) ) as $key ) {
+			$name = (string) $key;
+			if ( ! array_key_exists( $name, $meta ) ) {
+				delete_post_meta( $postId, $name );
+			}
+		}
+
+		foreach ( $meta as $key => $value ) {
+			if ( is_string( $key ) && $key !== '' ) {
+				update_post_meta( $postId, $key, $value );
+			}
+		}
 	}
 
 	/**

@@ -138,7 +138,7 @@ test( '编辑 revision 时的分类法归属按原文类型裁决', function ():
 	);
 	assertSame( 422, $wrong['status'], 'revision 沿用原文 post 的分类法绑定' );
 
-	// 内部服务写 protected meta 后，审核恢复副本也不得借 meta 分区覆盖原文内部键。
+	// 副本自身写入的内部键随审核恢复同步到原文。
 	wkr_update_post_meta( $revisionId, '_thumbnail_id', 777 );
 	$approved = postAction(
 		$database,
@@ -147,6 +147,6 @@ test( '编辑 revision 时的分类法归属按原文类型裁决', function ():
 		array( 'post' => array( 'ID' => (string) $revisionId, 'post_status' => 'publish' ) )
 	);
 	assertSame( 200, $approved['status'] );
-	assertSame( null, wkr_get_post_meta( 101, '_thumbnail_id' ), '恢复副本不覆盖原文内部 meta' );
+	assertSame( 777, wkr_get_post_meta( 101, '_thumbnail_id' ), '副本内部键随恢复同步' );
 	assertSame( 0, ( new PostService() )->findLatestRevisionId( 101 ) );
 } );
