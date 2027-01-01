@@ -414,7 +414,9 @@ final class PostService extends AbstractService {
 	}
 
 	/**
-	 * 写入文章 meta：其值由 Meta 表类负责序列化。
+	 * 写入文章 meta：其值由 Meta 表类负责序列化，跳过内部受保护键。
+	 * 编辑表单会原样回传读到的 wnd_meta 等内部行，这里忽略而非报错，
+	 * 避免覆盖由附件与缩略图服务维护的数据。
 	 *
 	 * @param int                  $postId 文章 ID
 	 * @param ?array<string, mixed> $meta   键到值的映射
@@ -426,7 +428,7 @@ final class PostService extends AbstractService {
 		}
 
 		foreach ( $meta as $key => $value ) {
-			if ( is_string( $key ) && $key !== '' ) {
+			if ( is_string( $key ) && ! PostWriteData::isProtectedMetaKey( $key ) ) {
 				update_post_meta( $postId, $key, $value );
 			}
 		}

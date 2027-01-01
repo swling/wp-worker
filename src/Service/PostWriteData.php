@@ -152,6 +152,18 @@ final class PostWriteData {
 	}
 
 	/**
+	 * 判断 meta 键是否为内部受保护键：下划线前缀或 wnd_meta 数组行。
+	 * 公开写接口只允许业务 meta，内部键由附件、缩略图等内部服务维护，
+	 * 对齐 WP is_protected_meta 的默认保护口径。
+	 *
+	 * @param string $key meta 键名
+	 * @return bool 受保护返回 true
+	 */
+	public static function isProtectedMetaKey( string $key ): bool {
+		return $key === 'wnd_meta' || ( $key !== '' && $key[0] === '_' );
+	}
+
+	/**
 	 * 取出分类参数：terms 与 term_ids 任一提供即视为本次要写关联。
 	 *
 	 * @return array{terms: ?array<string, array<int, int|string>>, termIds: ?array<int, int>}

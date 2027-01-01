@@ -7,6 +7,7 @@ use App\DB\Table\Posts;
 use App\Http\HttpException;
 use App\Http\Request;
 use App\Permission\PostPermissionController;
+use App\Schema\PostTypes;
 use App\Service\PostService;
 use App\Service\PostWriteData;
 use function __;
@@ -102,6 +103,12 @@ final class Insert extends ActionApiPost {
 		$this->term           = $partitions['term'];
 		$this->attachments    = $partitions['attachments'];
 		$this->deferRevision  = $id > 0 && $ppc->shouldDeferRevision( $this->post, $this->postData );
+
+		// term 分区归属按原文内容类型裁决：revision 的分类在审核通过后恢复到原文。
+		if ( is_array( $this->term ) && $this->term !== array() ) {
+			$partitionType = $id > 0 ? $this->resolvePartitionPostType( $this->post ) : (string) $this->postData['post_type'];
+			$this->guardTermTaxonomies( $partitionType );
+		}
 
 		// 更新 revision 自身时守卫 future：以请求原始状态为准，避免被下面的 pending 归一化掩盖。
 		if ( $id > 0 ) {
@@ -233,6 +240,42 @@ final class Insert extends ActionApiPost {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * 校验 term 分区的分类法是否绑定当前内容类型。
+	 * 匿名投稿与登录用户同样支持 term / meta 分区；内部受保护 meta 键由 Service 静默忽略。
+	 *
+	 * @param string $postType 归属判断所用的内容类型
+	 * @return void 无返回值，分类法不归属抛 422
+	 */
+	private function guardTermTaxonomies( string $postType ): void {
+		if ( ! is_array( $this->term ) || $this->term === array() ) {
+			return;
+		}
+
+		$allowed = PostTypes::getTaxonomiesFor( $postType );
+		foreach ( array_keys( $this->term ) as $taxonomy ) {
+			if ( ! in_array( (string) $taxonomy, $allowed, true ) ) {
+				throw HttpException::validationError( array( 'term' => sprintf( __( 'Taxonomy %s is not available for this post type', 'wkr' ), (string) $taxonomy ) ) );
+			}
+		}
+	}
+
+	/**
+	 * 取 term 分区归属判断所用的内容类型：revision 沿用原文的 post_type。
+	 *
+	 * @param array<string, mixed> $post 目标文章行
+	 * @return string 原文内容类型；原文缺失返回空串使分类法校验拒绝
+	 */
+	private function resolvePartitionPostType( array $post ): string {
+		if ( (string) $post['post_type'] !== 'revision' ) {
+			return (string) $post['post_type'];
+		}
+
+		$source = ( new Posts() )->get( (int) $post['post_parent'] );
+
+		return $source === null ? '' : (string) $source['post_type'];
 	}
 
 	/**
