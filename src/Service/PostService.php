@@ -40,14 +40,16 @@ final class PostService extends AbstractService {
 				throw new InvalidArgumentException( 'post_title is required' );
 			}
 
-			// 用提交名或标题做 slug，再按类型与父级去重。
-			$slug = $this->sanitizeSlug( $postData['post_name'] ?? $postData['post_title'] );
+			// 提交名与标题都清洗为空时才退化为随机串，其余情况沿用标题语义。
+			$slug = $this->sanitizeSlug( (string) ( $postData['post_name'] ?? '' ) );
+			if ( $slug === '' ) {
+				$slug = $this->sanitizeSlug( (string) $postData['post_title'] );
+			}
 			if ( $slug === '' ) {
 				$slug = uniqid();
 			}
 			$postType = (string) ( $postData['post_type'] ?? 'post' );
-			$parent   = (int) ( $postData['post_parent'] ?? 0 );
-			$postData['post_name'] = $this->buildUniquePostSlug( $slug, $postType, $parent, 0 );
+			$postData['post_name'] = $this->buildUniquePostSlug( $slug, $postType, 0 );
 
 			// 主表落库失败即终止，避免留下没有正文的孤儿附属数据。
 			$postId = ( new Posts() )->insert( $postData );
@@ -133,7 +135,7 @@ final class PostService extends AbstractService {
 				),
 				true
 			);
-			$postData['post_name'] = $this->buildUniquePostSlug( uniqid(), $postType, 0, 0 );
+			$postData['post_name'] = $this->buildUniquePostSlug( uniqid(), $postType, 0 );
 
 			$postId = $posts->insert( $postData );
 			if ( $postId <= 0 ) {
@@ -163,22 +165,25 @@ final class PostService extends AbstractService {
 				throw new ServiceException( 'post_not_found', __( 'Post not found', 'wkr' ) );
 			}
 
-			// 有核心列更新时补修改时间，slug 变更后按类型与父级重新去重。
+			// 空 slug 不覆盖已有值，避免 post_name 形态的内容失去详情链接。
 			$postData = $this->normalizePostData( $data, false );
+			if ( array_key_exists( 'post_name', $postData ) ) {
+				$slug = $this->sanitizeSlug( (string) $postData['post_name'] );
+				if ( $slug === '' ) {
+					unset( $postData['post_name'] );
+				} else {
+					$postType = (string) ( $postData['post_type'] ?? $existing['post_type'] );
+					$postData['post_name'] = $this->buildUniquePostSlug( $slug, $postType, $postId );
+				}
+			}
+
+			// 有核心列更新时补修改时间，放在清洗之后以免空 slug 单独触发主表写入。
 			if ( $postData !== array() ) {
 				if ( ! array_key_exists( 'post_modified', $postData ) ) {
 					$postData['post_modified'] = date( 'Y-m-d H:i:s' );
 				}
 				if ( ! array_key_exists( 'post_modified_gmt', $postData ) ) {
 					$postData['post_modified_gmt'] = gmdate( 'Y-m-d H:i:s' );
-				}
-			}
-			if ( array_key_exists( 'post_name', $postData ) ) {
-				$slug = $this->sanitizeSlug( $postData['post_name'] );
-				if ( $slug !== '' ) {
-					$postType = (string) ( $postData['post_type'] ?? $existing['post_type'] );
-					$parent   = (int) ( $postData['post_parent'] ?? $existing['post_parent'] );
-					$postData['post_name'] = $this->buildUniquePostSlug( $slug, $postType, $parent, $postId );
 				}
 			}
 
@@ -468,26 +473,23 @@ final class PostService extends AbstractService {
 	}
 
 	/**
-	 * 按同一类型与父级生成未被占用的 slug，冲突时追加递增后缀。
+	 * 按内容类型生成未被占用的 slug，冲突时追加递增后缀，不因父级不同而放行重复 slug。
+	 * 命名空间与详情路由的 post_type + post_name 查询、行缓存身份键保持一致。
 	 *
 	 * @param string $slug      清洗后的 slug
-	 * @param string $postType  内容类型
-	 * @param int    $parent    父文章 ID
-	 * @param int    $excludeId 排除的文章 ID，新建时为 0
+	 * @param string $postType  决定详情 URL 第一段与查询命名空间的内容类型
+	 * @param int    $excludeId 排除的文章 ID，新建时为 0，用于更新时保留自身 slug
 	 * @return string 唯一化后的 slug
 	 */
-	private function buildUniquePostSlug( string $slug, string $postType, int $parent, int $excludeId ): string {
+	private function buildUniquePostSlug( string $slug, string $postType, int $excludeId ): string {
 		if ( $slug === '' ) {
 			return '';
 		}
 
-		$candidate = $slug;
+		$candidate = static::truncateSlug( $slug, 200 );
 		$suffix    = 2;
-		while ( $suffix < 100 ) {
-			if ( ! $this->postSlugExists( $candidate, $postType, $parent, $excludeId ) ) {
-				return $candidate;
-			}
-			$candidate = $slug . '-' . $suffix;
+		while ( $this->postSlugExists( $candidate, $postType, $excludeId ) ) {
+			$candidate = static::truncateSlug( $slug, 200 - ( strlen( (string) $suffix ) + 1 ) ) . '-' . $suffix;
 			++$suffix;
 		}
 
@@ -495,19 +497,32 @@ final class PostService extends AbstractService {
 	}
 
 	/**
-	 * 查询同类型、同父级下是否存在指定 slug。
+	 * 按字符截断 slug，避免追加后缀后超出 post_name 的 varchar(200) 列宽。
+	 *
+	 * @param string $slug      清洗后的合法 UTF-8 slug
+	 * @param int    $maxLength 允许保留的字符数
+	 * @return string 截断后的 slug，未超长时原样返回
+	 */
+	private static function truncateSlug( string $slug, int $maxLength ): string {
+		if ( preg_match( '/^.{' . $maxLength . '}/us', $slug, $matches ) === 1 ) {
+			return $matches[0];
+		}
+
+		return $slug;
+	}
+
+	/**
+	 * 查询同内容类型下是否存在指定 slug；详情页路由只按类型与 slug 定位，不含父级。
 	 *
 	 * @param string $slug      待检查的 slug
-	 * @param string $postType  内容类型
-	 * @param int    $parent    父文章 ID
+	 * @param string $postType  限定查询命名空间的内容类型
 	 * @param int    $excludeId 排除的文章 ID，0 表示不排除
 	 * @return bool 已被占用返回 true
 	 */
-	private function postSlugExists( string $slug, string $postType, int $parent, int $excludeId ): bool {
+	private function postSlugExists( string $slug, string $postType, int $excludeId ): bool {
 		$where = array(
-			'post_name'   => $slug,
-			'post_type'   => $postType,
-			'post_parent' => $parent,
+			'post_name' => $slug,
+			'post_type' => $postType,
 		);
 		if ( $excludeId > 0 ) {
 			$where['ID[!]'] = $excludeId;
