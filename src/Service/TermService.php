@@ -8,9 +8,10 @@ use App\DB\Table\TermRelationships;
 use App\DB\Table\Terms;
 use App\DB\Table\TermTaxonomy;
 use App\Schema\Taxonomies;
+use App\Service\ServiceException;
 use Closure;
-use InvalidArgumentException;
 use RuntimeException;
+use function __;
 
 /**
  * 分类项写入服务：term 行与 term_taxonomy 行一次建立，删除时清理关联与 termmeta。
@@ -36,7 +37,7 @@ final class TermService extends AbstractService {
 			// 清洗入参，taxonomy 必填且已声明，name 必填且受列宽约束。
 			$taxonomy = $this->normalizeText( $data['taxonomy'] ?? '' );
 			if ( $taxonomy === '' ) {
-				throw new InvalidArgumentException( 'taxonomy is required' );
+				throw $this->fieldValidationError( 'taxonomy', __( 'Taxonomy is required', 'wkr' ) );
 			}
 			$this->requireDeclaredTaxonomy( $taxonomy );
 
@@ -60,7 +61,8 @@ final class TermService extends AbstractService {
 			if ( $nameMatch !== null ) {
 				$slugTaken = $slug !== '' && ( new Terms() )->getBySlug( $taxonomy, $slug ) !== null;
 				if ( ! $slugProvided || (string) $nameMatch['slug'] === $slug || $slugTaken ) {
-					throw new InvalidArgumentException( 'term already exists' );
+					$message = __( 'Term already exists', 'wkr' );
+					throw new ServiceException( 'term_exists', $message, 422, array( 'name' => $message ) );
 				}
 			}
 
@@ -111,7 +113,7 @@ final class TermService extends AbstractService {
 	public function resolveOrCreate( array $data ): int {
 		$taxonomy = $this->normalizeText( $data['taxonomy'] ?? '' );
 		if ( $taxonomy === '' ) {
-			throw new InvalidArgumentException( 'taxonomy is required' );
+			throw $this->fieldValidationError( 'taxonomy', __( 'Taxonomy is required', 'wkr' ) );
 		}
 		$this->requireDeclaredTaxonomy( $taxonomy );
 
@@ -180,7 +182,7 @@ final class TermService extends AbstractService {
 
 			// taxonomy 决定内容类型绑定与父级作用域，只在创建时确定；编辑表单原样回传同值时按未改处理。
 			if ( array_key_exists( 'taxonomy', $data ) && $this->normalizeText( $data['taxonomy'] ) !== $taxonomy ) {
-				throw new InvalidArgumentException( 'taxonomy cannot be changed' );
+				throw new ServiceException( 'cannot_change_taxonomy', __( 'Taxonomy cannot be changed', 'wkr' ) );
 			}
 
 			// 父级按最终分类法校验，禁止把父级设为自身或自己的后代。
@@ -203,13 +205,14 @@ final class TermService extends AbstractService {
 			if ( array_key_exists( 'slug', $data ) ) {
 				$slug = $this->sanitizeSlug( (string) $data['slug'] );
 				if ( $slug === '' ) {
-					throw new InvalidArgumentException( 'slug is required' );
+					throw $this->fieldValidationError( 'slug', __( 'Slug is required', 'wkr' ) );
 				}
 				// 对齐 wp_update_term：显式改 slug 撞车直接拒绝，不静默追加后缀。
 				$slug     = $this->truncateSlug( $slug, self::SLUG_MAX_LENGTH );
 				$existing = ( new Terms() )->getBySlug( $taxonomy, $slug );
 				if ( $existing !== null && (int) $existing['term_taxonomy_id'] !== $termTaxonomyId ) {
-					throw new InvalidArgumentException( 'slug already in use' );
+					$message = __( 'Slug already in use', 'wkr' );
+					throw new ServiceException( 'duplicate_term_slug', $message, 422, array( 'slug' => $message ) );
 				}
 				$termData['slug'] = $slug;
 			}
@@ -293,11 +296,11 @@ final class TermService extends AbstractService {
 	 * 校验分类法已在内容声明中注册。
 	 *
 	 * @param string $taxonomy 分类法名
-	 * @return void 未声明时抛 400 可转换的参数异常
+	 * @return void 未声明时抛 400 unknown_taxonomy 的 ServiceException
 	 */
 	private function requireDeclaredTaxonomy( string $taxonomy ): void {
 		if ( ! Taxonomies::has( $taxonomy ) ) {
-			throw new InvalidArgumentException( 'unknown taxonomy' );
+			throw new ServiceException( 'unknown_taxonomy', __( 'Unknown taxonomy', 'wkr' ) );
 		}
 	}
 
@@ -308,23 +311,23 @@ final class TermService extends AbstractService {
 	 * @param int    $parent   父项 term_id，0 表示顶级
 	 * @param string $taxonomy 分类法名
 	 * @param int    $termId   当前项的 term_id，新建时为 0
-	 * @return void 不合法时抛 400 可转换的参数异常
+	 * @return void 不合法时抛 ServiceException：负数为 422 字段错误，其余为 400 业务裁决
 	 */
 	private function requireValidParent( int $parent, string $taxonomy, int $termId ): void {
 		if ( $parent < 0 ) {
-			throw new InvalidArgumentException( 'parent must be a non-negative integer' );
+			throw $this->fieldValidationError( 'parent', __( 'Parent must be a non-negative integer', 'wkr' ) );
 		}
 		if ( $parent === 0 ) {
 			return;
 		}
 		if ( ! Taxonomies::isHierarchical( $taxonomy ) ) {
-			throw new InvalidArgumentException( 'parent is not allowed for non-hierarchical taxonomy' );
+			throw new ServiceException( 'parent_not_allowed', __( 'Parent is not allowed for non-hierarchical taxonomy', 'wkr' ) );
 		}
 		if ( ( new TermTaxonomy() )->getByTermAndTaxonomy( $parent, $taxonomy ) === null ) {
-			throw new InvalidArgumentException( 'Parent term does not exist' );
+			throw new ServiceException( 'parent_not_found', __( 'Parent term does not exist', 'wkr' ) );
 		}
 		if ( $termId > 0 && $this->isDescendantOf( $parent, $termId, $taxonomy ) ) {
-			throw new InvalidArgumentException( 'A term cannot be its own parent or descendant' );
+			throw new ServiceException( 'parent_cycle', __( 'A term cannot be its own parent or descendant', 'wkr' ) );
 		}
 	}
 
@@ -360,11 +363,11 @@ final class TermService extends AbstractService {
 	 * 校验目标关联行存在。
 	 *
 	 * @param ?array<string, mixed> $relation 关联行，不存在为 null
-	 * @return void 不存在时抛 400 可转换的参数异常
+	 * @return void 不存在时抛 400 term_not_found 的 ServiceException
 	 */
 	private function requireExistingRelation( ?array $relation ): void {
 		if ( $relation === null ) {
-			throw new InvalidArgumentException( 'Term taxonomy not found' );
+			throw new ServiceException( 'term_not_found', __( 'Term not found', 'wkr' ) );
 		}
 	}
 
@@ -372,15 +375,26 @@ final class TermService extends AbstractService {
 	 * 校验分类项名称非空且不超过 terms.name 的列宽。
 	 *
 	 * @param string $name 已清洗的名称
-	 * @return void 不合法时抛 400 可转换的参数异常
+	 * @return void 为空或超长时抛 422 validation_failed 的 ServiceException，errors 按 name 字段回传
 	 */
 	private function requireValidName( string $name ): void {
 		if ( $name === '' ) {
-			throw new InvalidArgumentException( 'name is required' );
+			throw $this->fieldValidationError( 'name', __( 'Name is required', 'wkr' ) );
 		}
 		if ( preg_match( '/^.{' . ( self::NAME_MAX_LENGTH + 1 ) . ',}/us', $name ) === 1 ) {
-			throw new InvalidArgumentException( 'name is too long' );
+			throw $this->fieldValidationError( 'name', __( 'Name may not be longer than 200 characters', 'wkr' ) );
 		}
+	}
+
+	/**
+	 * 构造字段校验失败的 422 异常，统一 validation_failed 错误码与单字段 errors 形状。
+	 *
+	 * @param string $field   出错字段名，供前端把消息定位到具体输入
+	 * @param string $message 已翻译的字段错误消息
+	 * @return ServiceException 由调用方抛出，经 Router 映射为带 errors 的 422 响应
+	 */
+	private function fieldValidationError( string $field, string $message ): ServiceException {
+		return new ServiceException( 'validation_failed', __( 'Data validation failed', 'wkr' ), 422, array( $field => $message ) );
 	}
 
 	/**

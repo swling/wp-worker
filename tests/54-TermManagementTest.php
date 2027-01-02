@@ -232,12 +232,16 @@ test( 'action/admin/insert-term：新建支持 parent，拒绝非法父级与非
 	assertSame( 10, ( new TermTaxonomy() )->get( $newId )['parent'] );
 	assertSame( 'Style', ( new TermTaxonomy() )->get( $newId )['description'] );
 
-	assertSame( 400, termMgmtApi( $fixture, 'POST', '/api/action/admin/insert-term', array(
+	$orphan = termMgmtApi( $fixture, 'POST', '/api/action/admin/insert-term', array(
 		'term' => array( 'taxonomy' => 'category', 'name' => 'Orphan', 'parent' => 999 ),
-	) )['status'] );
-	assertSame( 400, termMgmtApi( $fixture, 'POST', '/api/action/admin/insert-term', array(
+	) );
+	assertSame( 400, $orphan['status'] );
+	assertSame( 'parent_not_found', $orphan['error']['code'] );
+	$flatParent = termMgmtApi( $fixture, 'POST', '/api/action/admin/insert-term', array(
 		'term' => array( 'taxonomy' => 'post_tag', 'name' => 'Bad Tag', 'parent' => 10 ),
-	) )['status'] );
+	) );
+	assertSame( 400, $flatParent['status'] );
+	assertSame( 'parent_not_allowed', $flatParent['error']['code'] );
 	assertSame( 422, termMgmtApi( $fixture, 'POST', '/api/action/admin/insert-term', array(
 		'term' => array( 'taxonomy' => 'category', 'name' => 'Bad Parent', 'parent' => 'abc' ),
 	) )['status'] );
@@ -250,6 +254,22 @@ test( 'action/admin/insert-term：新建支持 parent，拒绝非法父级与非
 	assertSame( 422, termMgmtApi( $fixture, 'POST', '/api/action/admin/insert-term', array(
 		'term' => array( 'taxonomy' => 'category' ),
 	) )['status'] );
+
+	// 服务裁决直接映射为 422：同层级重名 term_exists、名称超列宽 validation_failed，errors 定位到字段。
+	$duplicate = termMgmtApi( $fixture, 'POST', '/api/action/admin/insert-term', array(
+		'term' => array( 'taxonomy' => 'category', 'name' => 'Music' ),
+	) );
+	assertSame( 422, $duplicate['status'] );
+	assertSame( 'term_exists', $duplicate['error']['code'] );
+	assertSame( array( 'name' ), array_keys( $duplicate['error']['errors'] ) );
+
+	$tooLong = termMgmtApi( $fixture, 'POST', '/api/action/admin/insert-term', array(
+		'term' => array( 'taxonomy' => 'category', 'name' => str_repeat( 'a', 201 ) ),
+	) );
+	assertSame( 422, $tooLong['status'] );
+	assertSame( 'validation_failed', $tooLong['error']['code'] );
+	assertSame( array( 'name' ), array_keys( $tooLong['error']['errors'] ) );
+
 	assertSame( 6, ( new TermTaxonomy() )->count(), '失败请求不写入关联行' );
 } );
 
@@ -261,6 +281,7 @@ test( 'action/admin/update-term：编辑 parent 支持换父与置顶，拒绝�
 		'term' => array( 'term_taxonomy_id' => 100, 'parent' => 12 ),
 	) );
 	assertSame( 400, $cycle['status'], '不得把父级设为自己的后代' );
+	assertSame( 'parent_cycle', $cycle['error']['code'] );
 	assertSame( 0, ( new TermTaxonomy() )->get( 100 )['parent'] );
 
 	$body = termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
@@ -275,10 +296,21 @@ test( 'action/admin/update-term：编辑 parent 支持换父与置顶，拒绝�
 	assertSame( 0, ( new TermTaxonomy() )->get( 102 )['parent'] );
 
 	// taxonomy 不可通过更新迁移；编辑表单原样回传同值按未改处理。
-	assertSame( 400, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
+	$migrate = termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
 		'term' => array( 'term_taxonomy_id' => 102, 'taxonomy' => 'post_tag' ),
-	) )['status'] );
+	) );
+	assertSame( 400, $migrate['status'] );
+	assertSame( 'cannot_change_taxonomy', $migrate['error']['code'] );
 	assertSame( 'category', (string) ( new TermTaxonomy() )->get( 102 )['taxonomy'] );
+
+	// 显式改 slug 撞到同分类法其它项返回 422，errors 指向 slug 字段且原值不变。
+	$slugConflict = termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
+		'term' => array( 'term_taxonomy_id' => 102, 'slug' => 'music' ),
+	) );
+	assertSame( 422, $slugConflict['status'] );
+	assertSame( 'duplicate_term_slug', $slugConflict['error']['code'] );
+	assertSame( array( 'slug' ), array_keys( $slugConflict['error']['errors'] ) );
+	assertSame( 'bebop', (string) ( new Terms() )->get( 12 )['slug'] );
 	assertSame( 200, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
 		'term' => array( 'term_taxonomy_id' => 102, 'taxonomy' => 'category', 'name' => 'Bebop' ),
 	) )['status'] );
@@ -287,9 +319,11 @@ test( 'action/admin/update-term：编辑 parent 支持换父与置顶，拒绝�
 	assertSame( 422, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
 		'term' => array( 'term_taxonomy_id' => 102, 'parent' => 'bad' ),
 	) )['status'] );
-	assertSame( 400, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
+	$missing = termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
 		'term' => array( 'term_taxonomy_id' => 999, 'name' => 'Missing' ),
-	) )['status'] );
+	) );
+	assertSame( 400, $missing['status'] );
+	assertSame( 'term_not_found', $missing['error']['code'] );
 	assertSame( 401, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
 		'term' => array( 'term_taxonomy_id' => 102, 'name' => 'Anon' ),
 	), null )['status'] );
@@ -315,9 +349,11 @@ test( 'action/admin/delete-term：删除父项时子项上移一级并清理关�
 	assertSame( 422, termMgmtApi( $fixture, 'POST', '/api/action/admin/delete-term', array(
 		'term' => array(),
 	) )['status'] );
-	assertSame( 400, termMgmtApi( $fixture, 'POST', '/api/action/admin/delete-term', array(
+	$missing = termMgmtApi( $fixture, 'POST', '/api/action/admin/delete-term', array(
 		'term' => array( 'term_taxonomy_id' => 999 ),
-	) )['status'] );
+	) );
+	assertSame( 400, $missing['status'] );
+	assertSame( 'term_not_found', $missing['error']['code'] );
 	assertSame( 401, termMgmtApi( $fixture, 'POST', '/api/action/admin/delete-term', array(
 		'term' => array( 'term_taxonomy_id' => 102 ),
 	), null )['status'] );

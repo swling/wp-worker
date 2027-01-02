@@ -115,6 +115,30 @@ function serviceFixture(): Wpdb {
 	return $wpdb;
 }
 
+/**
+ * 断言回调抛出指定错误码与状态的 ServiceException，可选校验 errors 的字段键列表。
+ *
+ * @param string             $errorCode 期望对外错误码
+ * @param int                $status    期望 HTTP 状态码
+ * @param Closure            $callback  触发服务调用的闭包
+ * @param array<int, string> $fields    期望出现在 errors 的字段名，空表不校验
+ * @return void
+ */
+function assertServiceError( string $errorCode, int $status, Closure $callback, array $fields = array() ): void {
+	try {
+		$callback();
+	} catch ( ServiceException $e ) {
+		assertSame( $errorCode, $e->errorCode );
+		assertSame( $status, $e->status );
+		if ( $fields !== array() ) {
+			assertSame( $fields, array_keys( $e->errors ) );
+		}
+		return;
+	}
+
+	fail( '未抛出 ServiceException：' . $errorCode );
+}
+
 test( 'PostService 新建时清洗字段并写入 meta、term 关联', function (): void {
 	serviceFixture();
 	$service = new PostService();
@@ -232,19 +256,19 @@ test( 'TermService 建立 term 与 term_taxonomy，删除时清掉无引用的 t
 	assertSame( null, ( new Terms() )->get( $termId ) );
 } );
 
-test( 'TermService 自身校验 taxonomy 合法性，目标不存在抛可转 400 的异常', function (): void {
+test( 'TermService 以 ServiceException 拒绝未知分类法、迁移分类法与不存在的目标', function (): void {
 	serviceFixture();
 	$service = new TermService();
 
-	assertThrows( InvalidArgumentException::class, fn () => $service->create( array( 'taxonomy' => 'product', 'name' => 'Widget' ) ) );
+	assertServiceError( 'unknown_taxonomy', 400, fn () => $service->create( array( 'taxonomy' => 'product', 'name' => 'Widget' ) ) );
 	assertSame( 0, ( new TermTaxonomy() )->count(), '未知 taxonomy 不应写入关联行' );
 
 	$termTaxonomyId = $service->create( array( 'taxonomy' => 'category', 'name' => 'News' ) );
-	assertThrows( InvalidArgumentException::class, fn () => $service->update( $termTaxonomyId, array( 'taxonomy' => 'product' ) ) );
+	assertServiceError( 'cannot_change_taxonomy', 400, fn () => $service->update( $termTaxonomyId, array( 'taxonomy' => 'product' ) ) );
 	assertSame( 'category', ( new TermTaxonomy() )->get( $termTaxonomyId )['taxonomy'], '非法 taxonomy 不应改写关联行' );
 
-	assertThrows( InvalidArgumentException::class, fn () => $service->update( 999, array( 'name' => 'X' ) ) );
-	assertThrows( InvalidArgumentException::class, fn () => $service->delete( 999 ) );
+	assertServiceError( 'term_not_found', 400, fn () => $service->update( 999, array( 'name' => 'X' ) ) );
+	assertServiceError( 'term_not_found', 400, fn () => $service->delete( 999 ) );
 } );
 
 test( 'UserService 更新核心列与 usermeta，删除时一起清理', function (): void {
@@ -374,7 +398,7 @@ test( 'TermService 按名称解析时先按 slug 后按名称复用，缺失才�
 	assertTrue( $other > $created );
 	assertSame( 2, ( new TermTaxonomy() )->count() );
 
-	assertThrows( InvalidArgumentException::class, fn () => $service->resolveOrCreate( array( 'taxonomy' => 'unknown', 'name' => 'X' ) ) );
+	assertServiceError( 'unknown_taxonomy', 400, fn () => $service->resolveOrCreate( array( 'taxonomy' => 'unknown', 'name' => 'X' ) ) );
 } );
 
 test( 'TermService 清洗并唯一化 slug', function (): void {
@@ -597,8 +621,9 @@ test( 'TermService 创建与更新支持 parent 与 description，并校验父�
 	$parentAId      = (int) $parentA['term_id'];
 	$parentBId      = (int) $parentB['term_id'];
 
-	assertThrows( InvalidArgumentException::class, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => 'Bad', 'parent' => 999 ) ) );
-	assertThrows( InvalidArgumentException::class, fn () => $service->create( array( 'taxonomy' => 'post_tag', 'name' => 'Bad Tag', 'parent' => $parentAId ) ) );
+	assertServiceError( 'parent_not_found', 400, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => 'Bad', 'parent' => 999 ) ) );
+	assertServiceError( 'parent_not_allowed', 400, fn () => $service->create( array( 'taxonomy' => 'post_tag', 'name' => 'Bad Tag', 'parent' => $parentAId ) ) );
+	assertServiceError( 'validation_failed', 422, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => 'Bad', 'parent' => -1 ) ), array( 'parent' ) );
 
 	$id = $service->create(
 		array(
@@ -612,7 +637,7 @@ test( 'TermService 创建与更新支持 parent 与 description，并校验父�
 	assertSame( $parentAId, $relation['parent'] );
 	assertSame( 'Desc', $relation['description'] );
 
-	assertThrows( InvalidArgumentException::class, fn () => $service->update( $id, array( 'parent' => (int) $relation['term_id'] ) ) );
+	assertServiceError( 'parent_cycle', 400, fn () => $service->update( $id, array( 'parent' => (int) $relation['term_id'] ) ) );
 
 	$service->update( $id, array( 'parent' => $parentBId, 'description' => ' New ' ) );
 	$updated = $termTaxonomies->get( $id );
@@ -620,7 +645,7 @@ test( 'TermService 创建与更新支持 parent 与 description，并校验父�
 	assertSame( 'New', $updated['description'] );
 
 	// 子项挂在 Parent B 下时，把 Parent B 设为该子项的后代形成环须被拒绝。
-	assertThrows( InvalidArgumentException::class, fn () => $service->update( $parentBId, array( 'parent' => (int) $relation['term_id'] ) ) );
+	assertServiceError( 'parent_cycle', 400, fn () => $service->update( $parentBId, array( 'parent' => (int) $relation['term_id'] ) ) );
 
 	// 删除父项时，子项 parent 上移一级，对齐 wp_delete_term。
 	$service->delete( $parentB['term_taxonomy_id'] );
@@ -638,19 +663,19 @@ test( 'TermService 校验名称非空与列宽、拦截同层级重名并约束 
 	$firstId = $service->create( array( 'taxonomy' => 'category', 'name' => 'News', 'parent' => $parentA ) );
 
 	// 同父级同名拒绝，大小写不同也算重名；换父级或显式给未被占用的 slug 才允许并存。
-	assertThrows( InvalidArgumentException::class, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => 'News', 'parent' => $parentA ) ) );
-	assertThrows( InvalidArgumentException::class, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => 'news', 'parent' => $parentA ) ) );
-	assertThrows( InvalidArgumentException::class, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => 'News', 'parent' => $parentA, 'slug' => 'news' ) ) );
+	assertServiceError( 'term_exists', 422, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => 'News', 'parent' => $parentA ) ), array( 'name' ) );
+	assertServiceError( 'term_exists', 422, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => 'news', 'parent' => $parentA ) ), array( 'name' ) );
+	assertServiceError( 'term_exists', 422, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => 'News', 'parent' => $parentA, 'slug' => 'news' ) ), array( 'name' ) );
 	$siblingId = $service->create( array( 'taxonomy' => 'category', 'name' => 'News', 'parent' => $parentB ) );
 	assertTrue( $siblingId > 0, '不同父级允许同名' );
 	$distinctSlugId = $service->create( array( 'taxonomy' => 'category', 'name' => 'News', 'parent' => $parentA, 'slug' => 'news-extra' ) );
 	assertSame( 'news-extra', (string) $terms->get( (int) $termTaxonomies->get( $distinctSlugId )['term_id'] )['slug'] );
 
 	// 名称必填且不超过列宽，新建与更新同样校验。
-	assertThrows( InvalidArgumentException::class, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => '   ' ) ) );
-	assertThrows( InvalidArgumentException::class, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => str_repeat( 'a', 201 ) ) ) );
-	assertThrows( InvalidArgumentException::class, fn () => $service->update( $firstId, array( 'name' => ' ' ) ) );
-	assertThrows( InvalidArgumentException::class, fn () => $service->update( $firstId, array( 'name' => str_repeat( 'a', 201 ) ) ) );
+	assertServiceError( 'validation_failed', 422, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => '   ' ) ), array( 'name' ) );
+	assertServiceError( 'validation_failed', 422, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => str_repeat( 'a', 201 ) ) ), array( 'name' ) );
+	assertServiceError( 'validation_failed', 422, fn () => $service->update( $firstId, array( 'name' => ' ' ) ), array( 'name' ) );
+	assertServiceError( 'validation_failed', 422, fn () => $service->update( $firstId, array( 'name' => str_repeat( 'a', 201 ) ) ), array( 'name' ) );
 
 	// 清洗不出 slug 时回落为 term_id；超长 slug 按列宽截断，撞车追加后缀也留在 200 字符内。
 	$fallbackId  = $service->create( array( 'taxonomy' => 'post_tag', 'name' => '!!!' ) );
@@ -667,7 +692,8 @@ test( 'TermService 校验名称非空与列宽、拦截同层级重名并约束 
 	assertTrue( str_ends_with( (string) $dupSlugRow['slug'], '-2' ) );
 
 	// 更新显式 slug 撞到其它项直接拒绝；改回自身 slug 放行，不因同名误伤。
-	assertThrows( InvalidArgumentException::class, fn () => $service->update( $siblingId, array( 'slug' => 'news' ) ) );
+	assertServiceError( 'duplicate_term_slug', 422, fn () => $service->update( $siblingId, array( 'slug' => 'news' ) ), array( 'slug' ) );
+	assertServiceError( 'validation_failed', 422, fn () => $service->update( $firstId, array( 'slug' => '!!!' ) ), array( 'slug' ) );
 	assertSame( 'news-extra', (string) $terms->get( (int) $termTaxonomies->get( $distinctSlugId )['term_id'] )['slug'] );
 	$service->update( $firstId, array( 'slug' => 'news' ) );
 	assertSame( 'news', (string) $terms->get( (int) $termTaxonomies->get( $firstId )['term_id'] )['slug'] );

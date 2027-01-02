@@ -234,6 +234,21 @@ return array(
 	'Affiliate'    => '推广',
 	'Optimization' => '优化',
 
+	// 分类项写入校验（src/Service/TermService.php）
+	'A term cannot be its own parent or descendant'          => '分类项不能作为自身或后代的父级',
+	'Name is required'                                       => '名称必填',
+	'Name may not be longer than 200 characters'             => '名称不能超过 200 个字符',
+	'Parent is not allowed for non-hierarchical taxonomy'    => '非层级分类法不允许设置父级',
+	'Parent must be a non-negative integer'                  => '父级必须是非负整数',
+	'Parent term does not exist'                             => '父级分类项不存在',
+	'Slug already in use'                                    => '别名已被占用',
+	'Slug is required'                                       => '别名必填',
+	'Taxonomy cannot be changed'                             => '分类法不可修改',
+	'Taxonomy is required'                                   => '分类法必填',
+	'Term already exists'                                    => '分类项已存在',
+	'Term not found'                                         => '分类项不存在',
+	'Unknown taxonomy'                                       => '未知分类法',
+
 	// 分类项管理模块（src/Api/Module/Admin/Terms.php、TermForm.php）
 	'Add new term'                                        => '新增分类项',
 	'Count'                                               => '数量',
