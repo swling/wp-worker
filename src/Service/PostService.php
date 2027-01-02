@@ -57,9 +57,9 @@ final class PostService extends AbstractService {
 			}
 
 			// 提交名与标题都清洗为空时才退化为随机串，其余情况沿用标题语义。
-			$slug = $this->sanitizeSlug( (string) ( $postData['post_name'] ?? '' ) );
+			$slug = static::sanitizeSlug( (string) ( $postData['post_name'] ?? '' ) );
 			if ( $slug === '' ) {
-				$slug = $this->sanitizeSlug( (string) $postData['post_title'] );
+				$slug = static::sanitizeSlug( (string) $postData['post_title'] );
 			}
 			if ( $slug === '' ) {
 				$slug = uniqid();
@@ -192,7 +192,7 @@ final class PostService extends AbstractService {
 			// 空 slug 不覆盖已有值，避免 post_name 形态的内容失去详情链接。
 			$postData = $this->normalizePostData( $data, false );
 			if ( array_key_exists( 'post_name', $postData ) ) {
-				$slug = $this->sanitizeSlug( (string) $postData['post_name'] );
+				$slug = static::sanitizeSlug( (string) $postData['post_name'] );
 				if ( $slug === '' ) {
 					unset( $postData['post_name'] );
 				} else {

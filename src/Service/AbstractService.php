@@ -50,11 +50,12 @@ abstract class AbstractService {
 
 	/**
 	 * 清洗 slug：转小写，空白转连字符，只保留 Unicode 字母数字、连字符与下划线。
+	 * 公开为静态方法供字段类（TermFields）共用同一字符口径，服务内仍可调用。
 	 *
 	 * @param string $value 原始输入
 	 * @return string 清洗后的 slug，可能为空串
 	 */
-	protected function sanitizeSlug( string $value ): string {
+	public static function sanitizeSlug( string $value ): string {
 		$slug = strtolower( trim( $value ) );
 		$slug = preg_replace( '/\s+/u', '-', $slug ) ?? '';
 		$slug = preg_replace( '/[^\p{L}\p{N}_-]+/u', '', $slug ) ?? '';
