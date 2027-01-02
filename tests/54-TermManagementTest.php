@@ -340,6 +340,25 @@ test( 'action/admin/update-term：编辑 parent 支持换父与置顶，拒绝�
 	assertSame( array( 'name' ), array_keys( $nameConflict['error']['errors'] ) );
 	assertSame( 'Bebop', (string) ( new Terms() )->get( 12 )['name'] );
 
+	// 同名并列项（显式独立 slug）编辑表单原样回传 name/parent 时正常保存，不被另一个同名项挡住。
+	$sibling = termMgmtApi( $fixture, 'POST', '/api/action/admin/insert-term', array(
+		'term' => array( 'taxonomy' => 'category', 'name' => 'Music', 'slug' => 'music-extra', 'parent' => 0 ),
+	) );
+	assertSame( 200, $sibling['status'] );
+	$siblingId = (int) $sibling['data']['term_taxonomy_id'];
+	$saved     = termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
+		'term' => array(
+			'term_taxonomy_id' => $siblingId,
+			'taxonomy'         => 'category',
+			'name'             => 'Music',
+			'slug'             => 'music-extra',
+			'parent'           => 0,
+			'description'      => 'Edited',
+		),
+	) );
+	assertSame( 200, $saved['status'] );
+	assertSame( 'Edited', ( new TermTaxonomy() )->get( $siblingId )['description'] );
+
 	assertSame( 422, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
 		'term' => array( 'term_taxonomy_id' => 102, 'parent' => 'bad' ),
 	) )['status'] );

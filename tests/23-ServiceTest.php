@@ -727,6 +727,13 @@ test( 'TermService 更新改名与换父时校验同父级重名，排除自身'
 	// 换父后无同名项则放行；只传 parent 时按当前名称比较。
 	$service->update( $jazzId, array( 'parent' => $parentB ) );
 	assertSame( $parentB, (int) $termTaxonomies->get( $jazzId )['parent'] );
+
+	// 同名并列项（显式独立 slug）编辑时表单回传未改动的 name/parent，不被另一个同名项挡下。
+	$dupA = $service->create( array( 'taxonomy' => 'post_tag', 'name' => 'Dup', 'slug' => 'dup-a' ) );
+	$service->create( array( 'taxonomy' => 'post_tag', 'name' => 'Dup', 'slug' => 'dup-b' ) );
+	$service->update( $dupA, array( 'name' => 'Dup', 'parent' => 0, 'slug' => 'dup-a', 'description' => 'edited' ) );
+	assertSame( 'edited', (string) $termTaxonomies->get( $dupA )['description'] );
+	assertSame( 'dup-a', (string) $terms->get( (int) $termTaxonomies->get( $dupA )['term_id'] )['slug'] );
 } );
 
 test( 'TermService getTerm 读回 term_id 与最终 slug，目标行已删时回落空值', function (): void {

@@ -242,12 +242,16 @@ final class TermService extends AbstractService {
 				$termData['slug'] = $slug;
 			}
 
-			// 改名或换父后与同父级项重名则拒绝，保持与新建侧一致的层级重名约束；
-			// 更新即使同时回传独立 slug 也不放行，排除自身以免改名大小写被误判。
+			// 新建允许“同级同名 + 显式独立 slug”的并列项，更新只在名称或父级相对当前行确实变化时才查重；
+			// 编辑表单每次都回传未改动的 name/parent，无条件查重会把已有的同名并列项自身挡在保存之外。
 			if ( isset( $termData['name'] ) || isset( $taxonomyData['parent'] ) ) {
-				$finalParent = $taxonomyData['parent'] ?? (int) $relation['parent'];
-				$finalName   = $termData['name'] ?? (string) ( ( new Terms() )->get( $termId )['name'] ?? '' );
-				if ( ( new Terms() )->getByNameInParent( $taxonomy, $finalName, $finalParent, $termId ) !== null ) {
+				$currentParent = (int) $relation['parent'];
+				$currentName   = (string) ( ( new Terms() )->get( $termId )['name'] ?? '' );
+				$finalParent   = $taxonomyData['parent'] ?? $currentParent;
+				$finalName     = $termData['name'] ?? $currentName;
+
+				$changed = $finalParent !== $currentParent || $finalName !== $currentName;
+				if ( $changed && ( new Terms() )->getByNameInParent( $taxonomy, $finalName, $finalParent, $termId ) !== null ) {
 					$message = __( 'Term already exists', 'wkr' );
 					throw new ServiceException( 'term_exists', $message, 422, array( 'name' => $message ) );
 				}
