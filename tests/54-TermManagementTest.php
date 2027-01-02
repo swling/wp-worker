@@ -15,6 +15,7 @@ use App\Frontend\DashboardMenu;
 use App\Http\Request;
 use App\Router;
 use App\Service\TermHierarchy;
+use App\Service\TermService;
 
 /**
  * 管理端分类项管理：query/admin/terms、query/admin/term-options、
@@ -307,6 +308,43 @@ test( 'action/admin/delete-term：删除父项时子项上移一级并清理关�
 	assertSame( 403, termMgmtApi( $fixture, 'POST', '/api/action/admin/delete-term', array(
 		'term' => array( 'term_taxonomy_id' => 102 ),
 	), 7 )['status'] );
+} );
+
+test( 'TermService 写删中途失败整段回滚，不留孤儿 term 与半更新状态', static function (): void {
+	$fixture = termMgmtFixture();
+	$medoo   = $fixture[1]->connection();
+
+	// 建：terms 行写入后 term_taxonomy 写入失败，已插入的 term 行随事务回滚。
+	$medoo->exec( "CREATE TRIGGER fail_tt_insert BEFORE INSERT ON wp_term_taxonomy BEGIN SELECT RAISE(ABORT, 'term taxonomy insert failed'); END" );
+	assertThrows( PDOException::class, static function (): void {
+		( new TermService() )->create( array( 'taxonomy' => 'category', 'name' => 'Rollback' ) );
+	} );
+	$medoo->exec( 'DROP TRIGGER fail_tt_insert' );
+	assertSame( null, ( new Terms() )->getBy( 'name', 'Rollback' ), 'taxonomy 写入失败回滚已插入的 term 行' );
+	assertFalse( $medoo->inTransaction(), '失败后事务已收尾' );
+
+	// 改：term_taxonomy 更新后 terms 更新失败，已改的 description 随事务回滚。
+	$medoo->exec( 'CREATE TRIGGER fail_term_update BEFORE UPDATE ON wp_terms WHEN OLD.term_id = 12 BEGIN SELECT RAISE(ABORT, \'term update failed\'); END' );
+	assertThrows( PDOException::class, static function (): void {
+		( new TermService() )->update(
+			102,
+			array( 'name' => 'New Bebop', 'description' => 'changed' )
+		);
+	} );
+	$medoo->exec( 'DROP TRIGGER fail_term_update' );
+	assertSame( '', (string) ( new TermTaxonomy() )->get( 102 )['description'], 'terms 写入失败回滚已改的 description' );
+	assertSame( 'Bebop', (string) ( new Terms() )->get( 12 )['name'] );
+
+	// 删：关联与 taxonomy 行已删后 terms 写入失败，子项重挂与关联清理全部回滚。
+	$medoo->exec( 'CREATE TRIGGER fail_term_delete BEFORE DELETE ON wp_terms WHEN OLD.term_id = 11 BEGIN SELECT RAISE(ABORT, \'term delete failed\'); END' );
+	assertThrows( PDOException::class, static function (): void {
+		( new TermService() )->delete( 101 );
+	} );
+	$medoo->exec( 'DROP TRIGGER fail_term_delete' );
+	assertTrue( ( new TermTaxonomy() )->get( 101 ) !== null, 'term_taxonomy 行回滚恢复' );
+	assertSame( 11, (int) ( new TermTaxonomy() )->get( 102 )['parent'], '子项上移随事务回滚' );
+	assertTrue( ( new Terms() )->get( 11 ) !== null, 'term 行回滚恢复' );
+	assertSame( 1, count( ( new TermRelationships() )->select( array( 'term_taxonomy_id' => 101 ) ) ), '文章关联回滚恢复' );
 } );
 
 test( 'admin/terms 与 admin/term-form 模块：菜单、鉴权、module_data 与模板接线', static function (): void {
