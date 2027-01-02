@@ -343,6 +343,14 @@ test( 'action/admin/update-term：编辑 parent 支持换父与置顶，拒绝�
 	assertSame( 422, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
 		'term' => array( 'term_taxonomy_id' => 102, 'parent' => 'bad' ),
 	) )['status'] );
+
+	// parent 只认整数，小数与科学计数按格式错误拒绝，不被截成其它父项。
+	foreach ( array( '1.5', '1e2' ) as $badParent ) {
+		assertSame( 422, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
+			'term' => array( 'term_taxonomy_id' => 102, 'parent' => $badParent ),
+		) )['status'] );
+	}
+	assertSame( 0, (int) ( new TermTaxonomy() )->get( 102 )['parent'], '非法 parent 不改动父级' );
 	$missing = termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
 		'term' => array( 'term_taxonomy_id' => 999, 'name' => 'Missing' ),
 	) );

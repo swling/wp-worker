@@ -715,9 +715,11 @@ test( 'TermService 更新改名与换父时校验同父级重名，排除自身'
 	assertServiceError( 'term_exists', 422, fn () => $service->update( $jazzId, array( 'name' => 'music', 'slug' => 'jazz' ) ), array( 'name' ) );
 	assertSame( 'Jazz', (string) $terms->get( (int) $termTaxonomies->get( $jazzId )['term_id'] )['name'] );
 
-	// 只改自身名称大小写不当作与己重名。
+	// 只改自身名称大小写不当作与己重名，且不重算 slug。
 	$service->update( $musicId, array( 'name' => 'MUSIC' ) );
-	assertSame( 'MUSIC', (string) $terms->get( (int) $termTaxonomies->get( $musicId )['term_id'] )['name'] );
+	$musicRow = $terms->get( (int) $termTaxonomies->get( $musicId )['term_id'] );
+	assertSame( 'MUSIC', (string) $musicRow['name'] );
+	assertSame( 'music', (string) $musicRow['slug'], '只改名称时 slug 保持原值' );
 
 	// 换父到已有同名项的父级下同样拒绝。
 	assertServiceError( 'term_exists', 422, fn () => $service->update( $musicId, array( 'parent' => $parentB ) ), array( 'name' ) );
@@ -725,6 +727,31 @@ test( 'TermService 更新改名与换父时校验同父级重名，排除自身'
 	// 换父后无同名项则放行；只传 parent 时按当前名称比较。
 	$service->update( $jazzId, array( 'parent' => $parentB ) );
 	assertSame( $parentB, (int) $termTaxonomies->get( $jazzId )['parent'] );
+} );
+
+test( 'TermService getTerm 读回 term_id 与最终 slug，目标行已删时回落空值', function (): void {
+	serviceFixture();
+	$service        = new TermService();
+	$termTaxonomies = new TermTaxonomy();
+
+	$termTaxonomyId = $service->create( array( 'taxonomy' => 'post_tag', 'name' => 'Read Back' ) );
+	$termId         = (int) $termTaxonomies->get( $termTaxonomyId )['term_id'];
+
+	$read = $service->getTerm( $termTaxonomyId );
+	assertSame( $termId, $read['term_id'] );
+	assertSame( $termTaxonomyId, $read['term_taxonomy_id'] );
+	assertSame( 'read-back', $read['slug'] );
+
+	// 记录已被删除时仍返回固定形状，调用方拿到 0 与空串而不报错。
+	$service->delete( $termTaxonomyId );
+	assertSame(
+		array(
+			'term_id'          => 0,
+			'term_taxonomy_id' => $termTaxonomyId,
+			'slug'             => '',
+		),
+		$service->getTerm( $termTaxonomyId )
+	);
 } );
 
 test( 'TermService 插入后发现更早的同 slug 项时删掉本次两行并复用旧项', function (): void {

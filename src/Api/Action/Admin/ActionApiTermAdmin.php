@@ -58,7 +58,7 @@ abstract class ActionApiTermAdmin extends ActionApiAdmin {
 	}
 
 	/**
-	 * 读取父项 term_id：缺省或空值视为顶级，负数与非数字抛 422。
+	 * 读取父项 term_id：缺省或空值视为顶级；只接受整数或纯数字字符串，小数、科学计数与负数抛 422。
 	 *
 	 * @param Request $request 当前请求
 	 * @return int 父项 term_id，0 表示顶级
@@ -73,7 +73,10 @@ abstract class ActionApiTermAdmin extends ActionApiAdmin {
 		if ( $raw === '' || $raw === null ) {
 			return 0;
 		}
-		if ( ! is_numeric( $raw ) || (int) $raw < 0 ) {
+		if ( is_int( $raw ) && $raw >= 0 ) {
+			return $raw;
+		}
+		if ( ! is_string( $raw ) || ! ctype_digit( $raw ) ) {
 			throw HttpException::validationError( array( 'parent' => 'parent must be a non-negative integer' ) );
 		}
 
