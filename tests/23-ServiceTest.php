@@ -815,39 +815,6 @@ test( 'TermService resolveOrCreate 并发写入同 slug 时复用更早的项', 
 	assertSame( 1, ( new TermTaxonomy() )->count() );
 } );
 
-test( 'TermService 更新 slug 时写后出现同 slug 其他项则拒绝并回滚', function (): void {
-	$wpdb    = serviceFixture();
-	$service = new TermService();
-	$service->create( array( 'taxonomy' => 'category', 'name' => 'Alpha', 'slug' => 'alpha' ) );
-	$secondId     = $service->create( array( 'taxonomy' => 'category', 'name' => 'Beta', 'slug' => 'beta' ) );
-	$secondTermId = (int) ( new TermTaxonomy() )->get( $secondId )['term_id'];
-
-	// 在 Beta 的 terms 行写入前插入一条同 slug 项，模拟并发事务已提交、前置查重看不到而写后可见的场景。
-	$injectOther = static function () use ( $wpdb ): void {
-		$medoo = $wpdb->medoo();
-		$medoo->insert( 'terms', array( 'term_id' => 99, 'name' => 'Gamma Other', 'slug' => 'gamma' ) );
-		$medoo->insert(
-			'term_taxonomy',
-			array(
-				'term_taxonomy_id' => 99,
-				'term_id'          => 99,
-				'taxonomy'         => 'category',
-				'description'      => '',
-				'parent'           => 0,
-				'count'            => 0,
-			)
-		);
-	};
-	add_action( 'wkr_before_term_update', $injectOther );
-	try {
-		assertServiceError( 'duplicate_term_slug', 422, fn () => $service->update( $secondId, array( 'slug' => 'gamma' ) ), array( 'slug' ) );
-	} finally {
-		remove_action( 'wkr_before_term_update', $injectOther );
-	}
-
-	assertSame( 'beta', (string) ( new Terms() )->get( $secondTermId )['slug'], '写后命中其他项时本次改 slug 回滚，保持原值' );
-} );
-
 test( 'SocialLogin 经 UserService 建用户并写齐角色与头像', function (): void {
 	serviceFixture();
 

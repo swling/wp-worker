@@ -261,16 +261,6 @@ final class TermService extends AbstractService {
 				$affected += ( new Terms() )->update( $termData, array( 'term_id' => $termId ) );
 			}
 
-			// 对齐 create() 的置信查重：并发把不同项改成同一 slug 时，前置查重各自通过、写后才会看到对方，
-			// 此时后写入者回滚并拒绝，保证同分类法内 slug 仍唯一。
-			if ( isset( $termData['slug'] ) ) {
-				$other = ( new Terms() )->getOtherSlugMatch( $taxonomy, $termData['slug'], $termId );
-				if ( $other !== null ) {
-					$message = __( 'Slug already in use', 'wkr' );
-					throw new ServiceException( 'duplicate_term_slug', $message, 422, array( 'slug' => $message ) );
-				}
-			}
-
 			return $affected;
 		} );
 	}

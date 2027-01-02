@@ -126,38 +126,6 @@ final class Terms extends Row {
 	}
 
 	/**
-	 * 更新后置信查重：按分类法与 slug 找除当前项外的同 slug 项，供并发改 slug 后复核唯一性。
-	 * 与 getOlderSlugMatch() 同样用锁定读做当前读，区别是不按 term_id 大小筛选，
-	 * 因为更新的两个项谁先提交没有固定先后；SQLite 不支持锁定读，测试环境保持普通读。
-	 *
-	 * @param string $taxonomy 分类法名，slug 在本分类法内应唯一
-	 * @param string $slug     本次写入的 slug
-	 * @param int    $termId   当前更新项的 term_id，比较时排除自身
-	 * @return ?array<string, mixed> 命中为含 term_id / term_taxonomy_id 的其他项，未命中返回 null
-	 */
-	public function getOtherSlugMatch( string $taxonomy, string $slug, int $termId ): ?array {
-		$sql = 'SELECT t.term_id, tt.term_taxonomy_id FROM <terms> t'
-			. ' INNER JOIN <term_taxonomy> tt ON tt.term_id = t.term_id'
-			. ' WHERE t.slug = :slug AND tt.taxonomy = :taxonomy AND t.term_id <> :term_id'
-			. ' ORDER BY t.term_id ASC LIMIT 1';
-		if ( $this->db->type === 'mysql' ) {
-			$sql .= ' FOR UPDATE';
-		}
-
-		$statement = $this->db->query(
-			$sql,
-			array(
-				':slug'     => $slug,
-				':taxonomy' => $taxonomy,
-				':term_id'  => $termId,
-			)
-		);
-		$row = $statement?->fetch( PDO::FETCH_ASSOC );
-
-		return is_array( $row ) && $row !== array() ? $row : null;
-	}
-
-	/**
 	 * 按 taxonomy 与名称查一条 term；未命中返回 null。
 	 *
 	 * @param string $taxonomy 分类法名
