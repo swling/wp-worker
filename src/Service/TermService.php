@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace App\Service;
 
+use App\DB\Table\TermMeta;
 use App\DB\Table\TermRelationships;
 use App\DB\Table\Terms;
 use App\DB\Table\TermTaxonomy;
@@ -12,7 +13,7 @@ use InvalidArgumentException;
 use RuntimeException;
 
 /**
- * 分类项写入服务：term 行与 term_taxonomy 行一次建立，删除时清理关联。
+ * 分类项写入服务：term 行与 term_taxonomy 行一次建立，删除时清理关联与 termmeta。
  *
  * term_taxonomy.parent 存父项的 term_id（WP 语义），与名称、别名分属两张表。
  */
@@ -192,7 +193,7 @@ final class TermService extends AbstractService {
 	}
 
 	/**
-	 * 删除分类项及其对象关联，层级分类的子项上移一级，无其它分类法共用时一并删除 term 行。
+	 * 删除分类项及其对象关联，层级分类的子项上移一级，termmeta 与 term 行一并清理。
 	 *
 	 * @param int $termTaxonomyId term_taxonomy_id
 	 * @return int 删除的 term_taxonomy 行数
@@ -218,9 +219,9 @@ final class TermService extends AbstractService {
 			( new TermRelationships() )->deleteByTermTaxonomy( $termTaxonomyId );
 			$affected = $termTaxonomies->delete( array( 'term_taxonomy_id' => $termTaxonomyId ) );
 
-			if ( ! $termTaxonomies->exists( array( 'term_id' => $termId ) ) ) {
-				( new Terms() )->delete( array( 'term_id' => $termId ) );
-			}
+			// term 行与 term_taxonomy 一对一（不再有跨分类法共享 term），无其它分类法可共用，termmeta 与 term 行直接删。
+			( new TermMeta() )->delete( array( 'term_id' => $termId ) );
+			( new Terms() )->delete( array( 'term_id' => $termId ) );
 
 			return $affected;
 		} );

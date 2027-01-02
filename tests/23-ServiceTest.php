@@ -79,6 +79,7 @@ function serviceFixture(): Wpdb {
 		term_taxonomy_id INTEGER,
 		PRIMARY KEY ( object_id, term_taxonomy_id )
 	)' );
+	$medoo->exec( 'CREATE TABLE wp_termmeta ( meta_id INTEGER PRIMARY KEY, term_id INTEGER, meta_key TEXT, meta_value TEXT )' );
 	$medoo->exec( 'CREATE TABLE wp_users (
 		ID INTEGER PRIMARY KEY,
 		user_login TEXT,

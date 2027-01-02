@@ -7,6 +7,7 @@ use App\Auth\Auth;
 use App\Auth\Token;
 use App\Config;
 use App\DB\Database;
+use App\DB\Table\TermMeta;
 use App\DB\Table\TermRelationships;
 use App\DB\Table\Terms;
 use App\DB\Table\TermTaxonomy;
@@ -60,6 +61,7 @@ function termMgmtFixture(): array {
 		description TEXT DEFAULT "", parent INTEGER DEFAULT 0, count INTEGER DEFAULT 0
 	)' );
 	$medoo->exec( 'CREATE TABLE wp_term_relationships ( object_id INTEGER, term_taxonomy_id INTEGER, PRIMARY KEY ( object_id, term_taxonomy_id ) )' );
+	$medoo->exec( 'CREATE TABLE wp_termmeta ( meta_id INTEGER PRIMARY KEY AUTOINCREMENT, term_id INTEGER, meta_key TEXT, meta_value TEXT )' );
 
 	$medoo->insert( 'users', array( 'ID' => 90, 'user_login' => 'root', 'user_email' => 'root@example.com' ) );
 	$medoo->insert( 'users', array( 'ID' => 7, 'user_login' => 'alice', 'user_email' => 'alice@example.com' ) );
@@ -94,6 +96,8 @@ function termMgmtFixture(): array {
 		) );
 	}
 	$medoo->insert( 'term_relationships', array( 'object_id' => 1, 'term_taxonomy_id' => 101 ) );
+	$medoo->insert( 'termmeta', array( 'term_id' => 10, 'meta_key' => 'icon', 'meta_value' => 'music' ) );
+	$medoo->insert( 'termmeta', array( 'term_id' => 11, 'meta_key' => 'icon', 'meta_value' => 'note' ) );
 
 	return array( $config, $database, $wpdb );
 }
@@ -303,6 +307,8 @@ test( 'action/admin/delete-term：删除父项时子项上移一级并清理关�
 	assertSame( 200, $body['status'] );
 	assertSame( null, ( new TermTaxonomy() )->get( 101 ) );
 	assertSame( null, ( new Terms() )->get( 11 ) );
+	assertSame( array(), ( new TermMeta() )->row->select( array( 'term_id' => 11 ) ), 'term 行删除时一并清掉 termmeta' );
+	assertSame( 1, count( ( new TermMeta() )->row->select( array( 'term_id' => 10 ) ) ), '其它 term 的 termmeta 不受影响' );
 	assertSame( 10, ( new TermTaxonomy() )->get( 102 )['parent'], 'Bebop 上移到 Music 下' );
 	assertSame( array(), ( new TermRelationships() )->select( array( 'term_taxonomy_id' => 101 ) ) );
 
@@ -354,6 +360,7 @@ test( 'TermService 写删中途失败整段回滚，不留孤儿 term 与半更�
 	assertTrue( ( new TermTaxonomy() )->get( 101 ) !== null, 'term_taxonomy 行回滚恢复' );
 	assertSame( 11, (int) ( new TermTaxonomy() )->get( 102 )['parent'], '子项上移随事务回滚' );
 	assertTrue( ( new Terms() )->get( 11 ) !== null, 'term 行回滚恢复' );
+	assertSame( 1, count( ( new TermMeta() )->row->select( array( 'term_id' => 11 ) ) ), 'termmeta 清理随事务回滚' );
 	assertSame( 1, count( ( new TermRelationships() )->select( array( 'term_taxonomy_id' => 101 ) ) ), '文章关联回滚恢复' );
 } );
 
