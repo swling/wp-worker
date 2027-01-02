@@ -761,6 +761,23 @@ test( 'TermService getTerm 读回 term_id 与最终 slug，目标行已删时回
 	);
 } );
 
+test( 'TermService 更新拒绝已移除声明的分类法遗留行，删除仍可清理', function (): void {
+	$wpdb  = serviceFixture();
+	$medoo = $wpdb->medoo();
+	$medoo->insert( 'terms', array( 'term_id' => 900, 'name' => 'Legacy', 'slug' => 'legacy' ) );
+	$medoo->insert(
+		'term_taxonomy',
+		array( 'term_taxonomy_id' => 900, 'term_id' => 900, 'taxonomy' => 'legacy', 'description' => '', 'parent' => 0, 'count' => 0 )
+	);
+
+	$service = new TermService();
+	assertServiceError( 'unknown_taxonomy', 400, fn () => $service->update( 900, array( 'name' => 'Renamed' ) ) );
+	assertSame( 'Legacy', (string) ( new Terms() )->get( 900 )['name'] );
+
+	// 删除不做声明校验，主题移除声明后的遗留分类项仍可清理。
+	assertSame( 1, $service->delete( 900 ) );
+} );
+
 test( 'TermService 插入后发现更早的同 slug 项时删掉本次两行并复用旧项', function (): void {
 	$wpdb = serviceFixture();
 

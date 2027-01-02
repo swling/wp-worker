@@ -115,7 +115,7 @@ final class TermService extends AbstractService {
 	/**
 	 * 按 term_taxonomy_id 读取分类项的标识与当前别名，供写动作组装响应。
 	 * 别名经清洗、去重或并发复用后可能与提交值不同，须读库取得；
-	 * 记录已被并发删除时回落 term_id 为 0、slug 为空串。
+	 * 目标关联行不存在时回落 term_id 为 0、slug 为空串。
 	 *
 	 * @param int $termTaxonomyId 目标关联行 ID
 	 * @return array<string, mixed> term_id、term_taxonomy_id 与落库后的 slug
@@ -210,6 +210,9 @@ final class TermService extends AbstractService {
 
 			$termId   = (int) $relation['term_id'];
 			$taxonomy = (string) $relation['taxonomy'];
+
+			// 主题移除分类法声明后的遗留行不再允许更新写回，与新建侧的声明校验口径一致。
+			$this->requireDeclaredTaxonomy( $taxonomy );
 
 			// taxonomy 决定内容类型绑定与父级作用域，只在创建时确定；编辑表单原样回传同值时按未改处理。
 			if ( array_key_exists( 'taxonomy', $data ) && $this->normalizeText( $data['taxonomy'] ) !== $taxonomy ) {
