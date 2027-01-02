@@ -699,6 +699,34 @@ test( 'TermService 校验名称非空与列宽、拦截同层级重名并约束 
 	assertSame( 'news', (string) $terms->get( (int) $termTaxonomies->get( $firstId )['term_id'] )['slug'] );
 } );
 
+test( 'TermService 更新改名与换父时校验同父级重名，排除自身', function (): void {
+	serviceFixture();
+	$service        = new TermService();
+	$termTaxonomies = new TermTaxonomy();
+	$terms          = new Terms();
+
+	$parentA = (int) $termTaxonomies->get( $service->create( array( 'taxonomy' => 'category', 'name' => 'Parent A' ) ) )['term_id'];
+	$parentB = (int) $termTaxonomies->get( $service->create( array( 'taxonomy' => 'category', 'name' => 'Parent B' ) ) )['term_id'];
+	$musicId = $service->create( array( 'taxonomy' => 'category', 'name' => 'Music', 'parent' => $parentA ) );
+	$jazzId  = $service->create( array( 'taxonomy' => 'category', 'name' => 'Jazz', 'parent' => $parentA ) );
+	$service->create( array( 'taxonomy' => 'category', 'name' => 'Music', 'parent' => $parentB ) );
+
+	// 改名为同父级已有名称（大小写不同也算重名），即使同时回传独立 slug 也拒绝。
+	assertServiceError( 'term_exists', 422, fn () => $service->update( $jazzId, array( 'name' => 'music', 'slug' => 'jazz' ) ), array( 'name' ) );
+	assertSame( 'Jazz', (string) $terms->get( (int) $termTaxonomies->get( $jazzId )['term_id'] )['name'] );
+
+	// 只改自身名称大小写不当作与己重名。
+	$service->update( $musicId, array( 'name' => 'MUSIC' ) );
+	assertSame( 'MUSIC', (string) $terms->get( (int) $termTaxonomies->get( $musicId )['term_id'] )['name'] );
+
+	// 换父到已有同名项的父级下同样拒绝。
+	assertServiceError( 'term_exists', 422, fn () => $service->update( $musicId, array( 'parent' => $parentB ) ), array( 'name' ) );
+
+	// 换父后无同名项则放行；只传 parent 时按当前名称比较。
+	$service->update( $jazzId, array( 'parent' => $parentB ) );
+	assertSame( $parentB, (int) $termTaxonomies->get( $jazzId )['parent'] );
+} );
+
 test( 'TermService 插入后发现更早的同 slug 项时删掉本次两行并复用旧项', function (): void {
 	$wpdb = serviceFixture();
 

@@ -242,6 +242,17 @@ final class TermService extends AbstractService {
 				$termData['slug'] = $slug;
 			}
 
+			// 改名或换父后与同父级项重名则拒绝，保持与新建侧一致的层级重名约束；
+			// 更新即使同时回传独立 slug 也不放行，排除自身以免改名大小写被误判。
+			if ( isset( $termData['name'] ) || isset( $taxonomyData['parent'] ) ) {
+				$finalParent = $taxonomyData['parent'] ?? (int) $relation['parent'];
+				$finalName   = $termData['name'] ?? (string) ( ( new Terms() )->get( $termId )['name'] ?? '' );
+				if ( ( new Terms() )->getByNameInParent( $taxonomy, $finalName, $finalParent, $termId ) !== null ) {
+					$message = __( 'Term already exists', 'wkr' );
+					throw new ServiceException( 'term_exists', $message, 422, array( 'name' => $message ) );
+				}
+			}
+
 			$affected = 0;
 			if ( $taxonomyData !== array() ) {
 				$affected += $termTaxonomies->update( $taxonomyData, array( 'term_taxonomy_id' => $termTaxonomyId ) );

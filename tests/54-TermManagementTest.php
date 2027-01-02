@@ -331,6 +331,15 @@ test( 'action/admin/update-term：编辑 parent 支持换父与置顶，拒绝�
 	assertSame( 'bebop-live', $renamed['data']['slug'], '更新响应给出清洗后的最终 slug' );
 	assertSame( 12, $renamed['data']['term_id'] );
 
+	// 改名撞同父级已有名称返回 422，errors 指向 name 字段且原名称不变。
+	$nameConflict = termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
+		'term' => array( 'term_taxonomy_id' => 102, 'name' => 'rock', 'slug' => 'bebop-live' ),
+	) );
+	assertSame( 422, $nameConflict['status'] );
+	assertSame( 'term_exists', $nameConflict['error']['code'] );
+	assertSame( array( 'name' ), array_keys( $nameConflict['error']['errors'] ) );
+	assertSame( 'Bebop', (string) ( new Terms() )->get( 12 )['name'] );
+
 	assertSame( 422, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
 		'term' => array( 'term_taxonomy_id' => 102, 'parent' => 'bad' ),
 	) )['status'] );
