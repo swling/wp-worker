@@ -49,6 +49,45 @@ final class Terms extends Row {
 	}
 
 	/**
+	 * 按分类法与父级取同名项，供新建时拦截同层级重名；名称按小写比较，跨 SQLite 与 MySQL 归类差异一致。
+	 *
+	 * @param string $taxonomy 分类法名，限定同层级比较的范围
+	 * @param string $name     待查名称，与同父级项逐一比较
+	 * @param int    $parent   父项 term_id，顶级为 0
+	 * @return ?array<string, mixed> 命中为含 term_id / term_taxonomy_id / name / slug 的行，未命中返回 null
+	 */
+	public function getByNameInParent( string $taxonomy, string $name, int $parent ): ?array {
+		$rows = $this->db->select(
+			'term_taxonomy',
+			array(
+				'[><]terms' => array( 'term_id' => 'term_id' ),
+			),
+			array(
+				'term_taxonomy.term_taxonomy_id',
+				'term_taxonomy.term_id',
+				'terms.name',
+				'terms.slug',
+			),
+			array(
+				'term_taxonomy.taxonomy' => $taxonomy,
+				'term_taxonomy.parent'   => $parent,
+			)
+		);
+		if ( ! is_array( $rows ) ) {
+			return null;
+		}
+
+		$needle = strtolower( $name );
+		foreach ( $rows as $row ) {
+			if ( strtolower( (string) $row['name'] ) === $needle ) {
+				return $row;
+			}
+		}
+
+		return null;
+	}
+
+	/**
 	 * 按 taxonomy 与名称查一条 term；未命中返回 null。
 	 *
 	 * @param string $taxonomy 分类法名

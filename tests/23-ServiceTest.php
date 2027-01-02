@@ -627,6 +627,52 @@ test( 'TermService 创建与更新支持 parent 与 description，并校验父�
 	assertSame( $parentB['parent'], $termTaxonomies->get( $id )['parent'] );
 } );
 
+test( 'TermService 校验名称非空与列宽、拦截同层级重名并约束 slug 唯一化', function (): void {
+	serviceFixture();
+	$service        = new TermService();
+	$termTaxonomies = new TermTaxonomy();
+	$terms          = new Terms();
+
+	$parentA = (int) $termTaxonomies->get( $service->create( array( 'taxonomy' => 'category', 'name' => 'Parent A' ) ) )['term_id'];
+	$parentB = (int) $termTaxonomies->get( $service->create( array( 'taxonomy' => 'category', 'name' => 'Parent B' ) ) )['term_id'];
+	$firstId = $service->create( array( 'taxonomy' => 'category', 'name' => 'News', 'parent' => $parentA ) );
+
+	// 同父级同名拒绝，大小写不同也算重名；换父级或显式给未被占用的 slug 才允许并存。
+	assertThrows( InvalidArgumentException::class, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => 'News', 'parent' => $parentA ) ) );
+	assertThrows( InvalidArgumentException::class, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => 'news', 'parent' => $parentA ) ) );
+	assertThrows( InvalidArgumentException::class, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => 'News', 'parent' => $parentA, 'slug' => 'news' ) ) );
+	$siblingId = $service->create( array( 'taxonomy' => 'category', 'name' => 'News', 'parent' => $parentB ) );
+	assertTrue( $siblingId > 0, '不同父级允许同名' );
+	$distinctSlugId = $service->create( array( 'taxonomy' => 'category', 'name' => 'News', 'parent' => $parentA, 'slug' => 'news-extra' ) );
+	assertSame( 'news-extra', (string) $terms->get( (int) $termTaxonomies->get( $distinctSlugId )['term_id'] )['slug'] );
+
+	// 名称必填且不超过列宽，新建与更新同样校验。
+	assertThrows( InvalidArgumentException::class, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => '   ' ) ) );
+	assertThrows( InvalidArgumentException::class, fn () => $service->create( array( 'taxonomy' => 'category', 'name' => str_repeat( 'a', 201 ) ) ) );
+	assertThrows( InvalidArgumentException::class, fn () => $service->update( $firstId, array( 'name' => ' ' ) ) );
+	assertThrows( InvalidArgumentException::class, fn () => $service->update( $firstId, array( 'name' => str_repeat( 'a', 201 ) ) ) );
+
+	// 清洗不出 slug 时回落为 term_id；超长 slug 按列宽截断，撞车追加后缀也留在 200 字符内。
+	$fallbackId  = $service->create( array( 'taxonomy' => 'post_tag', 'name' => '!!!' ) );
+	$fallbackRow = $termTaxonomies->get( $fallbackId );
+	assertSame( (string) $fallbackRow['term_id'], (string) $terms->get( (int) $fallbackRow['term_id'] )['slug'] );
+
+	$longSlug = str_repeat( 'a', 210 );
+	$longId   = $service->create( array( 'taxonomy' => 'post_tag', 'name' => 'Long', 'slug' => $longSlug ) );
+	assertSame( 200, strlen( (string) $terms->get( (int) $termTaxonomies->get( $longId )['term_id'] )['slug'] ) );
+
+	$dupSlugId  = $service->create( array( 'taxonomy' => 'post_tag', 'name' => 'Long Two', 'slug' => $longSlug ) );
+	$dupSlugRow = $terms->get( (int) $termTaxonomies->get( $dupSlugId )['term_id'] );
+	assertSame( 200, strlen( (string) $dupSlugRow['slug'] ) );
+	assertTrue( str_ends_with( (string) $dupSlugRow['slug'], '-2' ) );
+
+	// 更新显式 slug 撞到其它项直接拒绝；改回自身 slug 放行，不因同名误伤。
+	assertThrows( InvalidArgumentException::class, fn () => $service->update( $siblingId, array( 'slug' => 'news' ) ) );
+	assertSame( 'news-extra', (string) $terms->get( (int) $termTaxonomies->get( $distinctSlugId )['term_id'] )['slug'] );
+	$service->update( $firstId, array( 'slug' => 'news' ) );
+	assertSame( 'news', (string) $terms->get( (int) $termTaxonomies->get( $firstId )['term_id'] )['slug'] );
+} );
+
 test( 'SocialLogin 经 UserService 建用户并写齐角色与头像', function (): void {
 	serviceFixture();
 

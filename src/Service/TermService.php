@@ -18,6 +18,12 @@ use RuntimeException;
  * term_taxonomy.parent 存父项的 term_id（WP 语义），与名称、别名分属两张表。
  */
 final class TermService extends AbstractService {
+	/** terms.name 的 varchar(200) 列宽上限。 */
+	private const NAME_MAX_LENGTH = 200;
+
+	/** terms.slug 的 varchar(200) 列宽上限，追加后缀时同样受此约束。 */
+	private const SLUG_MAX_LENGTH = 200;
+
 	/**
 	 * 新建分类项。
 	 *
@@ -27,35 +33,54 @@ final class TermService extends AbstractService {
 	public function create( array $data ): int {
 		// terms 行与 term_taxonomy 行同事务写，后者失败时回滚前者，不留无关联行的孤儿 term。
 		return $this->runInTransaction( function () use ( $data ): int {
-			// 清洗入参，taxonomy 与 name 必填且分类法必须已声明。
-			$taxonomy    = $this->normalizeText( $data['taxonomy'] ?? '' );
-			$name        = $this->normalizeText( $data['name'] ?? '' );
-			$slug        = $this->normalizeText( $data['slug'] ?? '' );
-			$parent      = $this->normalizeInteger( $data['parent'] ?? 0 );
-			$description = $this->normalizeText( $data['description'] ?? '' );
-
-			if ( $taxonomy === '' || $name === '' ) {
-				throw new InvalidArgumentException( 'taxonomy and name are required' );
+			// 清洗入参，taxonomy 必填且已声明，name 必填且受列宽约束。
+			$taxonomy = $this->normalizeText( $data['taxonomy'] ?? '' );
+			if ( $taxonomy === '' ) {
+				throw new InvalidArgumentException( 'taxonomy is required' );
 			}
 			$this->requireDeclaredTaxonomy( $taxonomy );
+
+			$name = $this->normalizeText( $data['name'] ?? '' );
+			$this->requireValidName( $name );
+
+			$parent = $this->normalizeInteger( $data['parent'] ?? 0 );
 			$this->requireValidParent( $parent, $taxonomy, 0 );
 
-			// slug 缺省取名称，清洗后按同分类法去重。
-			$slug = $this->sanitizeSlug( $slug === '' ? $name : $slug );
+			$description = $this->normalizeText( $data['description'] ?? '' );
+
+			// slug 缺省或清洗后为空时回落取名称；explicit 标记保持为显式传入且清洗出值的 slug。
+			$slug         = $this->sanitizeSlug( $this->normalizeText( $data['slug'] ?? '' ) );
+			$slugProvided = $slug !== '';
 			if ( $slug === '' ) {
-				throw new InvalidArgumentException( 'slug is required' );
+				$slug = $this->sanitizeSlug( $name );
 			}
-			$slug = $this->buildUniqueTermSlug( $slug, $taxonomy, 0 );
+
+			// 对齐 wp_insert_term：同层级（同父级）已有同名项时拒绝，只有显式给出另一个未被占用的 slug 才允许并存。
+			$nameMatch = ( new Terms() )->getByNameInParent( $taxonomy, $name, $parent );
+			if ( $nameMatch !== null ) {
+				$slugTaken = $slug !== '' && ( new Terms() )->getBySlug( $taxonomy, $slug ) !== null;
+				if ( ! $slugProvided || (string) $nameMatch['slug'] === $slug || $slugTaken ) {
+					throw new InvalidArgumentException( 'term already exists' );
+				}
+			}
+
+			// 同分类法内按列宽截断并追加后缀去重；slug 仍为空（名称全是标点等）时留空，拿到 term_id 后回填。
+			$storedSlug = $slug === '' ? '' : $this->buildUniqueTermSlug( $slug, $taxonomy );
 
 			// 先写 terms 行，失败即终止。
 			$termId = ( new Terms() )->insert(
 				array(
 					'name' => $name,
-					'slug' => $slug,
+					'slug' => $storedSlug,
 				)
 			);
 			if ( $termId <= 0 ) {
 				throw new RuntimeException( 'Failed to insert term' );
+			}
+
+			// 对齐 wp_insert_term：清洗不出 slug 时用 term_id 作为 slug，保证分类项仍可生成访问路径。
+			if ( $storedSlug === '' ) {
+				( new Terms() )->update( array( 'slug' => (string) $termId ), array( 'term_id' => $termId ) );
 			}
 
 			// 再写 term_taxonomy 行，携带分类法、父级与描述；失败时前者随事务回滚。
@@ -85,12 +110,13 @@ final class TermService extends AbstractService {
 	 */
 	public function resolveOrCreate( array $data ): int {
 		$taxonomy = $this->normalizeText( $data['taxonomy'] ?? '' );
-		$name     = $this->normalizeText( $data['name'] ?? '' );
-
-		if ( $taxonomy === '' || $name === '' ) {
-			throw new InvalidArgumentException( 'taxonomy and name are required' );
+		if ( $taxonomy === '' ) {
+			throw new InvalidArgumentException( 'taxonomy is required' );
 		}
 		$this->requireDeclaredTaxonomy( $taxonomy );
+
+		$name = $this->normalizeText( $data['name'] ?? '' );
+		$this->requireValidName( $name );
 
 		// 对齐 WP term_exists() 的顺序：先按名称清洗出的 slug 查，再按名称查，命中即复用。
 		// slug 由 sanitizeSlug 统一为小写，因而同时覆盖名称大小写不同的情况。
@@ -170,14 +196,22 @@ final class TermService extends AbstractService {
 
 			$termData = array();
 			if ( array_key_exists( 'name', $data ) ) {
-				$termData['name'] = $this->normalizeText( $data['name'] );
+				$name = $this->normalizeText( $data['name'] );
+				$this->requireValidName( $name );
+				$termData['name'] = $name;
 			}
 			if ( array_key_exists( 'slug', $data ) ) {
 				$slug = $this->sanitizeSlug( (string) $data['slug'] );
 				if ( $slug === '' ) {
 					throw new InvalidArgumentException( 'slug is required' );
 				}
-				$termData['slug'] = $this->buildUniqueTermSlug( $slug, $taxonomy, $termTaxonomyId );
+				// 对齐 wp_update_term：显式改 slug 撞车直接拒绝，不静默追加后缀。
+				$slug     = $this->truncateSlug( $slug, self::SLUG_MAX_LENGTH );
+				$existing = ( new Terms() )->getBySlug( $taxonomy, $slug );
+				if ( $existing !== null && (int) $existing['term_taxonomy_id'] !== $termTaxonomyId ) {
+					throw new InvalidArgumentException( 'slug already in use' );
+				}
+				$termData['slug'] = $slug;
 			}
 
 			$affected = 0;
@@ -335,29 +369,52 @@ final class TermService extends AbstractService {
 	}
 
 	/**
-	 * 在同一分类法下生成未被占用的 slug，冲突时追加递增后缀。
+	 * 校验分类项名称非空且不超过 terms.name 的列宽。
 	 *
-	 * @param string $slug      清洗后的 slug
-	 * @param string $taxonomy  分类法名
-	 * @param int    $excludeId 排除的 term_taxonomy_id，新建时为 0
-	 * @return string 唯一化后的 slug
+	 * @param string $name 已清洗的名称
+	 * @return void 不合法时抛 400 可转换的参数异常
 	 */
-	private function buildUniqueTermSlug( string $slug, string $taxonomy, int $excludeId ): string {
-		$candidate = $slug;
+	private function requireValidName( string $name ): void {
+		if ( $name === '' ) {
+			throw new InvalidArgumentException( 'name is required' );
+		}
+		if ( preg_match( '/^.{' . ( self::NAME_MAX_LENGTH + 1 ) . ',}/us', $name ) === 1 ) {
+			throw new InvalidArgumentException( 'name is too long' );
+		}
+	}
+
+	/**
+	 * 在同一分类法下生成未被占用的 slug，冲突时截断并追加递增后缀，结果不超过列宽。
+	 *
+	 * @param string $slug     清洗后的 slug，按剩余列宽截断后追加后缀
+	 * @param string $taxonomy 分类法名
+	 * @return string 可直接写入 terms.slug 的唯一 slug
+	 */
+	private function buildUniqueTermSlug( string $slug, string $taxonomy ): string {
+		$candidate = $this->truncateSlug( $slug, self::SLUG_MAX_LENGTH );
 		$suffix    = 2;
-		while ( $suffix < 100 ) {
-			$existing = ( new Terms() )->getBySlug( $taxonomy, $candidate );
-			if ( $existing === null ) {
-				return $candidate;
-			}
-			if ( (int) $existing['term_taxonomy_id'] === $excludeId ) {
-				return $candidate;
-			}
-			$candidate = $slug . '-' . $suffix;
+		while ( ( new Terms() )->getBySlug( $taxonomy, $candidate ) !== null ) {
+			$tail      = '-' . $suffix;
+			$candidate = $this->truncateSlug( $slug, self::SLUG_MAX_LENGTH - strlen( $tail ) ) . $tail;
 			++$suffix;
 		}
 
 		return $candidate;
+	}
+
+	/**
+	 * 按字符截断 slug，避免追加后缀后超出 terms.slug 的列宽；按字符而非字节截取以免切碎中文。
+	 *
+	 * @param string $slug      合法 UTF-8 slug
+	 * @param int    $maxLength 允许保留的最大字符数
+	 * @return string 截断后的 slug，未超长时原样返回
+	 */
+	private function truncateSlug( string $slug, int $maxLength ): string {
+		if ( preg_match( '/^.{' . $maxLength . '}/us', $slug, $matches ) === 1 ) {
+			return $matches[0];
+		}
+
+		return $slug;
 	}
 
 	/**
