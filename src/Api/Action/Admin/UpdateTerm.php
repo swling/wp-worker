@@ -15,6 +15,7 @@ use App\Service\TermService;
  * 更新分类项：请求体 { term: { term_taxonomy_id, name, slug, taxonomy, parent, description } }。
  * parent 为父项的 term_id（WP 语义）；权限由管理员动作基类裁决，
  * 目标存在性与父级合法性由 TermService 裁决；未带字段保持原值。
+ * taxonomy 随表单原样回传，与现值不同时由 TermService 拒绝，不能经更新迁移。
  */
 final class UpdateTerm extends ActionApiTermAdmin {
 	private int $id              = 0;

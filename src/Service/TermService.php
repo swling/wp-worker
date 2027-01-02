@@ -134,7 +134,7 @@ final class TermService extends AbstractService {
 	}
 
 	/**
-	 * 更新分类项名称、别名、分类法、父级与描述；所有字段先校验再落库。
+	 * 更新分类项名称、别名、父级与描述；所有字段先校验再落库，分类法不可通过更新迁移。
 	 *
 	 * @param int                  $termTaxonomyId term_taxonomy_id
 	 * @param array<string, mixed> $data           待更新字段
@@ -150,12 +150,10 @@ final class TermService extends AbstractService {
 
 			$termId   = (int) $relation['term_id'];
 			$taxonomy = (string) $relation['taxonomy'];
-			if ( array_key_exists( 'taxonomy', $data ) ) {
-				$taxonomy = $this->normalizeText( $data['taxonomy'] );
-				if ( $taxonomy === '' ) {
-					throw new InvalidArgumentException( 'taxonomy cannot be empty' );
-				}
-				$this->requireDeclaredTaxonomy( $taxonomy );
+
+			// taxonomy 决定内容类型绑定与父级作用域，只在创建时确定；编辑表单原样回传同值时按未改处理。
+			if ( array_key_exists( 'taxonomy', $data ) && $this->normalizeText( $data['taxonomy'] ) !== $taxonomy ) {
+				throw new InvalidArgumentException( 'taxonomy cannot be changed' );
 			}
 
 			// 父级按最终分类法校验，禁止把父级设为自身或自己的后代。
@@ -182,9 +180,6 @@ final class TermService extends AbstractService {
 			}
 
 			$affected = 0;
-			if ( $taxonomy !== (string) $relation['taxonomy'] ) {
-				$affected += $termTaxonomies->update( array( 'taxonomy' => $taxonomy ), array( 'term_taxonomy_id' => $termTaxonomyId ) );
-			}
 			if ( $taxonomyData !== array() ) {
 				$affected += $termTaxonomies->update( $taxonomyData, array( 'term_taxonomy_id' => $termTaxonomyId ) );
 			}

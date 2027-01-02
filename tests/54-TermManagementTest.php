@@ -270,6 +270,16 @@ test( 'action/admin/update-term：编辑 parent 支持换父与置顶，拒绝�
 	) )['status'] );
 	assertSame( 0, ( new TermTaxonomy() )->get( 102 )['parent'] );
 
+	// taxonomy 不可通过更新迁移；编辑表单原样回传同值按未改处理。
+	assertSame( 400, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
+		'term' => array( 'term_taxonomy_id' => 102, 'taxonomy' => 'post_tag' ),
+	) )['status'] );
+	assertSame( 'category', (string) ( new TermTaxonomy() )->get( 102 )['taxonomy'] );
+	assertSame( 200, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
+		'term' => array( 'term_taxonomy_id' => 102, 'taxonomy' => 'category', 'name' => 'Bebop' ),
+	) )['status'] );
+	assertSame( 'Bebop', (string) ( new Terms() )->get( 12 )['name'] );
+
 	assertSame( 422, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
 		'term' => array( 'term_taxonomy_id' => 102, 'parent' => 'bad' ),
 	) )['status'] );
