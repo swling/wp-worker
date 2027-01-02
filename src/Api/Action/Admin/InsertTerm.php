@@ -55,11 +55,12 @@ final class InsertTerm extends ActionApiTermAdmin {
 
 	/**
 	 * 创建分类项。
-	 * @return array<string, mixed> 新 term 关联行 ID
+	 * @return array<string, mixed> 新分类项的 term_id、term_taxonomy_id 与落库后的最终 slug
 	 */
 	#[\Override]
 	protected function execute(): array {
-		$id = ( new TermService() )->create(
+		$service        = new TermService();
+		$termTaxonomyId = $service->create(
 			array(
 				'taxonomy'    => $this->taxonomy,
 				'name'        => $this->name,
@@ -69,6 +70,6 @@ final class InsertTerm extends ActionApiTermAdmin {
 			)
 		);
 
-		return array( 'term_taxonomy_id' => $id );
+		return $service->getTerm( $termTaxonomyId );
 	}
 }

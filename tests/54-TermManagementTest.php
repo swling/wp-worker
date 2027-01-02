@@ -229,6 +229,8 @@ test( 'action/admin/insert-term：新建支持 parent，拒绝非法父级与非
 
 	assertSame( 200, $body['status'] );
 	$newId = (int) $body['data']['term_taxonomy_id'];
+	assertSame( (int) ( new TermTaxonomy() )->get( $newId )['term_id'], $body['data']['term_id'], '响应带 term_id' );
+	assertSame( 'fusion', $body['data']['slug'], '响应带落库后的最终 slug' );
 	assertSame( 10, ( new TermTaxonomy() )->get( $newId )['parent'] );
 	assertSame( 'Style', ( new TermTaxonomy() )->get( $newId )['description'] );
 
@@ -271,6 +273,14 @@ test( 'action/admin/insert-term：新建支持 parent，拒绝非法父级与非
 	assertSame( array( 'name' ), array_keys( $tooLong['error']['errors'] ) );
 
 	assertSame( 6, ( new TermTaxonomy() )->count(), '失败请求不写入关联行' );
+
+	// slug 撞车自动追加后缀时，响应给出最终写入的 slug。
+	$suffixed = termMgmtApi( $fixture, 'POST', '/api/action/admin/insert-term', array(
+		'term' => array( 'taxonomy' => 'post_tag', 'name' => 'Featured Two', 'slug' => 'featured' ),
+	) );
+	assertSame( 200, $suffixed['status'] );
+	assertSame( 'featured-2', $suffixed['data']['slug'] );
+	assertSame( 7, ( new TermTaxonomy() )->count() );
 } );
 
 test( 'action/admin/update-term：编辑 parent 支持换父与置顶，拒绝层级环', static function (): void {
@@ -288,6 +298,8 @@ test( 'action/admin/update-term：编辑 parent 支持换父与置顶，拒绝�
 		'term' => array( 'term_taxonomy_id' => 102, 'parent' => 13 ),
 	) );
 	assertSame( 200, $body['status'] );
+	assertSame( 12, $body['data']['term_id'], '响应带 term_id' );
+	assertSame( 'bebop', $body['data']['slug'], '未改 slug 时响应回显当前最终 slug' );
 	assertSame( 13, ( new TermTaxonomy() )->get( 102 )['parent'] );
 
 	assertSame( 200, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
@@ -311,10 +323,13 @@ test( 'action/admin/update-term：编辑 parent 支持换父与置顶，拒绝�
 	assertSame( 'duplicate_term_slug', $slugConflict['error']['code'] );
 	assertSame( array( 'slug' ), array_keys( $slugConflict['error']['errors'] ) );
 	assertSame( 'bebop', (string) ( new Terms() )->get( 12 )['slug'] );
-	assertSame( 200, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
-		'term' => array( 'term_taxonomy_id' => 102, 'taxonomy' => 'category', 'name' => 'Bebop' ),
-	) )['status'] );
+	$renamed = termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
+		'term' => array( 'term_taxonomy_id' => 102, 'taxonomy' => 'category', 'name' => 'Bebop', 'slug' => 'Bebop Live' ),
+	) );
+	assertSame( 200, $renamed['status'] );
 	assertSame( 'Bebop', (string) ( new Terms() )->get( 12 )['name'] );
+	assertSame( 'bebop-live', $renamed['data']['slug'], '更新响应给出清洗后的最终 slug' );
+	assertSame( 12, $renamed['data']['term_id'] );
 
 	assertSame( 422, termMgmtApi( $fixture, 'POST', '/api/action/admin/update-term', array(
 		'term' => array( 'term_taxonomy_id' => 102, 'parent' => 'bad' ),

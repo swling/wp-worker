@@ -87,7 +87,7 @@ final class UpdateTerm extends ActionApiTermAdmin {
 
 	/**
 	 * 更新分类项。
-	 * @return array<string, mixed> term 关联行 ID
+	 * @return array<string, mixed> 分类项的 term_id、term_taxonomy_id 与更新后的最终 slug
 	 */
 	#[\Override]
 	protected function execute(): array {
@@ -108,8 +108,9 @@ final class UpdateTerm extends ActionApiTermAdmin {
 			$data['description'] = $this->description;
 		}
 
-		( new TermService() )->update( $this->id, $data );
+		$service = new TermService();
+		$service->update( $this->id, $data );
 
-		return array( 'term_taxonomy_id' => $this->id );
+		return $service->getTerm( $this->id );
 	}
 }

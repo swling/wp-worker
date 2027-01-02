@@ -29,7 +29,7 @@ final class TermService extends AbstractService {
 	 * 新建分类项。
 	 *
 	 * @param array<string, mixed> $data taxonomy、name 必填，slug、parent、description 可选
-	 * @return int term_taxonomy_id
+	 * @return int term_taxonomy_id，并发命中更早的同类项时为旧项的 term_taxonomy_id
 	 */
 	public function create( array $data ): int {
 		// terms 行与 term_taxonomy 行同事务写，后者失败时回滚前者，不留无关联行的孤儿 term。
@@ -99,10 +99,12 @@ final class TermService extends AbstractService {
 				throw new RuntimeException( 'Failed to insert term taxonomy' );
 			}
 
+			// 落库后的最终 slug（清洗不出 slug 时已回填为 term_id），供置信查重比对。
+			$finalSlug = $storedSlug === '' ? (string) $termId : $storedSlug;
+
 			// 对齐 wp_insert_term 的置信查重：并发请求可能各自通过前置查重并写入同一 slug，
 			// 本次写入若晚于已提交的同类项，删掉本次两行并复用旧项，不留下重复分类项。
-			$slugForCheck = $storedSlug === '' ? (string) $termId : $storedSlug;
-			$older        = ( new Terms() )->getOlderSlugMatch( $taxonomy, $slugForCheck, $termId );
+			$older = ( new Terms() )->getOlderSlugMatch( $taxonomy, $finalSlug, $termId );
 			if ( $older !== null ) {
 				( new TermTaxonomy() )->delete( array( 'term_taxonomy_id' => $termTaxonomyId ) );
 				( new Terms() )->delete( array( 'term_id' => $termId ) );
@@ -111,6 +113,29 @@ final class TermService extends AbstractService {
 
 			return $termTaxonomyId;
 		} );
+	}
+
+	/**
+	 * 按 term_taxonomy_id 读取分类项的标识与当前别名，供写动作组装响应。
+	 * 别名经清洗、去重或并发复用后可能与提交值不同，须读库取得；
+	 * 记录已被并发删除时回落 term_id 为 0、slug 为空串。
+	 *
+	 * @param int $termTaxonomyId 目标关联行 ID
+	 * @return array<string, mixed> term_id、term_taxonomy_id 与落库后的 slug
+	 */
+	public function getTerm( int $termTaxonomyId ): array {
+		$relation = ( new TermTaxonomy() )->get( $termTaxonomyId );
+		if ( $relation === null ) {
+			return array( 'term_id' => 0, 'term_taxonomy_id' => $termTaxonomyId, 'slug' => '' );
+		}
+
+		$term = ( new Terms() )->get( (int) $relation['term_id'] );
+
+		return array(
+			'term_id'          => (int) $relation['term_id'],
+			'term_taxonomy_id' => $termTaxonomyId,
+			'slug'             => (string) ( $term['slug'] ?? '' ),
+		);
 	}
 
 	/**
@@ -177,7 +202,7 @@ final class TermService extends AbstractService {
 	 *
 	 * @param int                  $termTaxonomyId term_taxonomy_id
 	 * @param array<string, mixed> $data           待更新字段
-	 * @return int 两张表受影响行数之和
+	 * @return int 两张表受影响行数之和，无变化时为 0
 	 */
 	public function update( int $termTaxonomyId, array $data ): int {
 		// 两张表的更新同事务写，任一列写入失败都不留半更新状态；读值也在事务内，保证校验与落库看到同一行。
