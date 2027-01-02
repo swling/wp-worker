@@ -99,6 +99,16 @@ final class TermService extends AbstractService {
 				throw new RuntimeException( 'Failed to insert term taxonomy' );
 			}
 
+			// 对齐 wp_insert_term 的置信查重：并发请求可能各自通过前置查重并写入同一 slug，
+			// 本次写入若晚于已提交的同类项，删掉本次两行并复用旧项，不留下重复分类项。
+			$slugForCheck = $storedSlug === '' ? (string) $termId : $storedSlug;
+			$older        = ( new Terms() )->getOlderSlugMatch( $taxonomy, $slugForCheck, $termId );
+			if ( $older !== null ) {
+				( new TermTaxonomy() )->delete( array( 'term_taxonomy_id' => $termTaxonomyId ) );
+				( new Terms() )->delete( array( 'term_id' => $termId ) );
+				return (int) $older['term_taxonomy_id'];
+			}
+
 			return $termTaxonomyId;
 		} );
 	}

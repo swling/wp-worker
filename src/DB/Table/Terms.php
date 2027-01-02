@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace App\DB\Table;
 
 use App\DB\Row;
+use PDO;
 
 /**
  * WordPress terms 表封装，附带按 taxonomy + slug 跨表定位 term 的能力。
@@ -85,6 +86,39 @@ final class Terms extends Row {
 		}
 
 		return null;
+	}
+
+	/**
+	 * 插入后置信查重：按分类法与 slug 找 term_id 更小的项，供并发写入后复用更早的项。
+	 * 对齐 wp_insert_term 的置信查重；MySQL 下用锁定读做当前读，否则 REPEATABLE READ
+	 * 事务内的一致性读看不到并发事务刚提交的行。
+	 *
+	 * @param string $taxonomy 分类法名，slug 在本分类法内应唯一
+	 * @param string $slug     本次写入的 slug
+	 * @param int    $termId   本次写入的 term_id，只匹配更早创建的行
+	 * @return ?array<string, mixed> 命中为含 term_id / term_taxonomy_id 的旧行，未命中返回 null
+	 */
+	public function getOlderSlugMatch( string $taxonomy, string $slug, int $termId ): ?array {
+		$sql = 'SELECT t.term_id, tt.term_taxonomy_id FROM <terms> t'
+			. ' INNER JOIN <term_taxonomy> tt ON tt.term_id = t.term_id'
+			. ' WHERE t.slug = :slug AND tt.taxonomy = :taxonomy AND t.term_id < :term_id'
+			. ' ORDER BY t.term_id ASC LIMIT 1';
+		// 锁定读把查询改为当前读，才能看到并发已提交的同类项；SQLite 不支持该语法，测试环境保持普通读。
+		if ( $this->db->type === 'mysql' ) {
+			$sql .= ' FOR UPDATE';
+		}
+
+		$statement = $this->db->query(
+			$sql,
+			array(
+				':slug'     => $slug,
+				':taxonomy' => $taxonomy,
+				':term_id'  => $termId,
+			)
+		);
+		$row = $statement?->fetch( PDO::FETCH_ASSOC );
+
+		return is_array( $row ) && $row !== array() ? $row : null;
 	}
 
 	/**

@@ -699,6 +699,67 @@ test( 'TermService 校验名称非空与列宽、拦截同层级重名并约束 
 	assertSame( 'news', (string) $terms->get( (int) $termTaxonomies->get( $firstId )['term_id'] )['slug'] );
 } );
 
+test( 'TermService 插入后发现更早的同 slug 项时删掉本次两行并复用旧项', function (): void {
+	$wpdb = serviceFixture();
+
+	// 在本次 term 落库前写入一条 term_id 更小的同 slug 项，模拟并发事务已先提交、
+	// 前置查重看不到而插入后才可见的场景。
+	$injectOlder = static function () use ( $wpdb ): void {
+		$medoo = $wpdb->medoo();
+		$medoo->insert( 'terms', array( 'term_id' => 1, 'name' => 'Race', 'slug' => 'race' ) );
+		$medoo->insert(
+			'term_taxonomy',
+			array(
+				'term_taxonomy_id' => 1,
+				'term_id'          => 1,
+				'taxonomy'         => 'category',
+				'description'      => '',
+				'parent'           => 0,
+				'count'            => 0,
+			)
+		);
+	};
+	add_action( 'wkr_before_term_insert', $injectOlder );
+	try {
+		$returned = ( new TermService() )->create( array( 'taxonomy' => 'category', 'name' => 'Race' ) );
+	} finally {
+		remove_action( 'wkr_before_term_insert', $injectOlder );
+	}
+
+	assertSame( 1, $returned, '命中旧项时返回旧项的 term_taxonomy_id' );
+	assertSame( 1, ( new Terms() )->count(), '本次写入的 term 行已删除' );
+	assertSame( 1, ( new TermTaxonomy() )->count(), '本次写入的关联行已删除' );
+} );
+
+test( 'TermService resolveOrCreate 并发写入同 slug 时复用更早的项', function (): void {
+	$wpdb = serviceFixture();
+	$injectOlder = static function () use ( $wpdb ): void {
+		$medoo = $wpdb->medoo();
+		$medoo->insert( 'terms', array( 'term_id' => 1, 'name' => 'Race Tag', 'slug' => 'race-tag' ) );
+		$medoo->insert(
+			'term_taxonomy',
+			array(
+				'term_taxonomy_id' => 1,
+				'term_id'          => 1,
+				'taxonomy'         => 'post_tag',
+				'description'      => '',
+				'parent'           => 0,
+				'count'            => 0,
+			)
+		);
+	};
+	add_action( 'wkr_before_term_insert', $injectOlder );
+	try {
+		$returned = ( new TermService() )->resolveOrCreate( array( 'taxonomy' => 'post_tag', 'name' => 'Race Tag' ) );
+	} finally {
+		remove_action( 'wkr_before_term_insert', $injectOlder );
+	}
+
+	assertSame( 1, $returned, '并发写入命中旧项时返回旧项 ID' );
+	assertSame( 1, ( new Terms() )->count() );
+	assertSame( 1, ( new TermTaxonomy() )->count() );
+} );
+
 test( 'SocialLogin 经 UserService 建用户并写齐角色与头像', function (): void {
 	serviceFixture();
 
